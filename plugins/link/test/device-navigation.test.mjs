@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import { connectDeviceNavigation, deviceLauncherMode, workbenchNavigationMessage } from '../client/device-navigation.mjs';
+import { connectDeviceSwitch } from '../client/device-switch.mjs';
 import { readJsonResponse } from '../../base/client/http-response.mjs';
 import { observeHostTheme, readHostTheme } from '../client/device-theme.mjs';
 
@@ -33,7 +34,7 @@ function fixture(options = {}) {
   runInNewContext(code, { module, exports: module.exports, globalThis: host, window: host, location: host.location, URL, URLSearchParams,
     document, CustomEvent,
     fetch: async (url, input) => { requests.push({ url: String(url), input }); return options.response?.() || Response.json({ url: 'http://127.0.0.1:9000/enter?ticket=one' }); },
-    require: id => id === 'react' ? react : id === 'react-dom' ? { createPortal: child => child } : id.includes('device-navigation') ? { connectDeviceNavigation: args => connectDeviceNavigation({ ...args, host }), deviceLauncherMode: () => deviceLauncherMode(host) } : id.includes('device-theme') ? { observeHostTheme: listener => observeHostTheme(listener, host), readHostTheme: () => readHostTheme(host) } : id.includes('http-response') ? { readJsonResponse } : {},
+    require: id => id === 'react' ? react : id === 'react-dom' ? { createPortal: child => child } : id.includes('device-navigation') ? { connectDeviceNavigation: args => connectDeviceNavigation({ ...args, host }), deviceLauncherMode: () => deviceLauncherMode(host) } : id.includes('device-switch') ? { connectDeviceSwitch: args => connectDeviceSwitch({ ...args, host }) } : id.includes('device-theme') ? { observeHostTheme: listener => observeHostTheme(listener, host), readHostTheme: () => readHostTheme(host) } : id.includes('http-response') ? { readJsonResponse } : {},
   });
   const render = () => {
     dirty = false; cursor = 0; tree = module.exports.DeviceLauncher({ compact: options.compact });
@@ -65,9 +66,9 @@ test('cloud launcher opens the owner hosted centre and never a browser loopback'
 test('wide and compact paired workbenches keep the device center on their own authenticated path', async () => {
   for (const compact of [false, true]) {
     const url = compact ? 'https://relay.example/s/test/link/workbench/' : 'https://link.example/link/workbench/';
-    const view = fixture({ url, compact, globals: { __DSH_LINK_WORKBENCH__: true, matchMedia: () => ({ matches: compact }) } });
+    const view = fixture({ url, compact, globals: { __DSH_LINK_WORKBENCH__: true, __DSH_LINK_GROUP_RESOURCES__: true, matchMedia: () => ({ matches: compact }) } });
     await view.settle();
-    view.nodes().find(node => node.props['aria-label'] === '设备中心').props.onClick(); await view.settle();
+    view.nodes().find(node => node.props['aria-label'] === (compact ? '切换设备：当前设备' : '设备中心')).props.onClick(); await view.settle();
     const frame = view.nodes().find(node => node.type === 'iframe');
     assert.equal(frame.props.src, `${url}device-center/?theme=${compact ? 'dark' : 'light'}`);
     assert.equal(view.requests.length, 0);
@@ -78,6 +79,17 @@ test('wide and compact paired workbenches keep the device center on their own au
     assert.equal(view.nodes().find(node => node.type === 'dialog').props.ref.current.open, false);
     view.unmount();
   }
+});
+
+test('compact workbench identifies a single host before device navigation is available', async () => {
+  const view = fixture({ compact: true, url: 'https://link.example/link/workbench/',
+    globals: { __DSH_LINK_WORKBENCH__: true, __DSH_LINK_HOST_NAME__: '襄阳' } });
+  await view.settle();
+  const device = view.nodes().find(node => node.props['aria-label'] === '当前工作台：襄阳');
+  assert.equal(textOf(device), '襄阳');
+  assert.equal(device.props.disabled, true);
+  assert.equal(view.requests.length, 0);
+  view.unmount();
 });
 
 test('Desktop launcher stays available and HTML 403 preserves status and API path', async () => {

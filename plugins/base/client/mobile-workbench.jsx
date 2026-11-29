@@ -77,9 +77,10 @@ export function MobileWorkbench({ ctx }) {
     const drawer = frame?.querySelector('[data-plus-sidebar]');
     if (!frame || !drawer) return;
     const main = frame.querySelector('[data-plus-center]');
-    // Keep the resident toggle reachable; inert centerCol would disable it.
+    // Keep the header navigation reachable while the drawer blocks the conversation.
     const background = [...frame.querySelectorAll(':scope > [data-rightbar-col], :scope > [data-shell-bottom]')];
-    let branch = opener.current?.closest('.cmd-mobile-navigation');
+    const navigationBar = opener.current?.closest('.cmd-mobile-navigation');
+    let branch = navigationBar;
     if (main && !main.contains(branch)) background.push(main);
     while (branch && branch !== main && main?.contains(branch)) {
       const parent = branch.parentElement;
@@ -93,17 +94,19 @@ export function MobileWorkbench({ ctx }) {
     drawer.setAttribute('aria-modal', 'true');
     drawer.setAttribute('aria-label', '工作台导航');
     const close = () => { if (!frame.hasAttribute('data-sidebar-collapsed')) ctx.layout.toggleSidebar(); };
-    const controls = () => [opener.current, ...drawer.querySelectorAll(FOCUSABLE)].filter(node => node && !node.closest('[inert]') && node.getClientRects().length);
-    (controls()[1] ?? controls()[0])?.focus({ preventScroll: true });
+    const controls = () => [...(navigationBar?.querySelectorAll(FOCUSABLE) ?? []), ...drawer.querySelectorAll(FOCUSABLE)]
+      .filter(node => !node.closest('[inert]') && node.getClientRects().length);
+    const initialControls = controls();
+    (initialControls.find(node => drawer.contains(node)) ?? initialControls[0])?.focus({ preventScroll: true });
     const onKey = event => {
       // Official settings/menus own focus and Escape when portalled above us.
-      if ([...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].some(node => node !== drawer && node.getClientRects().length)) return;
+      if ([...document.querySelectorAll('dialog:modal, [role="dialog"][aria-modal="true"]')].some(node => node !== drawer && node.getClientRects().length)) return;
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
       if (event.key !== 'Tab') return;
-      const nodes = controls(), first = nodes[0], last = nodes.at(-1);
-      if (!first) { event.preventDefault(); return; }
-      if (event.shiftKey && (document.activeElement === first || !nodes.includes(document.activeElement))) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && (document.activeElement === last || !nodes.includes(document.activeElement))) { event.preventDefault(); first.focus(); }
+      event.preventDefault();
+      const nodes = controls(), index = nodes.indexOf(document.activeElement), direction = event.shiftKey ? -1 : 1;
+      if (index < 0) (event.shiftKey ? nodes.at(-1) : nodes[0])?.focus();
+      else nodes[(index + direction + nodes.length) % nodes.length].focus();
     };
     document.addEventListener('keydown', onKey, true);
     return () => {
@@ -142,7 +145,7 @@ export function MobileWorkbench({ ctx }) {
   }, [ctx, mobile, open]);
   const navigation = mobile && <div className={'cmd-mobile-navigation' + (leading ? '' : ' cmd-mobile-navigation-fallback')}>
     <button ref={opener} type="button" aria-label={open ? '收起侧边栏' : '打开侧边栏'} aria-expanded={open} aria-haspopup="dialog" onClick={() => ctx.layout.toggleSidebar()}><UIIcon name="collapse" className={!open ? 'cmd-mobile-sidebar-icon-open' : ''} size={21} /></button>
-    {modules.link && <div className="cmd-mobile-device" inert={open ? '' : undefined}><DeviceLauncher compact /></div>}
+    {modules.link && <div className="cmd-mobile-device"><DeviceLauncher compact /></div>}
   </div>;
   return <div ref={chrome} className="cmd-mobile-workbench" hidden={!mobile}>
     {leading ? createPortal(navigation, leading) : navigation}

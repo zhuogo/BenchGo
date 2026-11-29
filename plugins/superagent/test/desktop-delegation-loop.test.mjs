@@ -3,10 +3,14 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createAssistantEngine } from '../src/engine.mjs';
 import { createAssistantOrchestrationStore } from '../src/orchestration-store.mjs';
 import { createDesktopDelegationService } from '../src/desktop-delegation-service.mjs';
 import { createAssistantDeviceStatus } from '../src/device-status.mjs';
+import { createRouterTools } from '../src/router-tools.mjs';
 import { installRoleHost } from './role-host-fixture.mjs';
 
 const requireHarness = createRequire(new URL('../../../deepseek-harness/packages/core/agent-loop/package.json', import.meta.url));
@@ -46,6 +50,18 @@ async function fixture(t, { mode, proposal }) {
     auxiliary: { models: [{ providerId: 'fixture', modelId: 'Auxiliary/opaque' }], capabilities: ['review'] } };
   const policy = { desktopVersion: 'delegation-loop-policy', projects: [], model: routerModel,
     models: config.models, workerModels: config.workerModels, routingConfig: config };
+  let workspacePath;
+  if (mode === 'workspace') {
+    const directory = await mkdtemp(join(tmpdir(), 'benchgo-workspace-loop-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    workspacePath = join(directory, 'new-workspace');
+    ctx.provide('benchgo', { directory });
+    ctx.provide('workspaceRegistry', { list: () => policy.projects, async create(path) {
+      const project = { id: 'actual-project', path, title: 'new-workspace' };
+      policy.projects.push(project);
+      return project;
+    } });
+  }
   const store = { paths: { workspace: process.cwd() }, orchestration: database,
     getState: async () => structuredClone(state),
     updateState: async (patch, { revision }) => {
@@ -72,6 +88,22 @@ async function fixture(t, { mode, proposal }) {
       assert.equal(request.model, routerModel.modelId, 'admission must not request an auxiliary review or Worker generation');
       if (!activeQuery) { yield* text(`已记录香港服务器只读巡检的上下文，${historyMarker}`); return; }
       routerSteps++;
+      if (mode === 'workspace') {
+        assert.ok(request.tools.some(tool => tool.name === 'assistant_workspace'));
+        if (routerSteps === 1) {
+          yield* call('create-workspace', 'assistant_workspace', { operation: 'ensure', deviceId: 'local', path: workspacePath, createDirectory: true });
+        } else if (routerSteps === 2) {
+          const result = lastToolResult(request);
+          assert.equal(result.isError, false, JSON.stringify(result));
+          assert.equal(database.listTasks().length, 0);
+          const { project, deviceId } = JSON.parse(resultText(result));
+          yield* call('delegate-workspace', 'assistant_delegate', { ...proposal, deviceId, projectId: project.id, projectPath: project.path });
+        } else {
+          assert.equal(lastToolResult(request).isError, false, JSON.stringify(lastToolResult(request)));
+          yield* text('工作区已就绪，已开始任务。');
+        }
+        return;
+      }
       if (routerSteps === 1) {
         assert.ok(request.tools.some(tool => tool.name === 'assistant_device_status'));
         assert.match(JSON.stringify(request.messages), new RegExp(historyMarker), 'the Router retains its actual earlier conversation');
@@ -97,7 +129,10 @@ async function fixture(t, { mode, proposal }) {
   }
   ctx.llm.registerAdapter(['fixture'], new Adapter());
   const engine = await createAssistantEngine({ ctx, store, compactionPlugin: Compaction, appendChatRecord: modules[0].appendPluginRecord,
-    setupTools(scope, { agent, threadId }) {
+    setupTools(scope, options) {
+      if (mode === 'workspace') return createRouterTools({ ctx, store, database, shutdown: new AbortController(),
+        goals: { goals: () => [] }, desktopDelegation: delegation })(scope, options);
+      const { agent, threadId } = options;
       const register = (name, description, properties, required, execute) => scope.tools.register({
         name, description, parameters: { type: 'object', properties, required },
         output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
@@ -126,8 +161,18 @@ async function fixture(t, { mode, proposal }) {
   await send(`之前的香港服务器只读巡检尚未取得结果，连接资料仍在原项目。${historyMarker}`, 'historical-inspection');
   assert.equal(requests.length, 1);
   activeQuery = true;
-  return { ctx, send, agent, database, requests, dispatched, routerModel, workerModel, linkReads: () => linkReads, routerSteps: () => routerSteps };
+  return { ctx, send, agent, database, requests, dispatched, routerModel, workerModel, workspacePath, linkReads: () => linkReads, routerSteps: () => routerSteps };
 }
+
+test('official Router loop creates a workspace and binds exactly one Task to its receipt', async t => {
+  const f = await fixture(t, { mode: 'workspace', proposal: { title: '整理项目文档', text: '在新工作区撰写项目说明' } });
+  await f.send(`在 ${f.workspacePath} 新建工作区，然后撰写项目说明`, 'workspace-and-task');
+  assert.equal(await realpath(f.workspacePath), f.workspacePath);
+  assert.equal(f.routerSteps(), 3);
+  assert.equal(f.database.listTasks().length, 1);
+  assert.deepEqual(f.database.listTasks()[0].mandate.project, { id: 'actual-project', path: f.workspacePath });
+  assert.equal(f.ctx.sessions.list().length, 1);
+});
 
 for (const question of ['有其他设备连接我们这台机器吗？', '手机最后一次访问是什么时候？']) {
   test(`Router selects the read-only tool without admission review or a Task: ${question}`, async t => {

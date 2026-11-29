@@ -22,12 +22,14 @@ test('mobile shell keeps one reachable drawer and restores taps and scrolling ac
       import {ConversationHeader} from './deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationHeader.tsx';
       import {createLayoutStore} from './deepseek-harness/packages/client/ui-layout/src/client/stores.ts';
       import {applyMobileWorkbench} from './plugins/base/client/mobile-workbench.jsx';
+      import {moduleSource} from './plugins/base/client/modules.mjs';
       import {mobileLayoutSnapshot, subscribeMobileLayout} from './plugins/base/client/responsive-layout.mjs';
       import styles from './plugins/base/client/style.css';
       import tokens from './deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css';
       import theme from './deepseek-harness/packages/client/ui-theme/src/styles/base.css';
       const layout = createLayoutStore().create(), slots = new Map(), nothing = select => select([]), absent = () => undefined, t = key => key;
       const ctx = {layout:layout.actions, effect:fn=>fn(), slots:{inject:(_name, fn)=>fn(), register:(entry, component)=>slots.set(entry.name,component)}};
+      moduleSource.update({ base: true, link: true });
       applyMobileWorkbench(ctx);
       const useStore = select => select(useSyncExternalStore(layout.subscribe, layout.getSnapshot));
       const MobileWorkbench = slots.get('shell.overlay'), Leading = slots.get('conversation.header.leading');
@@ -64,16 +66,21 @@ test('mobile shell keeps one reachable drawer and restores taps and scrolling ac
       '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/index.ts') },
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' },
-    plugins: [{ name: 'unused-device-launcher', setup(build) {
-      build.onResolve({ filter: /device-launcher\.jsx$/ }, () => ({ path: 'launcher', namespace: 'fixture' }));
-      build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export const DeviceLauncher = () => null;' }));
-    } }, shellUi()],
+    plugins: [shellUi()],
     define: { 'process.env.NODE_ENV': '"production"', 'process.env.DSH_CLIENT_TITLE': 'undefined', 'process.env.DSH_CLIENT_VERSION': 'undefined', 'process.env.DSH_CLIENT_COMMIT_HASH': 'undefined', 'process.env.DSH_CLIENT_GIT_DIRTY': 'undefined' }, logLevel: 'silent',
   });
   const browser = await chromium.launch({ headless: true, executablePath });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true });
     page.setDefaultTimeout(4000);
+    await page.addInitScript(() => {
+      window.__DSH_LINK_WORKBENCH__ = true;
+      window.__DSH_DEVICE_NAVIGATION__ = { name: '远端设备' };
+      window.deviceCenterRequests = 0;
+      window.BenchGoDevices = { postMessage(message) {
+        if (JSON.parse(message).type === 'dsh-devices:show') window.deviceCenterRequests++;
+      } };
+    });
     await page.route('http://workbench.test/', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>
       html,body,#root{height:100%;margin:0}.fixture-main{height:100%;display:flex;flex-direction:column}[data-conversation-scroll]{min-height:0;flex:1;overflow:auto;padding:12px}h1{margin:0 0 12px}
       </style><div id="root"></div>` }));
@@ -84,7 +91,9 @@ test('mobile shell keeps one reachable drawer and restores taps and scrolling ac
     const drawer = page.locator('[data-plus-sidebar]');
     const mask = page.locator('.cmd-mobile-drawer-mask');
     const scroll = page.locator('[data-conversation-scroll]');
+    const device = page.getByRole('button', { name: '切换设备：远端设备', exact: true });
     const cdp = await page.context().newCDPSession(page);
+    let deviceCenterRequests = 0;
     for (const [theme, entry, heading] of [['light', 'SuperAgent', 'SuperAgent 聊天'], ['dark', '普通对话', '普通对话聊天']]) {
       await page.emulateMedia({ colorScheme: theme });
       await page.locator('body').evaluate((node, dark) => node.toggleAttribute('data-ds-dark-theme', dark), theme === 'dark');
@@ -97,6 +106,10 @@ test('mobile shell keeps one reachable drawer and restores taps and scrolling ac
       const bar = await toggle.boundingBox();
       assert.equal((await drawer.boundingBox()).y, bar.y + bar.height);
       assert.equal((await mask.boundingBox()).y, bar.y + bar.height);
+      assert.equal(await device.evaluate(node => node.closest('[inert]') === null), true, 'the active header device control stays outside the inert background');
+      await device.tap();
+      await page.waitForFunction(count => window.deviceCenterRequests === count, ++deviceCenterRequests);
+      assert.equal(await scroll.evaluate(node => !!node.closest('[inert]')), true);
       const screenshots = process.env.BENCHGO_MOBILE_SCREENSHOTS;
       if (screenshots) { await mkdir(screenshots, { recursive: true }); await page.screenshot({ path: join(screenshots, `${theme}-drawer.png`) }); }
       await drawer.getByRole('button', { name: entry, exact: true }).tap();

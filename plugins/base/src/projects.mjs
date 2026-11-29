@@ -1,10 +1,11 @@
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, isAbsolute, join, normalize, parse } from 'node:path';
 import { mkdir, opendir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { manageProjectFolder } from './project-folders.mjs';
+import { profileDirectory, readRecentWorkspace } from './recent-workspace.mjs';
+import { serializeWorkspaceMutation } from './workspace-mutations.mjs';
 
 export function githubRepository(value) {
   if (typeof value !== 'string' || value.length > 500 || !/^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+\/?$/.test(value)) throw new Error('Use an HTTPS GitHub repository URL: https://github.com/owner/repo');
@@ -12,15 +13,6 @@ export function githubRepository(value) {
   const name = raw.replace(/\.git$/, '');
   if (!name || name === '.' || name === '..' || name.startsWith('.')) throw new Error('Invalid GitHub repository name');
   return { owner, name, url: `https://github.com/${owner}/${name}.git` };
-}
-
-export function profileDirectory(ctx) {
-  const pathService = ctx.get?.('path');
-  if (typeof pathService?.baseDir === 'string' && isAbsolute(pathService.baseDir)) return pathService.baseDir;
-  // Official app-boot sets baseUrl to the active configuration/profile folder.
-  const base = ctx.baseUrl ?? ctx.get?.('baseUrl');
-  if (typeof base === 'string' && base.startsWith('file:')) return fileURLToPath(base);
-  throw new Error('The active Harness profile directory is unavailable');
 }
 
 export async function directoryRoots({ platform = process.platform, openDirectory = opendir } = {}) {
@@ -60,17 +52,70 @@ async function cloneGit(url, destination, { timeout = 5 * 60_000 } = {}) {
   });
 }
 
+const projectView = ({ id, path, title }) => ({ id, path, title });
+const projectError = (message, code, status = 400) => Object.assign(new Error(message), { code, status });
+
+async function registerWorkspace(registry, path, { createDirectory = false, authorize = () => {} } = {}) {
+  let canonical;
+  try { canonical = await realpath(path); }
+  catch (error) {
+    if (error.code !== 'ENOENT' || !createDirectory) throw error;
+    authorize();
+    await mkdir(normalize(path), { recursive: true });
+    canonical = await realpath(path);
+  }
+  authorize();
+  return registry.create(canonical);
+}
+
+/** The path belongs to this Host. Deletion removes a registration by exact identity. */
+export function workspaceProjectAction(ctx, { operation, path, id, createDirectory } = {}, { directory, authorize = () => {} } = {}) {
+  if (typeof path !== 'string' || path.length > 4096 || !isAbsolute(path) || path.includes('\0')
+    || process.platform === 'win32' && ['\\', '/'].includes(parse(path).root)) {
+    throw projectError('请指定目标设备上的完整绝对路径', 'INVALID_WORKSPACE_PATH');
+  }
+  const registry = ctx.workspaceRegistry;
+  if (operation === 'ensure' && id === undefined && (createDirectory === undefined || typeof createDirectory === 'boolean')) {
+    return serializeWorkspaceMutation(registry, async () => {
+      authorize();
+      const project = await registerWorkspace(registry, path, { createDirectory, authorize }).catch(error => {
+        if (error.code === 'ENOENT') throw projectError(`工作区目录不存在：${path}`, 'WORKSPACE_DIRECTORY_MISSING', 404);
+        throw error;
+      });
+      return { project: projectView(project) };
+    });
+  }
+  if (operation === 'delete' && typeof id === 'string' && id.trim() && id.length <= 256 && createDirectory === undefined) {
+    return serializeWorkspaceMutation(registry, async () => {
+      authorize();
+      const project = registry.get(id);
+      if (!project || project.path !== path) throw projectError('项目身份已变化，请刷新后重试', 'WORKSPACE_CHANGED', 409);
+      const officialDefault = await registry.initializeDefault(() => {
+        throw projectError('默认项目身份尚未就绪，请刷新后重试', 'WORKSPACE_DEFAULT_UNAVAILABLE', 409);
+      });
+      const recent = await readRecentWorkspace(directory);
+      if (project.isDefault || id === officialDefault?.id || id === recent?.id) {
+        throw projectError('默认项目不可删除', 'WORKSPACE_IS_DEFAULT', 409);
+      }
+      authorize();
+      if (!await registry.delete(id)) throw projectError('项目身份已变化，请刷新后重试', 'WORKSPACE_CHANGED', 409);
+      return { deleted: true, id, path };
+    });
+  }
+  throw projectError('无效的工作区操作', 'INVALID_WORKSPACE_ACTION');
+}
+
 export function projectActions(ctx, { directory, runClone = cloneGit } = {}) {
   let cloning = false, cloneDestination;
   const pickerFile = directory && join(directory, 'project-picker.json');
-  let writes = Promise.resolve();
+  let writes;
   const changeFolders = operation => {
-    const task = writes.then(operation);
+    const task = serializeWorkspaceMutation(ctx.workspaceRegistry, operation);
     writes = task.catch(() => {});
     return task;
   };
   const registerProject = path => changeFolders(async () => {
-    const p = await ctx.workspaceRegistry.create(await realpath(path));
+    const p = await registerWorkspace(ctx.workspaceRegistry, path);
     if (pickerFile) {
       try {
         const temp = `${pickerFile}.${randomUUID()}.tmp`;
@@ -80,7 +125,7 @@ export function projectActions(ctx, { directory, runClone = cloneGit } = {}) {
         ctx.logger?.warn?.(`BenchGo project folder could not be remembered: ${error.message}`);
       }
     }
-    return { project: { id: p.id, path: p.path, title: p.title } };
+    return { project: projectView(p) };
   });
   const actions = {
     async browse({ path, name = '' } = {}) {

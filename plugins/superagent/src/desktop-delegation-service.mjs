@@ -66,6 +66,8 @@ export function createDesktopDelegationService({ ctx, store, database = store.or
     const deviceId = input.deviceId == null || input.deviceId === 'local' ? 'local' : required(input.deviceId, '目标设备', 512);
     if (deviceId === 'local' && input.executionConfig !== undefined) throw Object.assign(new Error('本机任务使用已保存的工作角色，不接受单任务执行模型覆盖'), { code: 'MODEL_OVERRIDE_UNSUPPORTED' });
     const projectId = input.projectId == null ? undefined : required(input.projectId, '项目标识');
+    const projectPath = input.projectPath === undefined ? undefined : required(input.projectPath, '项目路径', 4096);
+    if (projectPath !== undefined && projectId === undefined) throw new Error('核验项目路径需要同时指定项目标识');
     const duplicateOfTaskId = input.duplicateOfTaskId === undefined ? undefined : required(input.duplicateOfTaskId, '重复任务标识', 512);
     const target = required(input.text, '任务内容');
     const title = normalizeTaskTitle(input.title, target);
@@ -73,6 +75,9 @@ export function createDesktopDelegationService({ ctx, store, database = store.or
     const acceptance = input.acceptance ?? '';
     if (typeof acceptance !== 'string' || acceptance.length > 100000) throw new Error('无效验收条件');
     const fingerprint = digest([deviceId, input.executionConfig ?? null, projectId, target, acceptance, ...(input.title !== undefined ? [title] : []), ...(duplicateOfTaskId ? [duplicateOfTaskId] : [])]);
+    const assertProjectPath = project => {
+      if (projectPath !== undefined && project?.path !== projectPath) throw new Error('目标工作区路径已变化，请重新核实后委派');
+    };
     const readInstruction = () => currentHumanInstruction(ctx, ownerAgent, { allowDelegationContinuation: true });
     const instruction = structuredClone(readInstruction());
     const message = instruction?.message;
@@ -90,11 +95,13 @@ export function createDesktopDelegationService({ ctx, store, database = store.or
       return existing?.task;
     };
     const existing = prior();
-    if (existing) return existing;
+    if (existing) { assertProjectPath(existing.mandate.project); return existing; }
     const inflight = pending.get(requestKey);
     if (inflight) {
       if (inflight.fingerprint !== fingerprint || inflight.instructionFingerprint !== instructionFingerprint) throw Object.assign(new Error('请求标识已用于不同用户指令或拟派任务'), { code: 'IDEMPOTENCY_CONFLICT' });
-      return inflight.promise;
+      const task = await inflight.promise;
+      assertProjectPath(task.mandate.project);
+      return task;
     }
     const run = (async () => {
       exec.signal?.throwIfAborted();
@@ -117,6 +124,7 @@ export function createDesktopDelegationService({ ctx, store, database = store.or
       const remote = deviceId !== 'local' ? selectRemoteExecution(await readRemoteExecutionCatalog(ctx, deviceId, exec.signal), input) : undefined;
       const project = remote ? remote.project : projectId === undefined ? undefined : policy.projects.find(item => item.id === projectId);
       if (!remote && projectId !== undefined && !project) throw new Error('项目不存在');
+      assertProjectPath(project);
       // Router owns the delegation decision; the host binds its real source.
       const trigger = recoveredTrigger ?? database.ingest({ dedupeKey: `desktop-message:${digest([sessionId, source.messageId])}`, thread: { id: `desktop:${sessionId}`, source: { type: 'desktop', id: sessionId } }, source, actor: { kind: 'human', id: 'desktop-owner' }, content: original, mode: 'direct' }).trigger;
       const selectedModel = remote ? remote.model : configuredWorkModel(policy);

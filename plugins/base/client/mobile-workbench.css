@@ -72,6 +72,12 @@
   }
   .cmd-mobile-device { display: flex; align-items: center; min-width: 0; }
   .cmd-mobile-device > button { min-width: 44px; max-width: 94px; width: auto; padding-inline: 6px; gap: 4px; }
+  .cmd-mobile-device > .dsh-device-launcher-compact {
+    max-width: min(132px, 36vw); height: 44px; padding-inline: 8px; gap: 5px;
+    background: color-mix(in srgb, currentColor 5%, transparent); font: inherit; font-size: 12px;
+  }
+  .dsh-device-launcher-compact > .cmd-ui-icon { flex: none; }
+  .dsh-current-device-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cmd-mobile-navigation > button:active,
   .cmd-mobile-device > button:active { background: var(--dsw-alias-interactive-bg-hover); }
   .cmd-mobile-sidebar-icon-open { transform: rotate(180deg); }

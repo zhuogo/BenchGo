@@ -80,6 +80,10 @@ export function createRouterGoModelState(directory) {
   };
   return {
     lock: (ref, action) => directory ? withFileLock(file(ref), action) : action(),
+    async copy(sourceRef, targetRef) {
+      const state = await read(sourceRef);
+      if (state && !await read(targetRef)) await write(targetRef, state);
+    },
     async load(ref, models) {
       const state = await read(ref);
       // A crash between settings commit and finalizing the record is recoverable.

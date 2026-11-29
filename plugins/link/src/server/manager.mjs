@@ -116,7 +116,7 @@ export async function verifyServerWorkbench(target) {
     });
   } finally { agent.destroy(); }
 }
-export function createServerManager({ directory, registry: sharedRegistry, credentials, onDevice = async () => {}, runtimeRoot, assetsRoot, relayAssetsRoot, resourceFetcher = ensureServerResources, onRelay = async () => { throw new Error('本机中继接入未配置'); }, clientFactory = () => new Client() } = {}) {
+export function createServerManager({ directory, registry: sharedRegistry, credentials, group, onDevice = async () => {}, runtimeRoot, assetsRoot, relayAssetsRoot, resourceFetcher = ensureServerResources, onRelay = async () => { throw new Error('本机中继接入未配置'); }, clientFactory = () => new Client() } = {}) {
   if (!directory) throw new Error('服务器管理目录未配置');
   const clients = new Set(), terminals = new Map(), commands = new Map(), reconnecting = new Map(), sshErrors = new Map(), pairings = new Map();
   const revisions = new WeakMap();
@@ -271,7 +271,8 @@ export function createServerManager({ directory, registry: sharedRegistry, crede
   }
   async function verify(client, device) {
     const tunnel = await openSshTunnel(client, device.ssh.remotePort);
-    try { await verifyServerWorkbench({ ...device, kind: 'ssh', url: tunnel.url }); }
+    const authorize = group?.member(device.hostId) ? () => group.token(device.hostId) : undefined;
+    try { await verifyServerWorkbench({ ...device, authorize, kind: 'ssh', url: tunnel.url }); }
     finally { await tunnel.close(); }
   }
   async function waitForServer(client, device, { version, requireAssistant, previousInstance, signal }) {
@@ -363,6 +364,22 @@ export function createServerManager({ directory, registry: sharedRegistry, crede
     const target = { kind: 'ssh', url: tunnel.url, pin, ssh: { remotePort: status.port } };
     let deviceId;
     try {
+      if (group) {
+        if (!group.enabled() || !group.member(status.hostId)) {
+          const request = (action, args) => owner(client, { action, expectedHostId: status.hostId, ...args });
+          const pair = await request('pairing', { mode: 'lan' });
+          const { value: pending } = await remoteJson(target, '/link/api/pair', { code: pair.code, name: group.description().name, groupInvitation: group.localId });
+          if (!pending.deviceGroup) throw new Error('请先更新目标服务器的 BenchGo 以支持设备组');
+          await request('confirm', { id: pending.requestId, code: pair.code });
+          const { value: approved } = await remoteJson(target, '/link/api/pair/status', pending);
+          if (approved.hostId !== status.hostId || approved.status !== 'approved' || !approved.token) throw new Error('服务器未返回可核验的设备组邀请');
+          await group.enroll({ ...target, hostId: status.hostId, token: approved.token });
+          await group.rename(status.hostId, name);
+          group.syncSoon?.();
+        }
+        await verifyServerWorkbench({ ...target, authorize: () => group.token(status.hostId) });
+        return { port: status.port, pin, deviceId: group.localId };
+      }
       const pair = await owner(client, { action: 'pairing', mode: 'lan', expectedHostId: status.hostId });
       const { value: pending } = await remoteJson(target, '/link/api/pair', { code: pair.code, name });
       await owner(client, { action: 'confirm', id: pending.requestId, expectedHostId: status.hostId });
@@ -610,17 +627,27 @@ export function createServerManager({ directory, registry: sharedRegistry, crede
             step('核验已有设备身份');
             const status = await owner(client, { action: 'status', expectedHostId: input.device?.hostId });
             existing = registry.findByHostId(status.hostId);
-            result = existing ? { port: status.port, pin: status.hostId.slice('sha256:'.length), token: existing.token, deviceId: existing.authorizationId } : await authorizeExisting(client, status, name);
+            result = group || !existing ? await authorizeExisting(client, status, name) :
+              { port: status.port, pin: status.hostId.slice('sha256:'.length), token: existing.token, deviceId: existing.authorizationId };
           } else {
             if (input.device) throw new Error('此 SSH 账号下没有找到已配对的 BenchGo 实例');
             result = await install(client, input, 'connect', job, step, signal);
+            if (group) {
+              const temporary = result;
+              const hostId = 'sha256:' + temporary.pin;
+              try {
+                result = await authorizeExisting(client, await owner(client, { action: 'status', expectedHostId: hostId }), name);
+              } finally {
+                if (temporary.deviceId) await owner(client, { action: 'revoke', id: temporary.deviceId, expectedHostId: hostId });
+              }
+            }
           }
           ensure(); step('验证安全工作台');
           const ssh = { ...target, fingerprint, remotePort: result.port };
           const device = { id: existing?.id ?? input.device?.id ?? randomUUID(), name: input.device?.name ?? existing?.name ?? name, kind: 'ssh', hostId: 'sha256:' + result.pin,
             authorizationId: result.deviceId, pin: result.pin, token: result.token, ssh,
             ...(result.warning ? { warning: result.warning } : {}) };
-          if (existing || installed === 'absent') await verify(client, device);
+          if (!group && (existing || installed === 'absent')) await verify(client, device);
           if (input.device && registry.get(input.device.id) !== input.device) throw operationError('原设备登记已变化，请重新打开设备中心', 'IDENTITY_CHANGED');
           if (existing && registry.findByHostId(existing.hostId) !== existing) throw operationError('原设备登记已变化，请重新打开设备中心', 'IDENTITY_CHANGED');
           await saveCredential(device, input);

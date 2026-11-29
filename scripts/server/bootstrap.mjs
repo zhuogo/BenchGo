@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { request as httpsRequest } from 'node:https';
 const source = process.argv[2] ?? 'mirror', operation = process.argv[3] ?? 'connect';
+const [groupClientKey, clientName, groupId] = process.argv.slice(4);
 const assets = dirname(fileURLToPath(import.meta.url));
 const archive = join(assets, 'server-seed.tar.gz');
 const base = join(homedir(), '.local/share/benchgo/server');
@@ -110,7 +111,8 @@ async function install() {
         if (!assistant.state || !assistant.config) throw new Error('服务器总助手状态异常');
       }
     });
-    const result = operation === 'update' ? { port: installed.port, pin: createHash('sha256').update(new X509Certificate(JSON.parse(await readFile(join(installed.dataDir, 'link/tls.json'), 'utf8')).cert).publicKey.export({ type: 'spki', format: 'der' })).digest('base64') } : await authorize(installed, true);
+    const result = operation === 'update' ? { port: installed.port, pin: createHash('sha256').update(new X509Certificate(JSON.parse(await readFile(join(installed.dataDir, 'link/tls.json'), 'utf8')).cert).publicKey.export({ type: 'spki', format: 'der' })).digest('base64') } :
+      await authorize(installed, true, groupClientKey ? { groupClientKey, name: clientName, ...(groupId ? { groupId } : {}) } : undefined);
     const linger = await run('loginctl', ['show-user', String(process.getuid()), '--property=Linger', '--value']).catch(() => 'unknown');
     process.stdout.write(JSON.stringify({ ...result, version: installed.pluginVersion, persistent: linger.trim() === 'yes', ...(linger.trim() !== 'yes' ? { warning: '系统尚未启用用户常驻服务，退出所有 SSH 会话后服务可能停止；维护者可执行 loginctl enable-linger 用户名' } : {}) }) + '\n');
   } finally { await rm(lock, { recursive: true, force: true }); }
@@ -200,18 +202,20 @@ async function linkJson(state, path, value, token) {
     }); request.on('error', reject); request.on('timeout', () => request.destroy(new Error('服务器授权超时'))); request.end(JSON.stringify(value));
   });
 }
-async function authorize(state, retry) {
+async function authorize(state, retry, client) {
   let failure;
   for (let i = 0; i < (retry ? 100 : 1); i++) {
     try {
       const status = await ownerAdmin(state, { action: 'status' });
       if (!status.enabled || status.host !== '127.0.0.1' || status.port !== state.port) throw new Error('服务器 Link 监听配置已改变或尚未就绪，请由维护者检查');
       const pair = await ownerAdmin(state, { action: 'pairing', mode: 'lan' });
-      const pending = await linkJson(state, '/link/api/pair', { code: pair.code, name: 'SSH 设备-' + randomUUID().slice(0, 5) });
+      const pending = await linkJson(state, '/link/api/pair', { code: pair.code, ...(client ?? { name: 'SSH 设备-' + randomUUID().slice(0, 5) }) });
+      if (client && !pending.deviceGroup) throw new Error('请先更新服务器的 BenchGo 以支持设备组');
       await ownerAdmin(state, { action: 'confirm', id: pending.requestId });
       const approved = await linkJson(state, '/link/api/pair/status', pending);
       const tls = JSON.parse(await readFile(join(state.dataDir, 'link/tls.json'), 'utf8'));
       const pin = createHash('sha256').update(new X509Certificate(tls.cert).publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
+      if (approved.status !== 'approved' || approved.hostId !== 'sha256:' + pin || !approved.token || !approved.deviceId) throw new Error('服务器未返回可核验的设备授权');
       return { port: state.port, pin, token: approved.token, deviceId: approved.deviceId };
     } catch (error) { failure = error; if (retry) await wait(500); }
   }

@@ -59,13 +59,17 @@ test('shared mobile shell uses official navigation, traps drawer focus, restores
     assert.notEqual(document.querySelector('main').inert, true);
     assert.equal(document.querySelector('#conversation').inert, true);
     assert.equal(document.querySelector('.titleRow').inert, true);
-    assert.equal(document.querySelector('.cmd-mobile-device').hasAttribute('inert'), true);
+    assert.equal(document.querySelector('.cmd-mobile-device').hasAttribute('inert'), false);
     assert.equal(document.querySelector('[data-device-compact]').dataset.deviceCompact, 'true');
     assert.equal(document.querySelector('[data-shell-overlay] .cmd-mobile-drawer-mask')?.tagName, 'BUTTON');
     assert.equal(document.activeElement.id, 'first');
     document.querySelector('#last').focus();
     await flush(() => document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })));
     assert.equal(document.activeElement.getAttribute('aria-label'), '收起侧边栏');
+    await flush(() => document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })));
+    assert.equal(document.activeElement, document.querySelector('[data-device-compact]'));
+    await flush(() => document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })));
+    assert.equal(document.activeElement.id, 'first');
     await flush(() => document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
     assert.equal(toggles, 2);
     assert.notEqual(document.querySelector('main').inert, true);

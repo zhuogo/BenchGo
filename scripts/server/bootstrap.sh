@@ -74,4 +74,4 @@ if [ -z "$node_binary" ] || ! command -v npm >/dev/null || ! "$node_binary" -e '
   node_binary="$node_root/bin/node"
 fi
 export PATH="$(dirname "$node_binary"):$PATH"
-exec "$node_binary" "$(dirname "$0")/bootstrap.mjs" "$source_name" "$operation"
+exec "$node_binary" "$(dirname "$0")/bootstrap.mjs" "$source_name" "$operation" "${@:3}"

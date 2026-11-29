@@ -15,6 +15,21 @@ export function createDeviceTools({ ctx }) {
     devices: options => linkService(ctx).devices(options),
     resources: input => linkService(ctx).resources(input),
     executionCatalog: (deviceId, signal) => readRemoteExecutionCatalog(ctx, deviceId, signal),
+    async workspace(input, { signal, authorize }) {
+      const { deviceId, ...operation } = input;
+      const link = linkService(ctx);
+      const { hostId, authorizationId } = await link.resolveDeviceIdentity({ deviceId, signal });
+      authorize();
+      try {
+        return await link.callDevice({ deviceId, expectedHostId: hostId, expectedAuthorizationId: authorizationId,
+          input: { action: 'workspaceAction', ...operation }, signal });
+      } catch (error) {
+        if (error.code === 'ETIMEDOUT' || error.code === 'ECONNRESET' || error.statusCode === 504) {
+          throw Object.assign(new Error('目标设备未返回工作区操作回执，请先查询目标项目目录核实结果'), { code: 'WORKSPACE_RESULT_UNKNOWN', cause: error });
+        }
+        throw error;
+      }
+    },
     async action(input, exec, { ownerAgent, threadId = 'main' } = {}) {
       if (!ownerAgent || exec.agent !== ownerAgent) throw new Error('只有当前总助手可管理设备');
       const message = currentHumanInstruction(ctx, ownerAgent)?.message;

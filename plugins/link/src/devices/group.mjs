@@ -247,7 +247,8 @@ export async function openDeviceGroup(directory, identity, localDetails, onChang
       change.signature = signValue(operationClaim(initial.id, change));
       return save(combine(initial.baseline, [...initial.operations, change], priorRemovals, initial.renames));
     }),
-    remove: id => serial(async () => {
+    remove: (id, authorize) => serial(async () => {
+      authorize?.();
       if (!enabled()) throw fail('此设备已退出设备组');
       const target = member(id);
       if (!target) return manifest;
@@ -255,7 +256,8 @@ export async function openDeviceGroup(directory, identity, localDetails, onChang
       entry.signature = signValue(removalClaim(manifest.id, entry));
       return save(combine(manifest.baseline, manifest.operations, [...removals.values(), entry], manifest.renames));
     }),
-    rename: (id, name) => serial(async () => {
+    rename: (id, name, authorize) => serial(async () => {
+      authorize?.();
       if (!enabled()) throw fail('此设备已退出设备组');
       const target = member(id);
       if (!target) throw fail('设备组成员不存在', 404);

@@ -30,9 +30,26 @@ async function fixture(t) {
       return { activeId: 'server', scope: { mode: 'current' }, devices };
     } },
   })({ tools: { register(tool) { tools.set(tool.name, tool); return () => {}; } }, systemPrompt: { section() {}, context() {} } }, { threadId: 'main', agent });
-  return { directory, projects, calls, remote, state, agent, failures, devices, metrics,
+  return { directory, projects, calls, remote, state, agent, failures, devices, metrics, ctx, tools,
     run: (args = {}, owner = agent, signal = new AbortController().signal) => tools.get('assistant_projects').execute(args, { agent: owner, signal }) };
 }
+
+test('current owner Router can create a local workspace directly and receives its exact binding', async t => {
+  const f = await fixture(t);
+  const tool = f.tools.get('assistant_workspace');
+  const path = join(f.directory, '明确要求新建');
+  const args = { operation: 'ensure', deviceId: 'local', path, createDirectory: true };
+  const events = [{ type: 'turn/start' }];
+  const exec = { agent: f.agent };
+  f.agent.status = 'running';
+  f.agent.session = { header: {}, snapshotEvents: () => events };
+  f.ctx.agents = { get: () => f.agent, currentInitiator: () => f.agent, turnBoundaryOf: () => ({ openTurnStartSeq: 0 }) };
+  f.ctx.workspaceRegistry.create = async canonical => ({ id: 'new-workspace', path: canonical, title: '明确要求新建' });
+  await assert.rejects(tool.execute(args, exec), /缺少当前原始用户消息/);
+  events.push({ type: 'user/message', data: { id: 'create', source: { kind: 'user' }, content: [{ type: 'text', text: `新建 ${path}，然后执行任务` }] } });
+  await assert.rejects(tool.execute(args, { agent: { id: 'worker' } }), { code: 'HISTORY_SCOPE_DENIED' });
+  assert.deepEqual(await tool.execute(args, exec), { deviceId: 'local', project: { id: 'new-workspace', path, title: '明确要求新建' } });
+});
 
 test('local catalog marks durable Recent identity without treating a matching title as Recent', async t => {
   const f = await fixture(t);

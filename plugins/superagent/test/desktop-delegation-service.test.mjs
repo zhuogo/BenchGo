@@ -73,6 +73,17 @@ test('remote admission without an explicit model uses a model the target device 
   assert.equal(f.database.assignments(task.id)[0].executor, 'remote');
 });
 
+test('workspace receipt must still match the exact project path at delegation', async t => {
+  const f = await fixture(t), b = remoteFixture(f);
+  await assert.rejects(f.service.delegate({ ...b.input, projectPath: '/workspace/old' }, f.exec, f.options), /目标工作区路径已变化/);
+  assert.equal(f.database.listTasks().length, 0);
+  const task = await f.service.delegate({ ...b.input, projectPath: '/workspace/b' }, f.exec, f.options);
+  assert.equal(task.mandate.project.path, '/workspace/b');
+  assert.equal(task.mandate.execution.deviceId, b.device.id);
+  assert.equal((await f.service.delegate(b.input, f.exec, f.options)).id, task.id);
+  await assert.rejects(f.service.delegate({ ...b.input, projectPath: '/workspace/old' }, f.exec, f.options), /目标工作区路径已变化/);
+});
+
 test('remote admission rejects unavailable catalogs, guessed models and changed device identities without a Task', async t => {
   const f = await fixture(t), b = remoteFixture(f);
   await assert.rejects(f.service.delegate({ ...b.input, executionConfig: { harness: 'official', models: [{ ...b.model, modelId: 'alias' }] } }, f.exec, f.options), { code: 'EXECUTION_MODEL_UNAVAILABLE' });

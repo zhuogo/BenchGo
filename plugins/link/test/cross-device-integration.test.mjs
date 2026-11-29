@@ -20,6 +20,8 @@ import { createRelayServer } from '../src/transport/relay-server.mjs';
 import { mountWeb } from '../../base/src/web.mjs';
 import { createGroupProviders } from '../../base/src/group-providers.mjs';
 import { createModelProviders } from '../../base/src/model-providers.mjs';
+import { createRouterGoAccount } from '../../base/src/routergo-account.mjs';
+import { routerGoAccountTokenReference } from '../../base/shared/routergo-account.mjs';
 import { VoiceConfig } from '../../media/src/config.mjs';
 import { createMediaGeneration } from '../../media/src/generation.mjs';
 import { createGroupMedia } from '../../media/src/group-settings.mjs';
@@ -89,6 +91,53 @@ async function pair(source, target) {
   assert.equal(new URL(saved.url).hostname, '127.0.0.1', 'explicit local pairing endpoint remains usable independently of advertised routes');
   return result.device;
 }
+
+test('paired workspace writes run on the target and preserve files on removal', async t => {
+  const source = await host(t, 'A', [], null);
+  const projects = [];
+  const target = await host(t, 'B', projects, null);
+  target.ctx.workspaceRegistry = {
+    list: () => projects,
+    get: id => projects.find(row => row.id === id),
+    create(path) {
+      const existing = projects.find(row => row.path === path);
+      if (existing) return existing;
+      const project = { id: 'target-project', path, title: '工作区', sessionIds: [] };
+      projects.push(project);
+      return project;
+    },
+    initializeDefault: async () => undefined,
+    delete(id) { projects.splice(projects.findIndex(row => row.id === id), 1); return true; },
+  };
+  const device = await pair(source, target);
+  const { hostId, authorizationId } = await source.link.resolveDeviceIdentity({ deviceId: device.id });
+  const call = input => source.link.callDevice({ deviceId: device.id, expectedHostId: hostId, expectedAuthorizationId: authorizationId,
+    input: { action: 'workspaceAction', ...input } });
+  const path = join(target.directory, '..', 'projects', '中文');
+  const coldAt = performance.now();
+  const created = await call({ operation: 'ensure', path, createDirectory: true });
+  const coldMs = performance.now() - coldAt;
+  const warmAt = performance.now();
+  const reused = await call({ operation: 'ensure', path });
+  t.diagnostic(`paired loopback workspace RPC cold=${coldMs.toFixed(1)}ms warm=${(performance.now() - warmAt).toFixed(1)}ms`);
+  assert.deepEqual(reused, created);
+  assert.deepEqual({ hostId: created.hostId, authorizationId: created.authorizationId }, { hostId, authorizationId });
+  assert.equal(projects.length, 1);
+  assert.deepEqual(source.ctx.workspaceRegistry.list(), []);
+  const query = async kind => (await source.link.resources({ deviceId: device.id, kind })).devices[0].items;
+  assert.deepEqual((await query('capabilities')).find(row => row.id === 'workspaceAction').operations, ['ensure', 'delete']);
+  assert.deepEqual((await query('projects')).map(row => row.id), [created.project.id]);
+  const file = join(path, 'keep.txt');
+  await writeFile(file, 'preserve');
+  await assert.rejects(call({ operation: 'delete', id: created.project.id, path: join(path, 'wrong') }), { code: 'WORKSPACE_CHANGED' });
+  const deleted = await call({ operation: 'delete', id: created.project.id, path: created.project.path });
+  assert.equal(deleted.deleted, true);
+  assert.equal(await readFile(file, 'utf8'), 'preserve');
+  assert.deepEqual(await query('projects'), []);
+  await target.link.admin({ action: 'revoke', id: authorizationId });
+  await assert.rejects(call({ operation: 'ensure', path }), error => error.statusCode === 401 || error.code === 'UNAUTHORIZED');
+  assert.deepEqual(projects, []);
+});
 
 async function joinGroup(creator, peers) {
   for (const peer of peers) {
@@ -168,13 +217,23 @@ test('one mobile approval syncs every saved host asset and grants revocable acce
     return 'group.' + Buffer.from(JSON.stringify(claim)).toString('base64url') + '.' + signed(claim);
   };
   const sponsorRpc = input => rpc(sponsor, tokenFor(approved.hostId), input);
+  const management = command => sponsorRpc({ operation: 'manage', command });
+  assert.equal((await management({ action: 'list' })).capabilities.hostAdmin, true);
+  const phoneInvite = await management({ action: 'hostPairing', mode: 'lan' });
+  await assert.rejects(remoteJson(sponsor, '/link/api/pair', { code: phoneInvite.code, name: 'Outside group' }), { status: 400 });
+  const anotherPhone = (await remoteJson(sponsor, '/link/api/pair', {
+    code: phoneInvite.code, name: '待审批手机', groupClientKey: key.toString('base64'),
+  })).value;
+  const reviewed = await management({ action: 'hostReject', id: anotherPhone.requestId });
+  assert.deepEqual(reviewed.pending, []);
+  assert.equal((await remoteJson(sponsor, '/link/api/pair/status', anotherPhone)).value.status, 'rejected');
   const computer = directory.assets.find(row => row.name === 'A');
   const lease = await sponsorRpc({ operation: 'asset', command: 'workspace', assetId: computer.id });
   assert.match(lease.cookie, /HttpOnly.+Max-Age=120/);
   assert.equal(lease.hostId, target.link.status().hostId);
   const leaseCookie = lease.cookie.split(';')[0];
   const open = () => remoteJson(lease, '/link/workbench/device-center/api/devices', { action: 'list' }, { cookie: leaseCookie });
-  assert.equal((await open()).value.devices[0].name, 'A');
+  await assert.rejects(open(), { status: 403 });
   const { token: personalToken } = saved.devices[0];
   assert.ok(!JSON.stringify(lease).includes(personalToken));
   const ssh = directory.assets.find(row => row.name === 'B');
@@ -570,11 +629,22 @@ test('device group synchronizes RouterGo connections and preserves deletion acro
         })),
       },
     };
+    const account = createRouterGoAccount(ctx, { fetcher: async (url, options) => {
+      assert.equal(url, 'https://routergo.cn/api/x/benchgo-auth/account');
+      assert.equal(options.method, 'GET');
+      assert.equal(options.headers['X-BenchGo-Account-Proof'], 'fixture-work-account-token');
+      return Response.json({ account: { id: 'work-account', name: '工作账户' }, balance: { amount: '12.50', unit: '额度' } });
+    } });
+    t.after(() => account.dispose());
     let groupProviders = createGroupProviders(ctx);
     ctx.get = name => name === 'benchgoGroupProviders' ? groupProviders : undefined;
     const peer = await host(t, name, [], null, { host: '::' }, ctx);
     return {
       peer, providers, credentials, modelProviders: createModelProviders(ctx),
+      accountStatus: id => account.fetch(new Request('http://localhost/api/benchgo/routergo', {
+        method: 'POST', headers: { origin: 'http://localhost', 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'status', providerId: id }),
+      })),
       bindings: groupId => groupProviders.bindings(groupId),
       async configure(id, displayName, key) {
         const apiKeyEnv = 'BENCHGO_ROUTERGO_KEY_' + id.slice('routergo-'.length);
@@ -614,9 +684,10 @@ test('device group synchronizes RouterGo connections and preserves deletion acro
   await a.configure(personal, '个人账号', 'fixture-personal-model-key');
   await b.configure(work, '工作账号', 'fixture-work-model-key');
   const workSourceRef = b.providers[work].apiKeyEnv;
-  const workTokenRef = workSourceRef.replace('_KEY_', '_ACCOUNT_');
+  const workTokenRef = routerGoAccountTokenReference(workSourceRef);
   b.credentials.set(workTokenRef, { value: 'fixture-work-account-token', source: 'file' });
-  await waitFor(() => [a, b, c].every(member => member.providers[personal] && member.providers[work]), 'both RouterGo accounts reach every member');
+  await waitFor(() => [a, b, c].every(member => member.providers[personal] && member.providers[work]
+    && member.credentials.has(routerGoAccountTokenReference(member.providers[work].apiKeyEnv))), 'both connections and the account proof reach every member');
   const { id: groupId } = await a.peer.deviceApi({ action: 'groupStatus' });
 
   for (const member of [b, c]) {
@@ -628,6 +699,14 @@ test('device group synchronizes RouterGo connections and preserves deletion acro
     assert.equal(member.providers[work].models[0].id, 'Vendor/Exact:Model');
   }
 
+  const read = await c.accountStatus(work);
+  assert.equal(read.status, 200);
+  assert.deepEqual(await read.json(), {
+    state: 'connected', account: { id: 'work-account', name: '工作账户' }, balance: { amount: '12.50', unit: '额度' },
+  });
+  await c.rename(work, '工作连接由 C 改名');
+  await waitFor(() => [a, b].every(member => member.providers[work]?.displayName === '工作连接由 C 改名'), 'C sends its edit to both other hosts');
+
   const staleRef = c.providers[work].apiKeyEnv;
   await c.peer.link.close();
   await c.rename(work, '离线修改');
@@ -636,7 +715,8 @@ test('device group synchronizes RouterGo connections and preserves deletion acro
     'A sends the deletion to B and B clears its RouterGo authorization while C is offline');
   await a.peer.link.close();
   await c.restart();
-  await waitFor(() => !c.providers[work] && !c.credentials.has(staleRef), 'B replays the deletion to C after restart');
+  await waitFor(() => !c.providers[work] && !c.credentials.has(staleRef) && !c.credentials.has(routerGoAccountTokenReference(staleRef)),
+    'B replays the deletion to C after restart and C clears both credentials');
   assert.deepEqual(Object.keys(b.providers), [personal]);
   assert.deepEqual(Object.keys(c.providers), [personal]);
   assert.equal((await c.modelProviders.resolve(personal)).apiKey, 'fixture-personal-model-key');
@@ -1164,20 +1244,9 @@ test('paired workbench device center uses the target session without granting ac
     return { status: response.status, value: await response.json() };
   };
   const call = input => post('device-center/api/devices', input);
-  const directory = await call({ action: 'list' });
-  assert.equal(directory.status, 200);
-  assert.deepEqual(directory.value.devices.map(row => row.name), ['B', 'A']);
-  assert.deepEqual(directory.value.capabilities, { relayManagement: true });
-  assert.ok(!JSON.stringify(directory).includes(target.token));
-  const status = await call({ action: 'hostStatus' });
-  assert.ok(!JSON.stringify(status).includes('private-relay-secret'));
-  const change = { action: 'hostRelayPoolConfigure', operation: 'update', id: 'relay', enabled: false, requestId: 'paired-center-update', expected: { fingerprint: status.value.relay.fingerprint } };
-  const updated = await call(change);
-  assert.equal(updated.value.state, 'applied');
-  assert.deepEqual(await call(change), updated);
-  assert.deepEqual(await call({ action: 'hostRelayOperation', requestId: change.requestId }), updated);
-  assert.equal((await call({ ...change, token: 'forged-secret' })).status, 422);
-  for (const action of ['select', 'pair', 'hostPairing', 'hostRevoke', 'callDevice', 'sshProbe']) assert.equal((await call({ action })).status, 403);
+  for (const action of ['list', 'hostStatus', 'hostPairing', 'hostRelayPoolConfigure', 'sshProbe']) {
+    assert.equal((await call({ action })).status, 403);
+  }
   const page = await fetch(base).then(response => response.text());
   assert.ok(page.includes('globalThis.__DSH_LINK_RESOURCES__=true'));
   assert.ok(!page.includes('globalThis.__DSH_LINK_GROUP_RESOURCES__=true'));
@@ -1199,7 +1268,7 @@ test('paired workbench device center uses the target session without granting ac
     await b.deviceApi({ action: 'setResourceScope', scope: { mode: 'selected', deviceIds: [third.id] } });
   }
   assert.equal((await post('api/commander-devices', { action: 'launch' })).status, 403);
-  await b.link.admin({ action: 'revoke', id: directory.value.devices[1].id });
+  await b.link.admin({ action: 'revoke', id: b.link.status().devices.find(row => row.name === 'A').id });
   assert.equal((await call({ action: 'list' })).status, 401);
   assert.equal((await post('api/group-resources', { action: 'devices' })).status, 401);
 });
@@ -1228,6 +1297,23 @@ test('group workbench lists and saves the target host resource scope without exp
   const list = await call({ action: 'devices' });
   assert.equal(list.status, 200);
   assert.deepEqual(list.value.devices.map(row => row.name).sort(), ['A', 'B', 'C']);
+  const center = input => call(input, 'device-center/api/devices');
+  const directory = await center({ action: 'list' });
+  assert.equal(directory.value.capabilities.hostAdmin, true);
+  assert.deepEqual(directory.value.devices.map(row => row.name).sort(), ['A', 'B', 'C']);
+  assert.equal(directory.value.devices.find(row => row.id === 'local').hostId, bId);
+  assert.equal(directory.value.group.members.find(row => row.local).id, aId);
+  const invite = await center({ action: 'hostPairing', mode: 'lan' });
+  assert.equal(invite.status, 200);
+  assert.ok(invite.value.uri.startsWith('benchgo://pair?'));
+  const status = await center({ action: 'hostStatus' });
+  assert.equal(Object.hasOwn(status.value, 'devices'), false);
+  const added = await center({ action: 'hostRelayPoolConfigure', operation: 'add', id: 'new-relay',
+    url: 'https://relay.example', token: 'center-private-secret', enabled: false,
+    expected: { fingerprint: status.value.relay.fingerprint } });
+  assert.equal(added.status, 200, added.value.error);
+  assert.equal(added.value.relay.nodes[0].id, 'new-relay');
+  assert.doesNotMatch(JSON.stringify(added), /center-private-secret/);
   const legacy = await call({ action: 'devices' }, 'api/commander-devices');
   assert.equal(legacy.status, 200);
   assert.deepEqual(legacy.value.devices.map(row => row.name).sort(), ['A', 'B', 'C']);

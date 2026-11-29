@@ -137,7 +137,7 @@ export async function apply(ctx, config = {}) {
   });
   ctx.inject(['connection', 'settings', 'credentials', 'llm'], async child => {
     const providers = createModelProviders(child, { directory });
-    child.provide('benchgoGroupProviders', createGroupProviders(child));
+    child.provide('benchgoGroupProviders', createGroupProviders(child, { directory }));
     mountRouterGoAccount(child, { directory });
     const tooling = await mountTooling(child, undefined, providers, { directory });
     child.provide('benchgoTooling', tooling);

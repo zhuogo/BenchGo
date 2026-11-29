@@ -29,6 +29,10 @@ export async function buildLink() {
     entryPoints: [fileURLToPath(new URL('../../link/src/index.mjs', import.meta.url))],
     outfile: fileURLToPath(new URL('link.mjs', output)), bundle: true, write: false,
     platform: 'node', format: 'esm', target: 'node22', minify: true, external: ['ssh2', 'ws', 'tar'],
+    plugins: [{ name: 'benchgo-workspace-service', setup(plugin) {
+      // Use the package's Base module so Link and Router share one mutation queue.
+      plugin.onResolve({ filter: /^\.\.\/\.\.\/base\/src\/projects\.mjs$/ }, () => ({ path: '../src/projects.mjs', external: true }));
+    } }],
     banner: { js: "import { createRequire as linkCreateRequire } from 'node:module'; const require = linkCreateRequire(import.meta.url);" },
     logLevel: 'warning', legalComments: 'eof',
   });

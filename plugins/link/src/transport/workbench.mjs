@@ -54,7 +54,7 @@ async function writeChunk(res, chunk, signal) {
 }
 
 /** Same installed UI and Gateway, admitted exclusively by a paired device. */
-export function createWorkbench(ctx, store, { webRoot, workbenchRoot, deviceCenter, resourceNavigation } = {}) {
+export function createWorkbench(ctx, store, { webRoot, workbenchRoot, deviceCenter, resourceNavigation, hostName = () => store.state.name } = {}) {
   const peers = new Map();
   const resolveAsset = async path => {
     const root = await realpath(frontendRoot(ctx, workbenchRoot));
@@ -163,6 +163,7 @@ export function createWorkbench(ctx, store, { webRoot, workbenchRoot, deviceCent
     };
     try {
       if (path.startsWith('device-center/') && deviceCenter) {
+        if (!device.groupMember) throw fail('请加入设备组后打开设备中心', 403);
         const centerPath = path.slice('device-center/'.length);
         if (centerPath === 'api/devices' && req.method === 'POST') {
           const value = await deviceCenter(await json(req), device);
@@ -282,7 +283,10 @@ export function createWorkbench(ctx, store, { webRoot, workbenchRoot, deviceCent
       let data = await readFile(asset);
       let policy = headers['content-security-policy'];
       if (path === '' || path === 'index.html') {
-        const groupNavigation = resourceNavigation ? '<script>globalThis.__DSH_LINK_RESOURCES__=true;' + (device.groupMember ? 'globalThis.__DSH_LINK_GROUP_RESOURCES__=true;' : '') + '</script>' : '';
+        const name = JSON.stringify(hostName() || '当前设备').replaceAll('<', '\\u003c');
+        const groupNavigation = '<script>globalThis.__DSH_LINK_HOST_NAME__=' + name + ';' +
+          (resourceNavigation ? 'globalThis.__DSH_LINK_RESOURCES__=true;' : '') +
+          (resourceNavigation && device.groupMember ? 'globalThis.__DSH_LINK_GROUP_RESOURCES__=true;' : '') + '</script>';
         const html = ctx.webServer.renderIndex(data.toString(), record.peer).replace(/<base\b[^>]*>/gi, '').replace(/(["'])\/(plugins|api)\//g, (_, quote, route) => quote + WORKBENCH_PATH + route + '/').replace(/<head(?:\s[^>]*)?>/i, open => open + '<base href="' + WORKBENCH_PATH + '">' + groupNavigation + '<script src="' + WORKBENCH_PATH + 'workbench.js"></script>').replace('width=device-width, initial-scale=1', 'width=device-width, initial-scale=1, viewport-fit=cover');
         const hashes = [...html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map(match => "'sha256-" + createHash('sha256').update(match[1]).digest('base64') + "'");
         policy = "default-src 'self'; script-src 'self' 'unsafe-eval' " + hashes.join(' ') + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";

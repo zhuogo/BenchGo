@@ -61,16 +61,10 @@ test('single-use pairing needs desktop approval and a secret poll token; devices
   const refreshed = await f.call('/link/api/info', { method: 'GET', token: approved.token });
   assert.equal(refreshed.value.hostId, approved.hostId);
   assert.deepEqual(refreshed.value.routes, f.routes);
-  await f.store.renameDevice(approved.deviceId, '随身手机');
-  assert.equal(f.store.state.devices[0].name, 'Phone', 'a local alias cannot change the paired device identity');
-  assert.equal(f.store.state.devices[0].alias, '随身手机');
-  await assert.rejects(f.store.renameDevice(approved.deviceId, '   '), /备注/);
-  await assert.rejects(f.store.renameDevice('missing', '手机'), /不存在/);
   assert.equal((await f.call('/link/api/rpc', { token: approved.token, body: { action: 'state' } })).value.device, approved.deviceId);
   assert(!(await readFile(join(f.directory, 'devices.json'), 'utf8')).includes(approved.token));
   const reopened = await openStore(f.directory);
   assert.equal(reopened.authenticate(approved.token).id, approved.deviceId);
-  assert.equal(reopened.state.devices[0].alias, '随身手机');
   await f.store.revoke(approved.deviceId);
   assert.equal((await f.call('/link/api/info', { method: 'GET', token: approved.token })).status, 401);
   assert.equal((await f.call('/link/api/rpc', { token: approved.token })).status, 401);

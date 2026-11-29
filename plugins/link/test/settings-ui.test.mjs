@@ -295,78 +295,6 @@ test('embedded settings use owner device transport and keep advanced options col
   assert.doesNotMatch(textOf(tree), /连接手机|App 地址/);
 });
 
-test('authorized device remarks save through owner management and retain edits on failure', async () => {
-  let fail = true;
-  const view = fixture({ respond: async (action, input, status) => {
-    if (action === 'rename-device') {
-      if (fail) throw Error('保存失败');
-      status.devices = status.devices.map(device => device.id === input.id ? { ...device, name: input.name } : device);
-    }
-    return { ...status };
-  } });
-  view.status.devices = [{ id: 'phone', name: '手机原名' }];
-  view.render(); const cleanup = view.effects[1](); await new Promise(resolve => setImmediate(resolve));
-  const initial = view.render(), edit = nodes(initial).find(node => node.props['aria-label'] === '编辑设备备注');
-  assert.equal(edit.props.title, undefined);
-  assert(nodes(initial).some(node => node.props.label === '编辑备注' && nodes(node).includes(edit)));
-  assert.equal(textOf(edit), ''); edit.props.onClick();
-  let tree = view.render();
-  const form = () => nodes(tree).find(node => node.props.className === 'link-device-rename');
-  assert.equal(nodes(tree).find(node => node.props.className === 'link-authorized-device-info').children[0], form());
-  for (const [label, hint] of [['取消修改设备备注', '取消修改'], ['保存设备备注', '保存备注']]) {
-    const action = nodes(form()).find(node => node.props['aria-label'] === label);
-    assert.equal(action.props.title, undefined);
-    assert(nodes(form()).some(node => node.props.label === hint && nodes(node).includes(action)));
-  }
-  nodes(form()).find(node => node.type === 'input').props.onChange({ target: { value: '随身手机' } });
-  tree = view.render(); await form().props.onSubmit({ preventDefault() {} }); tree = view.render();
-  assert(form()); assert.match(textOf(tree), /保存失败/);
-  assert.equal(nodes(form()).find(node => node.type === 'input').props.value, '随身手机');
-  fail = false; await form().props.onSubmit({ preventDefault() {} }); tree = view.render();
-  assert.equal(form(), undefined); assert.match(textOf(tree), /随身手机/);
-  assert.deepEqual(JSON.parse(JSON.stringify(view.calls.at(-1))), { action: 'rename-device', input: { id: 'phone', name: '随身手机' } });
-  cleanup();
-});
-
-test('inline authorized remarks cancel, respect composition and submit once with Enter', async () => {
-  let resolveRename;
-  const view = fixture({ respond: async (action, input, status) => {
-    if (action === 'rename-device') {
-      await new Promise(resolve => { resolveRename = resolve; });
-      status.devices = [{ id: input.id, name: input.name }];
-    }
-    return { ...status };
-  } });
-  view.status.devices = [{ id: 'phone', name: '手机原名' }];
-  view.render(); const cleanup = view.effects[1](); await new Promise(resolve => setImmediate(resolve));
-  const find = label => nodes(view.render()).find(node => node.props['aria-label'] === label);
-  const event = (key, extra = {}) => ({ key, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }, ...extra });
-  find('编辑设备备注').props.onClick();
-  find('设备备注名称').props.onChange({ target: { value: '未保存名称' } });
-  const escape = event('Escape'); find('设备备注名称').props.onKeyDown(escape);
-  assert.equal(escape.prevented, true); assert.equal(escape.stopped, true);
-  assert.equal(find('设备备注名称'), undefined); assert.match(textOf(view.render()), /手机原名/);
-  find('编辑设备备注').props.onClick(); find('取消修改设备备注').props.onClick(); assert.equal(find('设备备注名称'), undefined);
-  find('编辑设备备注').props.onClick();
-  find('设备备注名称').props.onChange({ target: { value: '  随身手机  ' } });
-  let input = find('设备备注名称'); input.props.onCompositionStart();
-  const composing = event('Enter'); input.props.onKeyDown(composing);
-  assert.equal(composing.prevented, true); assert.equal(view.calls.some(call => call.action === 'rename-device'), false);
-  input.props.onCompositionEnd();
-  input.props.onKeyDown(event('Enter', { nativeEvent: { isComposing: true } }));
-  input.props.onKeyDown(event('Enter', { keyCode: 229 }));
-  assert.equal(view.calls.some(call => call.action === 'rename-device'), false);
-  const saving = input.props.onKeyDown(event('Enter'));
-  await input.props.onKeyDown(event('Enter'));
-  assert.equal(view.calls.filter(call => call.action === 'rename-device').length, 1);
-  assert.equal(find('取消修改设备备注').props.disabled, true);
-  find('取消修改设备备注').props.onClick(); assert(find('设备备注名称'));
-  resolveRename(); await saving;
-  assert.equal(find('设备备注名称'), undefined); assert.match(textOf(view.render()), /随身手机/);
-  assert.equal(view.calls.at(-1).input.name, '随身手机');
-  cleanup();
-});
-
 test('embedded connection controls portal management into the supplied device area', async () => {
   const view = fixture({ origin: 'http://localhost:3000' }), detailsTarget = {};
   const props = { embedded: true, detailsTarget };
@@ -380,7 +308,7 @@ test('embedded connection controls portal management into the supplied device ar
   const detailPortal = view.portals.at(-1);
   assert.equal(detailPortal.target, detailsTarget);
   assert(nodes(detailPortal.node).some(node => node.props.className === 'link-advanced'));
-  assert(nodes(detailPortal.node).some(node => node.props.className === 'link-device-list'));
+  assert.equal(nodes(detailPortal.node).some(node => node.props.className === 'link-device-list'), false);
   assert.equal(nodes(detailPortal.node).some(node => node.props.className === 'link-settings'), false);
   await view.find(tree, '生成连接信息').props.onClick();
   tree = view.render(view.exports.LinkSettings, props);
@@ -409,14 +337,4 @@ test('pairing uses shared default grants without separate permission controls', 
  await view.find(view.render(),'生成连接信息').props.onClick();assert.deepEqual(JSON.parse(JSON.stringify(view.calls.at(-1))),{action:'pairing',input:{mode:'lan'}});
  const pair=nodes(view.render()).find(node=>node.type===view.exports.PairingDialog);pair.props.onClose();
  await view.find(view.render(),'生成连接信息').props.onClick();assert.deepEqual(JSON.parse(JSON.stringify(view.calls.at(-1).input)),{mode:'lan'});stop();
-});
-test('authorized devices retain names and revoke actions without switches or implicit grant writes',async()=>{
- const view=fixture();
- view.status.devices=[{id:'legacy',name:'旧手机',deviceType:'mobile',capabilities:[]},{id:'limited',name:'受限电脑',capabilities:['management']}];view.render();const stop=view.effects[1]();await new Promise(setImmediate);
- const tree=view.render();assert.match(textOf(tree),/已授权访问此设备.*旧手机.*受限电脑/);
- assert.equal(nodes(tree).filter(node=>node.props['aria-label']==='编辑设备备注').length,2);
- assert.equal(nodes(tree).filter(node=>node.type===view.exports.Button&&textOf(node)==='撤销').length,2);
- assert.equal(nodes(tree).some(node=>node.type==='input'&&node.props.type==='checkbox'),false);
- assert.equal(view.calls.some(call=>call.action==='grant-device'),false);
- assert.deepEqual(view.status.devices[0].capabilities,[]);assert.deepEqual(view.status.devices[1].capabilities,['management']);stop();
 });

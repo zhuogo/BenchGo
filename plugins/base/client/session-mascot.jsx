@@ -35,17 +35,21 @@ function SessionMascot({ config }) {
 /** Keep the resident composer tree intact and anchor decoration to its own card, including cold start. */
 export function SessionMascotFrame({ hero, children }) {
   const frame = useRef(null);
-  const [card, setCard] = useState(null);
+  const [anchor, setAnchor] = useState(null);
   const config = useSyncExternalStore(assistantConfigSync.subscribe, assistantConfigSync.getSnapshot);
   useLayoutEffect(() => {
-    if (!hero) { setCard(null); return; }
-    const findCard = () => setCard(frame.current?.querySelector('[data-composer-card]') || null);
-    findCard();
-    const observer = new MutationObserver(findCard);
+    if (!hero) { setAnchor(null); return; }
+    const findAnchor = () => {
+      const card = frame.current?.querySelector('[data-composer-card]');
+      const dock = card?.closest('[data-composer-seat]')?.querySelector('[data-model-setup-dock]');
+      setAnchor(dock ?? card ?? null);
+    };
+    findAnchor();
+    const observer = new MutationObserver(findAnchor);
     observer.observe(frame.current, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [hero]);
-  return <div ref={frame} style={{ display: 'contents' }}>{children}{hero && card && createPortal(<SessionMascot config={config} />, card)}</div>;
+  return <div ref={frame} style={{ display: 'contents' }}>{children}{hero && anchor && createPortal(<SessionMascot config={config} />, anchor)}</div>;
 }
 
 export function mountSessionMascot(ctx) {

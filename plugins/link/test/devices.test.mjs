@@ -186,7 +186,7 @@ test('device center exposes only explicit local host administration fields', asy
   const center = await createDeviceCenter({ directory, webRoot: new URL('../dist/web/', import.meta.url), managerFactory: () => null, hostAdmin: async input => { calls.push(input); return { enabled: true }; } });
   t.after(() => center.close());
   assert.equal((await center.api({ action: 'list' })).capabilities.hostAdmin, true);
-  for (const [action, expected] of [['hostStatus', 'status'], ['hostConfigure', 'configure'], ['hostPairing', 'pairing'], ['hostConfirm', 'confirm'], ['hostReject', 'reject'], ['hostRevoke', 'revoke']]) {
+  for (const [action, expected] of [['hostStatus', 'status'], ['hostConfigure', 'configure'], ['hostPairing', 'pairing'], ['hostConfirm', 'confirm'], ['hostReject', 'reject']]) {
     assert.deepEqual(await center.api({ action, id: 'device', enabled: true, mode: 'lan', token: 'forbidden', operation: 'shell' }), { enabled: true });
     assert.equal(calls.at(-1).action, expected); assert.equal(calls.at(-1).token, undefined); assert.equal(calls.at(-1).operation, undefined);
   }
@@ -195,8 +195,6 @@ test('device center exposes only explicit local host administration fields', asy
   assert.deepEqual(calls[2], { action: 'pairing', mode: 'lan' });
   await center.api({ action: 'hostRelayTest', id: 'primary', url: 'https://relay.example', token: '', operation: 'shell', enabled: true });
   assert.deepEqual(calls.at(-1), { action: 'relay-test', id: 'primary', url: 'https://relay.example', token: '' });
-  await center.api({ action: 'hostRenameDevice', id: 'phone', name: '随身手机', token: 'forbidden', operation: 'shell' });
-  assert.deepEqual(calls.at(-1), { action: 'rename-device', id: 'phone', name: '随身手机' });
   await assert.rejects(center.api({ action: 'unknown-host-action' }), /不支持 SSH/);
 });
 test('local centre requires one-use entry and same-origin JSON, without third-party cookies', async t => {

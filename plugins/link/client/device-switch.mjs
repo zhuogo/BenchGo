@@ -28,7 +28,7 @@ export function deviceSwitchItems(devices) {
 }
 
 /** Embedded workbenches receive public device labels, never owner credentials. */
-export function connectDeviceSwitch({ host = globalThis, onChange = () => {}, onSidebarToggle = () => {} } = {}) {
+export function connectDeviceSwitch({ host = globalThis, onChange = () => {}, onSidebarToggle } = {}) {
   const parent = host.parent;
   if (!parent || parent === host) return null;
   let origin = '', desktopSidebar = false;
@@ -36,7 +36,7 @@ export function connectDeviceSwitch({ host = globalThis, onChange = () => {}, on
   const receive = event => {
     if (event.source !== parent || (origin && origin !== event.origin)) return;
     if (event.data?.type === 'benchgo:device-switch:probe') { ready(); return; }
-    if (event.data?.type === 'benchgo:sidebar:toggle') { if (origin && desktopSidebar) onSidebarToggle(); return; }
+    if (event.data?.type === 'benchgo:sidebar:toggle') { if (origin && desktopSidebar) onSidebarToggle?.(); return; }
     if (event.data?.type !== 'benchgo:device-switch:init' || !Array.isArray(event.data.devices)) return;
     try {
       const url = new URL(event.origin);
@@ -44,14 +44,14 @@ export function connectDeviceSwitch({ host = globalThis, onChange = () => {}, on
     } catch { return; }
     origin = event.origin;
     desktopSidebar = event.data.desktopSidebar === true;
-    if (desktopSidebar) host.document?.documentElement?.setAttribute('data-benchgo-device-parent', origin);
+    if (desktopSidebar && onSidebarToggle) host.document?.documentElement?.setAttribute('data-benchgo-device-parent', origin);
     onChange({ devices: deviceSwitchItems(event.data.devices), activeId: event.data.activeId, busy: event.data.busy, error: event.data.error, desktopSidebar });
   };
   host.addEventListener('message', receive); ready();
   return {
     select(deviceId) { if (origin) parent.postMessage({ type: 'benchgo:device-switch:select', deviceId }, origin); },
     sidebarState(collapsed) { if (origin && desktopSidebar && typeof collapsed === 'boolean') parent.postMessage({ type: 'benchgo:sidebar:state', collapsed }, origin); },
-    dispose() { host.removeEventListener('message', receive); if (desktopSidebar) host.document?.documentElement?.removeAttribute('data-benchgo-device-parent'); },
+    dispose() { host.removeEventListener('message', receive); if (desktopSidebar && onSidebarToggle) host.document?.documentElement?.removeAttribute('data-benchgo-device-parent'); },
   };
 }
 

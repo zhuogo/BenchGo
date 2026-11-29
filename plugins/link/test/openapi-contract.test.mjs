@@ -18,11 +18,12 @@ test('cross-device OpenAPI references resolve and owner/device contracts stay se
   assert.deepEqual(owner, ['launch','devices','select','resources','resourceScope','setResourceScope','sessionAction']);
   const center = schemas.DeviceRequest.properties.action.enum;
   for (const action of ['devices','resources','resourceScope','setResourceScope','sessionAction']) assert.ok(center.includes(action));
-  const paired = spec.paths['/link/workbench/device-center/api/devices'].post.requestBody.content['application/json'].schema.properties.action.enum;
-  assert.deepEqual(paired, ['list','hostStatus','hostRelayTest','hostRelayPoolConfigure','hostRelayOperation']);
+  const paired = spec.paths['/link/workbench/device-center/api/devices'].post.requestBody.content['application/json'].schema.allOf[1].properties.action.enum;
+  for (const action of ['list','hostStatus','hostPairing','hostConfirm','hostRelayPoolConfigure','groupRename','groupRemove']) assert.ok(paired.includes(action));
+  for (const action of paired) assert.ok(center.includes(action), action);
   assert.equal(center.includes('hostGrantDevice'),false);
   const directed = schemas.DirectedDeviceInput.properties.action.enum;
-  assert.deepEqual(directed, ['state','models','create','history','send','cancel','respond','resources','execution','management','sessionAction']);
+  assert.deepEqual(directed, ['state','models','create','history','send','cancel','respond','resources','execution','management','sessionAction','workspaceAction']);
   for (const action of ['hostGrantDevice','hostManagementDecide','admin','configure','relay-pool-configure']) assert.equal(directed.includes(action), false);
   assert.equal(schemas.ResourcePage.properties.items.maxItems, 100);
   assert.equal(schemas.ResourceScope.additionalProperties, false);

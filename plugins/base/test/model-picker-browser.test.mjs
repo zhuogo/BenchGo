@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { sharedUiStyles } from '../scripts/shared-ui.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const require = createRequire(new URL('../../../deepseek-harness/apps/web/package.json', import.meta.url));
@@ -16,6 +17,7 @@ test('model picker fits the composer, renders four states and refreshes changed 
   const bundle = await build({ stdin: { resolveDir: root, loader: 'jsx', contents: `
     import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';
     import {mountModelPicker} from './plugins/base/client/model-picker.jsx';
+    import {SessionMascotFrame} from './plugins/base/client/session-mascot.jsx';
     import {moduleSource} from './plugins/base/client/modules.mjs';
     import {UIIcon} from './plugins/base/client/iconsax.jsx';
     import {IconSendOutlineMedium,IconShieldOutlineMedium} from '@deepseek-ai/dsh-client-ui-primitives';
@@ -90,9 +92,11 @@ test('model picker fits the composer, renders four states and refreshes changed 
             setDirectory(current=>({...current,current:value}));
           }
           return {ok:true};
-        },openSettingsSection(){}
+        },openSettingsSection(id){window.openedSettings=id}
       };
-      return <><style>{tokens}{hostCss}{voiceCss}{mobileCss}</style><main>
+      return <><style>{tokens}{hostCss}{voiceCss}{mobileCss}</style><SessionMascotFrame hero><main data-composer-seat>
+        <div data-fixture-composer-stack style={{display:'flex',flexDirection:'column',gap:6}}>
+        <Banner {...props}/>
         <div className={input.card} data-composer-card>
           <textarea className={input.input} aria-label="消息草稿" placeholder="输入消息" />
           <div className={input.row} data-fixture-row>
@@ -112,8 +116,8 @@ test('model picker fits the composer, renders four states and refreshes changed 
               <button className={input.primary} aria-label="发送"><IconSendOutlineMedium size={16} /></button>
             </div>
           </div>
-        </div><Banner {...props}/>
-      </main></>;
+        </div></div>
+      </main></SessionMascotFrame></>;
     }
     createRoot(document.getElementById('root')).render(<App/>);
   ` }, bundle: true, write: false, outdir: join(root, 'artifacts/unused-model-picker'), format: 'iife', jsx: 'automatic',
@@ -122,7 +126,7 @@ test('model picker fits the composer, renders four states and refreshes changed 
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' }, plugins: [{ name: 'official-picker-primitives', setup(build) {
       build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
       build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/Tooltip.tsx';export * from './deepseek-harness/packages/client/ui-primitives/src/icons/index.tsx';` }));
-    } }], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
+    } }, sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const composerCss = bundle.outputFiles.find(file => file.path.endsWith('.css')).text;
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${composerCss}body{font-family:var(--dsw-font-family,Arial,sans-serif);color:#202124;background:#fff;margin:0}main{padding-block:40px;margin-inline:auto;width:min(100%,680px)}main textarea{background:transparent;border:0;resize:none}button,input,textarea{font:inherit}</style></head><body><div id="root"></div><script>${bundle.outputFiles.find(file => file.path.endsWith('.js')).text.replaceAll('</script', '<\\/script')}</script></body></html>`;
   const browser = await chromium.launch({ headless: true, executablePath });
@@ -224,6 +228,8 @@ test('model picker fits the composer, renders four states and refreshes changed 
     await dialog.getByRole('searchbox', { name: '搜索供应商' }).fill('精确供应商');
     assert.equal(await firstProvider.locator('[data-provider-brand=routergo] img').count(), 1);
     await page.getByRole('button', { name: /精确供应商 1 个模型/ }).click();
+    assert.equal(await dialog.getByRole('menuitemradio', { name: '测试模型', exact: true }).innerText(), '测试模型');
+    await shot('model-options');
     await page.getByRole('button', { name: '置顶模型', exact: true }).click();
     assert.equal(requests, 1, 'pinning is local');
     await page.keyboard.press('Escape'); await page.locator('.cmd-model-trigger').click();
@@ -253,7 +259,8 @@ test('model picker fits the composer, renders four states and refreshes changed 
     assert.equal(requests, 3, 'one failed refresh and one explicit retry');
     await page.evaluate(() => { window.addModel(); window.holdSelection = true; });
     await page.getByRole('button', { name: /精确供应商 2 个模型/ }).click();
-    await page.getByRole('menuitemradio', { name: /另一模型/ }).click();
+    await dialog.getByRole('searchbox', { name: '搜索模型' }).fill('Exact/Model:02');
+    await dialog.getByRole('menuitemradio', { name: '另一模型', exact: true }).click();
     await page.waitForFunction(() => typeof window.releaseSelection === 'function');
     assert.match(await trigger.innerText(), /另一模型/, 'model preview updates before the save returns');
     assert.deepEqual(await page.evaluate(() => window.selections), [{ provider: 'Provider:Exact', model: 'Exact/Model:02', reasoningEffort: 'high' }]);
@@ -364,6 +371,32 @@ test('model picker fits the composer, renders four states and refreshes changed 
     assert.equal(await page.evaluate(() => window.selections.length), savedCount);
     empty = true; await page.evaluate(() => { window.bind(false); window.empty(); window.invalidate(); });
     await page.getByText('无模型可用，请先配置模型供应商', { exact: true }).waitFor();
+    const dock = page.locator('[data-model-setup-dock]');
+    const mascot = dock.locator('.bg-session-mascot[data-motion=on]');
+    const configure = dock.getByRole('button', { name: '前往配置模型供应商' });
+    const originalViewport = page.viewportSize();
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await mascot.waitFor();
+      const layout = await mascot.evaluate(node => {
+        const dock = node.parentElement, card = dock.nextElementSibling;
+        const art = node.querySelector('svg');
+        const animations = node.getAnimations({ subtree: true });
+        const dockTop = dock.getBoundingClientRect().top;
+        const closest = Math.min(...[180, 700, 10300, 18300, 23100].map(time => {
+          for (const animation of animations) {
+            animation.pause();
+            animation.currentTime = time;
+          }
+          return dockTop - art.getBoundingClientRect().bottom;
+        }));
+        return { closest, edge: card.getBoundingClientRect().top - dock.getBoundingClientRect().bottom };
+      });
+      assert(layout.closest > 0 && Math.abs(layout.edge) < 1, JSON.stringify({ width, ...layout }));
+      await configure.click();
+      assert.equal(await page.evaluate(() => window.openedSettings), 'models');
+    }
+    await page.setViewportSize(originalViewport);
     await page.locator('.cmd-model-trigger').click();
     await page.getByText('请先在模型设置中添加供应商', { exact: true }).waitFor(); await shot('empty');
     assert.equal(requests, 4); assert.deepEqual(errors, []);

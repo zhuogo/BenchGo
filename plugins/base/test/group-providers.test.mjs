@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createGroupProviders } from '../src/group-providers.mjs';
+import { routerGoAccountTokenReference as tokenRef } from '../shared/routergo-account.mjs';
 
 const groupId = 'sha256:g/+roup=';
 const personal = 'routergo-' + '1'.repeat(32);
 const work = 'routergo-' + '2'.repeat(32);
 
-function host(hostId) {
+function host(hostId, directory) {
   let revision = 1;
   let failNextWrite = false;
   let failNextUnset = false;
@@ -23,9 +27,9 @@ function host(hostId) {
           failNextWrite = false;
           throw Error('settings write failed');
         }
-        for (const { op, path, value } of operations) {
-          const [, route] = path;
+        for (const { op, path: [, route, field], value } of operations) {
           if (op === 'unset') delete rows[route];
+          else if (field) rows[route][field] = structuredClone(value);
           else rows[route] = structuredClone(value);
         }
         revision++;
@@ -45,19 +49,28 @@ function host(hostId) {
       modifyRecord: async (key, update) => records.set(key, structuredClone(update(records.get(key)))),
     },
   };
-  let service = createGroupProviders(ctx);
+  let service = createGroupProviders(ctx, { directory });
   return {
     rows,
     secrets,
     revise: () => { revision++; },
     failNextWrite: () => { failNextWrite = true; },
     failNextUnset: () => { failNextUnset = true; },
-    restart: () => { service = createGroupProviders(ctx); },
+    restart: () => { service = createGroupProviders(ctx, { directory }); },
     snapshot: () => service.snapshot(identity),
     exchange: entries => service.exchange({ ...identity, entries }),
     leave: () => service.leave({ groupId }),
     seedRecord: payload => records.set('benchgo-plugin/group-providers', { kind: 'grant', payload }),
     record: () => records.get('benchgo-plugin/group-providers')?.payload,
+    authorize(route, key, token) {
+      this.create(route, 'Account', key);
+      const ref = 'BENCHGO_ROUTERGO_KEY_' + route.slice('routergo-'.length);
+      secrets.delete(rows[route].apiKeyEnv);
+      rows[route].apiKeyEnv = ref;
+      secrets.set(ref, { value: key, source: 'file' });
+      if (token) secrets.set(tokenRef(ref), { value: token, source: 'file' });
+      return ref;
+    },
     create(route, name, key, source = 'file') {
       const ref = name.toUpperCase().replaceAll(' ', '_') + '_KEY';
       rows[route] = { displayName: name, baseURL: 'https://routergo.cn/api/v1',
@@ -96,26 +109,99 @@ test('offline provider edits cannot restore a deleted shared connection', async 
   assert.equal(a.rows[work], undefined);
 });
 
-test('device-group deletion clears RouterGo authorization on its source device', async () => {
+test('device-group deletion clears RouterGo authorization on its source and replica', async () => {
   const a = host('a');
   const b = host('b');
-  const keyRef = 'BENCHGO_ROUTERGO_KEY_' + '3'.repeat(32);
-  const tokenRef = 'BENCHGO_ROUTERGO_ACCOUNT_' + '3'.repeat(32);
-  a.create(personal, 'Personal', 'account-key');
-  a.rows[personal].apiKeyEnv = keyRef;
-  a.secrets.set(keyRef, { value: 'account-key', source: 'file' });
-  a.secrets.set(tokenRef, { value: 'local-only-token', source: 'file' });
+  const keyRef = a.authorize(personal, 'account-key', 'account-token');
   await b.exchange(await a.snapshot());
-  assert.equal([...b.secrets.values()].some(credential => credential.value === 'local-only-token'), false);
   const replicaRef = b.rows[personal].apiKeyEnv;
+  assert.equal(b.secrets.get(tokenRef(replicaRef)).value, 'account-token');
   delete b.rows[personal];
   b.revise();
   a.restart();
   await a.exchange(await b.snapshot());
   assert.equal(a.rows[personal], undefined);
   assert.equal(a.secrets.has(keyRef), false);
-  assert.equal(a.secrets.has(tokenRef), false);
+  assert.equal(a.secrets.has(tokenRef(keyRef)), false);
   assert.equal(b.secrets.has(replicaRef), false);
+  assert.equal(b.secrets.has(tokenRef(replicaRef)), false);
+});
+
+test('a legacy connection edit and an account renewal converge across three devices', async () => {
+  const a = host('a');
+  const b = host('b');
+  const c = host('c');
+  const sourceRef = a.authorize(personal, 'account-key');
+  const legacy = await a.snapshot();
+  await Promise.all([b.exchange(legacy), c.exchange(legacy)]);
+  a.secrets.set(tokenRef(sourceRef), { value: 'account-token', source: 'file' });
+  await b.exchange(await a.snapshot());
+  const bRef = b.rows[personal].apiKeyEnv;
+  assert.equal(b.secrets.get(tokenRef(bRef)).value, 'account-token');
+
+  c.rows[personal].displayName = 'Renamed on C';
+  c.revise();
+  const legacyRename = await c.snapshot();
+  assert.equal(legacyRename[0].account, undefined);
+  await b.exchange(legacyRename);
+  assert.equal(b.rows[personal].displayName, 'Renamed on C');
+  b.secrets.set(tokenRef(bRef), { value: 'renewed-token', source: 'file' });
+  const renewed = await b.snapshot();
+  await Promise.all([a.exchange(renewed), c.exchange(renewed)]);
+  for (const member of [a, b, c]) {
+    const ref = member.rows[personal].apiKeyEnv;
+    assert.equal(member.rows[personal].displayName, 'Renamed on C');
+    assert.equal(member.secrets.get(ref).value, 'account-key');
+    assert.equal(member.secrets.get(tokenRef(ref)).value, 'renewed-token');
+  }
+
+  const aReplicaRef = a.rows[personal].apiKeyEnv;
+  await a.leave();
+  assert.equal(a.rows[personal].apiKeyEnv, sourceRef);
+  assert.equal(a.secrets.has(tokenRef(aReplicaRef)), false);
+  assert.equal(a.secrets.get(tokenRef(sourceRef)).value, 'account-token');
+  await b.leave();
+  assert.deepEqual(b.rows, {});
+  assert.equal(b.secrets.size, 0);
+});
+
+test('an account proof is not shared for custom endpoints or external credentials', async () => {
+  const a = host('a');
+  const b = host('b');
+  const customRef = a.authorize(personal, 'custom-model-key', 'local-custom-token');
+  a.rows[personal].baseURL = 'https://custom.example/v1';
+  const externalRef = a.authorize(work, 'official-model-key');
+  a.secrets.set(tokenRef(externalRef), { value: 'external-token', source: 'env' });
+  const entries = await a.snapshot();
+  assert(entries.every(entry => entry.account === undefined));
+  await b.exchange(entries);
+  assert.equal(b.secrets.has(tokenRef(b.rows[personal].apiKeyEnv)), false);
+  assert.equal(b.secrets.has(tokenRef(b.rows[work].apiKeyEnv)), false);
+  assert.equal(a.secrets.get(tokenRef(customRef)).value, 'local-custom-token');
+});
+
+test('a failed settings write leaves the active account proof intact and retries after restart', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'benchgo-group-routergo-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const a = host('a');
+  const b = host('b', directory);
+  const sourceRef = a.authorize(personal, 'account-key', 'initial-token');
+  await b.exchange(await a.snapshot());
+  const oldRef = b.rows[personal].apiKeyEnv;
+  const modelState = { saved: { models: [], excluded: ['Opted-out/Model'] } };
+  await writeFile(join(directory, `routergo-models-${oldRef}.json`), JSON.stringify(modelState));
+  a.secrets.set(tokenRef(sourceRef), { value: 'renewed-token', source: 'file' });
+  b.failNextWrite();
+  await assert.rejects(b.exchange(await a.snapshot()), /settings write failed/);
+  assert.equal(b.rows[personal].apiKeyEnv, oldRef);
+  assert.equal(b.secrets.get(tokenRef(oldRef)).value, 'initial-token');
+  b.restart();
+  await b.snapshot();
+  const newRef = b.rows[personal].apiKeyEnv;
+  assert.notEqual(newRef, oldRef);
+  assert.equal(b.secrets.get(tokenRef(newRef)).value, 'renewed-token');
+  assert.equal(b.secrets.has(tokenRef(oldRef)), false);
+  assert.deepEqual(JSON.parse(await readFile(join(directory, `routergo-models-${newRef}.json`), 'utf8')), modelState);
 });
 
 test('device-group deletion preserves a RouterGo key still used by another connection', async () => {

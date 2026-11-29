@@ -1,4 +1,3 @@
-import { Tooltip } from '../../shared/client/ui/tooltip.jsx';
 import { Select } from '../../shared/client/select.jsx';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -22,15 +21,13 @@ export function Button({ children, icon, onClick, disabled, kind = 'quiet', type
 export function StatusDot({ state }) { return <span className={`link-status-dot link-status-${state}`} aria-hidden="true" />; }
 export function ErrorText({ children }) { return children ? <p className="link-error" role="alert">{children}</p> : null; }
 
-export function LinkSettings({ ctx, management = call, embedded = false, refreshToken = 0, detailsTarget = null }) {
+export function LinkSettings({ ctx, management = call, embedded = false, refreshToken = 0, detailsTarget = null, usePageOrigin = true }) {
   useLinkStyle();
-  const defaults = useRef(connectionDefaults(globalThis.location)).current;
+  const defaults = useRef(usePageOrigin ? connectionDefaults(globalThis.location) : {}).current;
   const [status, setStatus] = useState(null), [error, setError] = useState(''), [pairing, setPairing] = useState(null);
   const [form, setForm] = useState({ host: '0.0.0.0', port: 48721, publicUrl: defaults.publicUrl });
   const [busy, setBusy] = useState(''), [lanAddress, setLanAddress] = useState('');
   const [statusError, setStatusError] = useState(''), [loading, setLoading] = useState(true), [diagnostic, setDiagnostic] = useState('');
-  const [editingDevice, setEditingDevice] = useState(null);
-  const renamingDevice = useRef(false), composingDeviceName = useRef(false);
   const request = useRef(0), initialized = useRef(false), retryPolling = useRef(null);
   const applyStatus = (value, syncForm = false) => {
     setStatus(value);
@@ -94,20 +91,6 @@ export function LinkSettings({ ctx, management = call, embedded = false, refresh
     } catch (e) { setError(e.message); } finally { setBusy(''); }
   };
   const confirm = async (id, action) => { setBusy(action); setError(''); try { const value = await management(action, { id }); ++request.current; applyStatus(value); } catch (e) { setError(e.message); } finally { setBusy(''); } };
-  const renameDevice = async event => {
-    event.preventDefault();
-    if (busy || renamingDevice.current || composingDeviceName.current || !editingDevice?.name.trim()) return;
-    renamingDevice.current = true;
-    setBusy('rename-device'); setError('');
-    try { const value = await management('rename-device', { id: editingDevice.id, name: editingDevice.name.trim() }); ++request.current; applyStatus(value); setEditingDevice(null); }
-    catch (e) { setError(e.message); } finally { renamingDevice.current = false; setBusy(''); }
-  };
-  const cancelDeviceRename = () => { if (!busy && !renamingDevice.current) { setEditingDevice(null); composingDeviceName.current = false; setError(''); } };
-  const deviceNameKeyDown = event => {
-    if (event.isComposing || event.nativeEvent?.isComposing || event.keyCode === 229 || composingDeviceName.current) { if (event.key === 'Enter') event.preventDefault(); return; }
-    if (event.key === 'Enter') return renameDevice(event);
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelDeviceRename(); }
-  };
   const refreshStatus = async () => { setBusy('refresh'); setLoading(true); setError(''); try { if (retryPolling.current) await retryPolling.current(); else await refresh(); } catch (e) { setStatusError(e.message); setDiagnostic(e.detail || ''); setPairing(null); } finally { setBusy(''); setLoading(false); } };
   const unavailable = !!busy || loading || !status || !!statusError;
   if (loading && !status && !statusError) return <section className="link-settings"><DeviceLoading label="正在读取连接状态…" /></section>;
@@ -124,14 +107,6 @@ export function LinkSettings({ ctx, management = call, embedded = false, refresh
       <div className="link-diagnostics"><div className="link-panel-head"><h4>连接诊断</h4><Button icon="refresh" onClick={refreshStatus} disabled={!!busy}>{busy === 'refresh' ? '正在刷新…' : '刷新状态'}</Button></div><p>Link 运行在哪台电脑，就连接哪台电脑。云服务器不属于手机本地局域网，请使用受信任的 HTTPS 地址；本地连接失败时，检查同一 Wi-Fi、网络隔离和电脑防火墙。</p>{status?.relay?.configured && <p role="status">自有中继：{status.relay.connected ? '主机通道已连接（需从访问端验证可达性）' : status.relay.lastError || '正在连接…'}</p>}<div className="link-addresses">{(status?.addresses || []).map(address => <code key={address}>{address}</code>)}{status?.publicUrl && <code>{status.publicUrl}</code>}{status && !status.addresses?.length && <span>未发现可用连接地址，请检查网络或指定监听地址。</span>}</div></div>
     </Disclosure>
     {!!status?.pending?.length && !pairing && <div className="link-pending-list">{status.pending.map(device => <div className="link-device" key={device.id}><div><strong>{device.name || '新设备'}</strong><small>{deviceAccessLabel(device)}</small></div><Button kind="primary" icon="check" className="link-button-success" onClick={() => confirm(device.id, 'confirm')} disabled={unavailable}>允许</Button><Button icon="close" className="link-button-danger" onClick={() => confirm(device.id, 'reject')} disabled={unavailable}>拒绝</Button></div>)}</div>}
-    <div className="link-device-list"><div className="link-panel-head"><div><h3>已授权访问此设备</h3></div><span>{status ? `${status.devices?.length || 0} 台` : '—'}</span></div>{status?.devices?.length ? status.devices.map(device => <div className="link-device" key={device.id}><UIIcon name={deviceIcon(device)} size={18} /><div className="link-authorized-device-info">
-      {editingDevice?.id === device.id ? <form className="link-device-rename" onSubmit={renameDevice}>
-        <input aria-label="设备备注名称" autoFocus value={editingDevice.name} maxLength={100} disabled={unavailable} onFocus={event => event.currentTarget.select()} onChange={event => setEditingDevice(value => ({ ...value, name: event.target.value }))} onCompositionStart={() => { composingDeviceName.current = true; }} onCompositionEnd={() => { composingDeviceName.current = false; }} onKeyDown={deviceNameKeyDown} />
-        <Tooltip label="取消修改"><button type="button" className="link-name-action link-name-cancel" aria-label="取消修改设备备注" onClick={cancelDeviceRename} disabled={unavailable}><UIIcon name="close" size={15} /></button></Tooltip>
-        <Tooltip label="保存备注"><button type="submit" className="link-name-action link-name-confirm" aria-label="保存设备备注" disabled={unavailable || !editingDevice.name.trim()}><UIIcon name="check" size={15} /></button></Tooltip>
-      </form> : <div className="link-device-name"><strong>{device.name || '未命名设备'}</strong><Tooltip label="编辑备注"><button type="button" className="link-name-action" aria-label="编辑设备备注" onClick={() => { composingDeviceName.current = false; setEditingDevice({ id: device.id, name: device.name || '' }); setError(''); }} disabled={unavailable}><UIIcon name="edit" size={14} /></button></Tooltip></div>}
-      <small>最近连接 {formatTime(device.lastSeenAt)}{device.pairingReturn && ` · ${pairingReturnLabel(device.pairingReturn)}`}</small>
-    </div><Button icon="trash" className="link-button-danger" onClick={() => confirm(device.id, 'revoke')} disabled={unavailable}>撤销</Button></div>) : <p className="link-empty">{loading ? '正在连接…' : statusError ? '暂不可用' : '还没有配对设备'}</p>}</div>
   </>;
   return <section className={`link-settings${embedded ? ' link-settings-embedded' : ''}`} aria-label="Link 远程连接">
     {!embedded && <div className="link-heading"><h2>允许其他设备连接</h2></div>}
@@ -148,13 +123,6 @@ function deviceAccessLabel({ reciprocal, deviceGroup }) {
   const capabilities = '已开放的工作台、任务协作及连接管理';
   return reciprocal ? `回程验证通过后，双方可使用对方${capabilities}。回程不可达时，仅对方可访问本机。` : `单向连接，对方可使用本机${capabilities}。`;
 }
-function pairingReturnLabel(direction) {
-  if (direction === 'mutual') return '双向连接';
-  if (direction === 'pending') return '等待确认回程';
-  if (direction === 'source-unavailable') return '单向连接 · 对方无法再添加授权';
-  return '单向连接 · 回程验证未通过';
-}
-
 export function PairingDialog({ pairing, pending = [], onClose, onConfirm, busy, error }) {
   const dialog = useRef(null), approval = useRef(null), controls = useRef(null);
   const titleId = useId(), warningId = useId(), approvalTitleId = useId(), approvalDescriptionId = useId();
@@ -194,7 +162,6 @@ export function PairingDialog({ pairing, pending = [], onClose, onConfirm, busy,
     (approval.current?.querySelector('button:not(:disabled)') || approval.current)?.focus();
     return () => { if (previous?.isConnected) previous.focus(); };
   }, [approvalOpen]);
-  const publicPairing = pairing.mode === 'public' || pairing.mode === 'relay';
   useEffect(() => { setFeedback(null); }, [pairing.code, pairing.invalid]);
   const copy = async () => {
     try {
@@ -207,7 +174,7 @@ export function PairingDialog({ pairing, pending = [], onClose, onConfirm, busy,
     <div ref={dialog} className="link-dialog link-pair-dialog" role="dialog" aria-modal={approvalOpen ? undefined : 'true'} aria-labelledby={titleId} aria-describedby={warningId} tabIndex={-1}>
       <button type="button" className="link-dialog-close" onClick={onClose} aria-label="关闭配对窗口"><UIIcon name="close" size={20} /></button>
       <h3 id={titleId} className="link-pair-title"><UIIcon name="scan" size={20} />连接此设备</h3>
-      {pairing.invalid ? <div className="link-qr-refresh"><DeviceLoading label="正在刷新连接码…" /></div> : <PairQr value={publicPairing ? pairing.webUrl : pairing.uri} size={224} />}
+      {pairing.invalid ? <div className="link-qr-refresh"><DeviceLoading label="正在刷新连接码…" /></div> : <PairQr value={pairing.webUrl || pairing.uri} size={224} />}
       {!pairing.invalid && <small className="link-expiry">有效期至 {formatTime(pairing.expiresAt)}</small>}
       <p id={warningId} className="link-pair-warning">仅授权你信任的设备，不要分享此二维码。</p>
       <Button icon="copy" onClick={copy} disabled={pairing.invalid}>复制连接信息</Button>

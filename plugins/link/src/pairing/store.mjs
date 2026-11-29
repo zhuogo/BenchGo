@@ -130,10 +130,10 @@ export async function openStore(directory, { groupPrincipal = () => undefined } 
     },
     returnProof(id) { prune(); return returnProofs.get(id)?.proof; },
     clearReturnProof(id) { returnProofs.delete(id); },
-    begin(registerReturn) {
+    begin(registerReturn, { groupOnly = false } = {}) {
       prune(); if (pairings.size + pending.size >= 32) throw new Error('配对请求过多，请稍后重试');
       const code = secret(), expiresAt = Date.now() + 300_000;
-      pairings.set(hash(code), { expiresAt, registerReturn }); return { code, expiresAt };
+      pairings.set(hash(code), { expiresAt, registerReturn, groupOnly }); return { code, expiresAt };
     },
     isPairingActive(code) {
       prune();
@@ -142,6 +142,7 @@ export async function openStore(directory, { groupPrincipal = () => undefined } 
     request(code, name, deviceType = 'unknown', returnOffer, groupInvitation, groupClientKey) {
       prune(); const key = hash(text(code, '配对码', 128)); const value = pairings.get(key);
       if (!value) throw new Error('配对码已使用或过期');
+      if (value.groupOnly && !groupInvitation) throw new Error('请使用支持设备组的 BenchGo 客户端加入');
       const deviceName = text(name || `BenchGo-${randomBytes(3).toString('hex')}`, '设备名称', 100);
       pairings.delete(key);
       const pollToken = secret(), id = randomUUID();
@@ -210,13 +211,6 @@ export async function openStore(directory, { groupPrincipal = () => undefined } 
       prune();
       const p = [...pending.values()].find(row => row.status === 'approved' && row.groupInvitation && row.token === token);
       if (p) return { id: p.deviceId, groupInvitation: p.groupInvitation, ...(p.groupClientKey ? { groupClientKey: p.groupClientKey, name: p.name } : {}) };
-    },
-    async renameDevice(id, name) {
-      const device = state.devices.find(device => device.id === id);
-      if (!device) throw new Error('设备不存在');
-      const alias = text(name, '设备备注', 100), previous = device.alias;
-      device.alias = alias;
-      try { await persist(); } catch (error) { if (previous === undefined) delete device.alias; else device.alias = previous; throw error; }
     },
     async revoke(id) {
       await changeSessions(async () => {

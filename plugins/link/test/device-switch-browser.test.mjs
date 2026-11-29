@@ -286,11 +286,24 @@ test('sidebar device selector renders real menus, preserves drafts and remains r
       failing = false; holdSelection = true;
       await menu.getByRole('menuitem').filter({ hasText: remoteName }).click();
       await page.waitForFunction(() => document.querySelector('.dsh-device-switch-trigger')?.disabled === true);
+      await page.evaluate(() => {
+        document.documentElement.style.setProperty('--dsh-sidebar-height', '220px');
+        document.body.insertAdjacentHTML('beforeend', '<span data-dsh-dock-fallback style="position:fixed;top:64px;right:16px;z-index:40"><button data-dsh-bottom-toggle aria-pressed="true">本机底部面板</button></span><section data-dsh-bottom-panel style="position:fixed;bottom:0;right:16px;z-index:40"><input aria-label="底部面板内容" value="本机面板状态"></section>');
+      });
+      const localBottom = page.locator('[data-dsh-bottom-toggle]');
+      const localPanel = page.locator('[data-dsh-bottom-panel]');
+      const bottomHeight = () => page.locator('html').evaluate(element => getComputedStyle(element).getPropertyValue('--dsh-sidebar-height').trim());
+      assert.equal(await localBottom.isVisible(), true);
+      assert.equal(await localPanel.isVisible(), true);
+      assert.equal(await bottomHeight(), '220px');
       await capture('loading');
       assert.equal(await menu.count(), 0);
       holdWorkbench = true; holdSelection = false; releaseSelection();
       const stageLoading = page.locator('.dsh-device-switch-loading'), loadingCharacters = stageLoading.locator('.bg-loading-character');
       await stageLoading.getByRole('status', { name: '正在打开设备工作台…', exact: true }).waitFor();
+      assert.equal(await localBottom.isVisible(), false, 'the local body portal is hidden as soon as the remote stage opens');
+      assert.equal(await localPanel.isVisible(), false);
+      assert.equal(await bottomHeight(), '0px');
       assert.equal(await stageLoading.locator('.bg-loading-compact').count(), 1);
       assert(await loadingCharacters.count() > 1, 'workbench loading must reuse animated grapheme characters');
       assert.equal(await loadingCharacters.first().evaluate(element => getComputedStyle(element).animationName), 'bg-loading-hit');
@@ -311,6 +324,8 @@ test('sidebar device selector renders real menus, preserves drafts and remains r
       const remote = page.frameLocator('.dsh-device-switch-stage iframe');
       const remoteTrigger = remote.locator('.dsh-device-switch-trigger');
       await remoteTrigger.waitFor();
+      assert.equal(await localBottom.isVisible(), false);
+      assert.equal(await localPanel.isVisible(), false);
       assert.equal(await remoteTrigger.getAttribute('aria-label'), '当前工作台：' + remoteName);
       assert.equal(await remoteTrigger.getAttribute('data-connection-error'), null);
       const captionToggle = page.locator('[data-sidebar-toggle]');
@@ -401,6 +416,11 @@ test('sidebar device selector renders real menus, preserves drafts and remains r
       await remote.locator('.dsh-device-switch-menu').getByRole('menuitem').filter({ hasText: localName }).click();
       await page.waitForFunction(() => document.querySelector('.dsh-device-switch-stage')?.hidden === true);
       assert.equal(await page.locator('.cmd-shell-frame[inert]').count(), 0);
+      assert.equal(await localBottom.isVisible(), true);
+      assert.equal(await localBottom.getAttribute('aria-pressed'), 'true');
+      assert.equal(await localPanel.getByRole('textbox').inputValue(), '本机面板状态');
+      assert.equal(await localPanel.isVisible(), true);
+      assert.equal(await bottomHeight(), '220px');
       assert.equal(await page.getByRole('textbox', { name: '尚未发送的消息' }).inputValue(), '保留本机草稿');
       await captionToggle.click(); await page.locator('.cmd-shell-frame[data-sidebar-collapsed=true]').waitFor();
       await captionToggle.click(); await page.locator('.cmd-shell-frame:not([data-sidebar-collapsed])').waitFor();

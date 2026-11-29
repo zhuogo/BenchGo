@@ -42,7 +42,9 @@ export async function createDeviceProxy(target, { parentOrigin, onFailure, onSuc
     try { fonts = new Set(JSON.parse(await readFile(new URL('manifest.json', fontRoot), 'utf8')).map(item => item.file).filter(file => fontName.test(file))); }
     catch { /* An absent or incomplete optional font pack falls back to the host. */ }
   }
-  const agent = remoteAgent(target), tickets = new Map(), sessions = new Set(), sockets = new Set();
+  // Keep a browser's full HTTP/1.1 request burst warm for the next user action.
+  const agent = remoteAgent(target, { maxFreeSockets: 6 });
+  const tickets = new Map(), sessions = new Set(), sockets = new Set();
   const remoteOrigin = upstreamOrigin(target);
   let origin, remoteCookie, closed = false, leaseUntil = 0, renewing, admission;
   let recoveryError, recoveryAfter = 0;

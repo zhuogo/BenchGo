@@ -398,7 +398,6 @@ function RelayPool({ runtime, refreshToken = 0, active = true, currentDevice, on
   const [tests, setTests] = useState({});
   const [draftTest, setDraftTest] = useState(null);
   const [testing, setTesting] = useState('');
-  const [receipt, setReceipt] = useState(null), [feedback, setFeedback] = useState('');
   const gate = useRef(false), request = useRef(0);
   const load = useCallback(async () => {
     const generation = ++request.current;
@@ -414,44 +413,18 @@ function RelayPool({ runtime, refreshToken = 0, active = true, currentDevice, on
   }, [load, refreshToken, active]);
   const nodes = status?.relay?.nodes || [];
   const fingerprint = status?.relay?.fingerprint;
-  const applyReceipt = value => {
-    if (value.state === 'applying' || value.state === 'unknown') {
-      setError(value.state === 'applying' ? '修改正在保存，请稍后查询。' : '保存结果待核实，请刷新中继状态核对。');
-      return false;
-    }
-    setReceipt(null);
-    if (value.state !== 'applied') { setError(value.error?.message || '未能保存中继设置'); return false; }
-    setFeedback(value.result?.application?.reason || '中继设置已保存');
-    return true;
-  };
-  const checkReceipt = async () => {
-    if (gate.current || !receipt) return;
-    gate.current = true; setBusy(true); setError('');
-    try { applyReceipt(await runtime.hostCall('hostRelayOperation', { requestId: receipt })); await load(); }
-    catch (reason) {
-      if (reason.code === 'NOT_FOUND') { setReceipt(null); await load(); }
-      setError(reason.message);
-    } finally { gate.current = false; setBusy(false); }
-  };
   const save = async (change, expected = fingerprint) => {
-    if (gate.current || receipt) return false;
-    gate.current = true; setBusy(true); setError(''); setFeedback('');
-    const requestId = runtime.paired ? crypto.randomUUID() : undefined;
+    if (gate.current) return false;
+    gate.current = true; setBusy(true); setError('');
     try {
-      const value = await runtime.hostCall('hostRelayPoolConfigure', { ...change, expected: { fingerprint: expected }, ...(requestId ? { requestId } : {}) });
-      if (requestId) {
-        const saved = applyReceipt(value);
-        if (value.state === 'applying') setReceipt(requestId);
-        await load();
-        if (!saved) return false;
-      } else { ++request.current; setStatus(value); }
-      onChanged?.(); return true;
+      const value = await runtime.hostCall('hostRelayPoolConfigure', { ...change, expected: { fingerprint: expected } });
+      ++request.current; setStatus(value);
+      onChanged?.();
+      return true;
     } catch (reason) {
-      if (requestId && (!reason.status || reason.status >= 500)) { setReceipt(requestId); setError('连接中断，保存结果待查询。'); }
-      else setError(reason.message);
+      setError(reason.message);
       return false;
-    }
-    finally { gate.current = false; setBusy(false); }
+    } finally { gate.current = false; setBusy(false); }
   };
   const refreshStatus = async () => {
     setRefreshing(true);
@@ -497,8 +470,6 @@ function RelayPool({ runtime, refreshToken = 0, active = true, currentDevice, on
     </div></div>
     {refreshing && <Loading className="dc-progress-message" compact label="正在刷新中继…" />}
     {!editing && <ErrorLine error={error} />}
-    {feedback && <p className="dc-note" role="status">{feedback}</p>}
-    {receipt && <Button disabled={busy} onClick={() => void checkReceipt()}>查询保存结果</Button>}
     {statusError && <div className="dc-relay-status-error"><ErrorLine error={'无法读取中继状态 · ' + statusError} /><Button disabled={refreshing} onClick={() => void refreshStatus()}>重试读取</Button></div>}
     {currentDevice?.currentPath === 'relay' && currentDevice.currentRelayUrl && <p className="dc-note dc-relay-current">当前工作台使用 · <strong>{currentDevice.currentRelayUrl}</strong></p>}
     {!status && !statusError ? <DeviceLoading label="正在读取中继…" /> : nodes.length ? <div className="dc-device-list dc-relay-list">{nodes.map(node => {
@@ -522,10 +493,10 @@ function RelayPool({ runtime, refreshToken = 0, active = true, currentDevice, on
         </div>
         <div className="dc-service-actions">
           <Button icon="refresh" disabled={busy} onClick={() => void testNode(node)}>{connectionError ? '重试检测' : '测试连接'}</Button>
-          {!runtime.paired && <Button icon="settings" disabled={busy} onClick={() => edit(node)}>编辑</Button>}
-          <Button disabled={busy || !!receipt} onClick={() => void save({ operation: 'update', id: node.id, enabled: disabled })}>{disabled ? '启用' : '停用'}</Button>
-          {!preferred && !disabled && <Button disabled={busy || !!receipt} onClick={() => void save({ operation: 'prefer', id: node.id })}>设为首选</Button>}
-          {!runtime.paired && <Button icon="trash" title="删除中继" aria-label={'删除中继 ' + new URL(node.url).host} danger disabled={busy || !disabled} onClick={() => void remove(node.id)} />}
+          <Button icon="settings" disabled={busy} onClick={() => edit(node)}>编辑</Button>
+          <Button disabled={busy} onClick={() => void save({ operation: 'update', id: node.id, enabled: disabled })}>{disabled ? '启用' : '停用'}</Button>
+          {!preferred && !disabled && <Button disabled={busy} onClick={() => void save({ operation: 'prefer', id: node.id })}>设为首选</Button>}
+          <Button icon="trash" title="删除中继" aria-label={'删除中继 ' + new URL(node.url).host} danger disabled={busy || !disabled} onClick={() => void remove(node.id)} />
         </div>
         {testing === node.id && <Loading className="dc-progress-message" compact label="正在测试连接…" />}
         <ConnectionTest result={test?.result} />
@@ -732,9 +703,9 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
   const [refreshingDevices, setRefreshingDevices] = useState(false);
   const listRequest = useRef(0);
   const group = data.group;
-  const memberFor = device => group?.enabled ? group.members.find(member => !member.removed && (member.id === device?.id || member.id === device?.hostId || (device?.kind === 'local' && member.local))) : undefined;
-  const relayManagement = data.capabilities?.hostAdmin || data.capabilities?.relayManagement;
-  const directoryReady = loaded && (!runtime.paired || relayManagement || group?.enabled);
+  const memberFor = device => group?.enabled ? group.members.find(member => !member.removed && member.id === (device?.hostId || device?.id)) : undefined;
+  const relayManagement = data.capabilities?.hostAdmin;
+  const directoryReady = loaded && data.devices.length > 0;
   const mobile = runtime.isNative();
   const canUpdateApp = mobile && runtime.bootstrap?.()?.capabilities?.appUpdates === true;
   const showDirectoryTabs = !mobile || relayManagement;
@@ -871,6 +842,11 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
     if (!device?.id || gate.current) return;
     if (runtime.isNative() && device.kind === 'local') { setModal({ type: 'manage', device }); return; }
     const parentOrigin = globalThis.__DSH_DEVICE_PARENT_ORIGIN__ || new URLSearchParams(location.search).get('parentOrigin');
+    if (runtime.paired && parentOrigin && parent !== window) {
+      parent.postMessage(device.kind === 'local' ? { type: 'dsh-devices:return-local' } :
+        { type: 'dsh-devices:select', hostId: device.hostId }, parentOrigin);
+      return;
+    }
     if (!runtime.isNative() && parentOrigin && parent !== window && new URLSearchParams(location.hash.slice(1)).get('reuseWorkbench') === '1') {
       parent.postMessage({ type: 'dsh-devices:select', deviceId: device.id, reopen }, parentOrigin);
       setModal(null); setError(''); return;
@@ -909,7 +885,9 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
     } finally { gate.current = false; setBusy(''); }
   }, [runtime, refresh, frames, serverManagement]);
   useEffect(() => {
-    const publicDevices = data.devices.map(({ id, name, kind, status, deviceType }) => ({ id, name, kind, status, ...(deviceType ? { deviceType } : {}) }));
+    const publicDevices = data.devices.map(({ id, name, kind, status, deviceType, hostId, groupMember }) => ({
+      id, name, kind, status, ...(deviceType ? { deviceType } : {}), ...(groupMember ? { hostId, groupMember } : {}),
+    }));
     const publish = frame => {
       const child = frameElements.current.get(frame.id)?.contentWindow;
       const origin = new URL(frame.url).origin;
@@ -933,7 +911,7 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
     return () => window.removeEventListener('message', receive);
   }, [frames, data.devices, activeId, busy, error, select, switchReady]);
   const added = useCallback(async device => {
-    if (device?.id && !device.pairingNotice) {
+    if (!runtime.paired && device?.id && !device.pairingNotice) {
       try {
         const next = await refresh();
         const saved = next.devices.find(item => item.id === device.id);
@@ -945,7 +923,7 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
       setShowDevices(true);
       await refresh();
     }
-  }, [refresh, select]);
+  }, [refresh, select, runtime.paired]);
   const modalDevice = data.devices.find(item => item.id === modal?.device?.id) || modal?.device;
   const active = data.devices.find(item => item.id === activeId);
   // Keep the owner device in the same list so every device shares one scan path.
@@ -964,7 +942,9 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
     const icon = deviceIcon(device);
     const server = icon === 'server';
     const managed = serverManagement && device.sshManaged;
-    const canOpen = !runtime.paired && device.kind !== 'paired' && !(device.groupAsset && device.kind === 'ssh' && !device.hostId);
+    const switchDevices = new URLSearchParams(location.search).get('switchDevices') === '1';
+    const canOpen = device.kind !== 'paired' && (runtime.paired ? device.kind === 'local' || switchDevices && !!membership :
+      !(device.groupAsset && device.kind === 'ssh' && !device.hostId));
     const Open = canOpen ? 'button' : 'div';
     return <article key={device.id} className="dc-device" data-device-icon={icon}>
       <Open className="dc-device-open" {...(canOpen ? { disabled: !!busy, onClick: () => select(device) } : {})}>
@@ -973,7 +953,6 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
           {server ? <small className="dc-server-tag"><span>{deviceKind(device)}</span><ServerStatus device={device} opening={opening} /></small> : <small>
             <span>{deviceKind(device)}</span>
             {status && <span className={opening ? undefined : 'dc-device-status'} data-status={opening ? undefined : device.status}>{opening ? <LoadingText label={status} /> : status}</span>}
-            {membership || device.groupMember ? <span className="dc-device-status">组成员</span> : runtime.paired && device.kind === 'paired' && <span className="dc-device-status">已配对</span>}
           </small>}
           {device.ownerName && <span className="dc-note">由 {device.ownerName} 连接</span>}
           {device.pairingNotice && <span className="dc-note">{device.pairingNotice}</span>}
@@ -982,7 +961,7 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
         </span>
       </Open>
       {(managed || device.sharedTerminal) && <Button icon="terminal" title="打开 SSH 终端" aria-label={`打开 ${device.name} 的 SSH 终端`} onClick={() => setModal({ type: 'terminal', device: device.terminalAssetId ? { ...device, id: device.terminalAssetId } : device })} disabled={!!busy} />}
-      {!runtime.paired && !device.groupAsset && !(mobile && device.groupMember) && (!membership || membership.local || group.manageable) && <Button icon="more" title="设备设置" aria-label={`${device.name}设置`} onClick={() => setModal({ type: 'manage', device })} disabled={!!busy} />}
+      {(!runtime.paired || membership) && !device.groupAsset && (!mobile || !device.groupMember || membership) && (!membership || membership.local || group.manageable) && <Button icon="more" title="设备设置" aria-label={`${device.name}设置`} onClick={() => setModal({ type: 'manage', device })} disabled={!!busy} />}
     </article>;
   };
   const closeWorkbench = device => {
@@ -1024,7 +1003,7 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
         {modal?.type !== 'add' && <ErrorLine error={error} />}
         {!loaded && <DeviceLoading label="正在读取设备…" />}
         {loaded && data.capabilities?.hostAdmin && <section id="dc-panel-connection" className="dc-connection-panel" aria-label="连接">
-          <div className="dc-section-heading"><h1>连接</h1></div><LinkSettings embedded management={runtime.hostCall} refreshToken={relayRevision} detailsTarget={detailsTarget} />
+          <div className="dc-section-heading"><h1>连接</h1>{data.managementHostName && <span className="dc-note">{data.managementHostName}</span>}</div><LinkSettings embedded key={data.managementHostId} usePageOrigin={!runtime.paired && !mobile} management={runtime.hostCall} refreshToken={relayRevision} detailsTarget={detailsTarget} />
         </section>}
         {loaded && !directoryReady && <Button disabled={refreshingDevices} onClick={refreshDevices}>{refreshingDevices ? <LoadingText label="正在重试…" /> : '重试读取设备'}</Button>}
         {directoryReady && showDirectoryTabs && <div className="dc-directory-header"><div className="dc-directory-tabs" role="tablist" aria-label="设备与中继">
@@ -1037,19 +1016,19 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
               <h2 id="dc-devices-heading">我的设备 {!mobile && <span className="dc-count">{devices.length}</span>}</h2>
               <div className="dc-service-actions">
                 <Button icon="refresh" title="刷新设备" aria-label="刷新设备" disabled={!!busy || refreshingDevices} onClick={refreshDevices} />
-                {!runtime.paired && <Button primary icon={mobile ? 'plus' : undefined} onClick={openAdd}>添加设备</Button>}
+                <Button primary icon={mobile ? 'plus' : undefined} onClick={openAdd}>添加设备</Button>
               </div>
             </div>
             <div className="dc-directory-mark" aria-hidden="true"><BrandLogo size={60} decorative /></div>
           </div>
           {refreshingDevices && <Loading className="dc-refresh-status" compact label="正在刷新设备…" />}
           <div className="dc-device-list">{devices.map(renderDevice)}</div>
-          {!devices.some(device => device.kind !== 'local') && (!mobile || runtime.paired) && <p className="dc-empty-devices">{runtime.paired ? '没有其他已配对设备' : '添加一台电脑或服务器，即可在这里打开它的工作台。'}</p>}
+          {!devices.some(device => device.kind !== 'local') && (!mobile || runtime.paired) && <p className="dc-empty-devices">添加一台电脑或服务器，即可在这里打开它的工作台。</p>}
           {data.capabilities?.ssh === false && <p className="dc-footnote">此客户端支持连接已有设备。SSH 安装请使用新版桌面或 Android 客户端。</p>}
           {loaded && data.capabilities?.hostAdmin && <div className="dc-connection-details link-settings" ref={setDetailsTarget} />}
         </section>
         {loaded && relayManagement && <section id="dc-panel-relay" className="dc-relay-section" role="tabpanel" aria-labelledby="dc-tab-relay" hidden={directoryTab !== 'relay'}>
-          <RelayPool runtime={runtime} refreshToken={relayRevision} active={showDevices && directoryTab === 'relay'} currentDevice={active ?? data.devices.find(item => item.id === data.activeId)} onChanged={relayChanged} onAdd={data.capabilities?.hostAdmin ? () => setModal({ type: 'relay' }) : undefined} />
+          <RelayPool key={data.managementHostId} runtime={runtime} refreshToken={relayRevision} active={showDevices && directoryTab === 'relay'} currentDevice={active ?? data.devices.find(item => item.id === data.activeId)} onChanged={relayChanged} onAdd={() => setModal({ type: 'relay' })} />
           {relayJob && <div className="dc-relay-job-status"><span role="status">{jobFailed(relayJob) ? '中继部署失败' : jobFinished(relayJob) ? '中继部署完成' : '中继正在后台部署'}</span><Button onClick={() => setModal({ type: 'relay', progress: true })}>查看部署进度</Button></div>}
         </section>}
       </section>

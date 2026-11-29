@@ -188,6 +188,40 @@ test('desktop proxy recovers an evicted workbench with one admission and never r
   assert.equal(admissions, 5);
 });
 
+test('desktop proxy reuses a full browser request burst for the next new chat', { timeout: 10000 }, async t => {
+  const f = await setup(t);
+  const proxy = await createDeviceProxy({ url: 'https://127.0.0.1:' + f.server.port, pin: f.identity.pin, token: f.token });
+  t.after(() => proxy.close());
+  const entry = await fetch(proxy.enter(), { redirect: 'manual' });
+  const base = proxy.origin + entry.headers.get('location');
+  const count = 6;
+  const handle = f.workbench.handle;
+  let sockets, release;
+  f.workbench.handle = async (req, res, ...args) => {
+    sockets.add(req.socket);
+    if (sockets.size === count) release.resolve();
+    await release.promise;
+    return handle(req, res, ...args);
+  };
+  const burst = async firstPath => {
+    sockets = new Set();
+    release = Promise.withResolvers();
+    const paths = [firstPath, ...Array(count - 1).fill('api/commander')];
+    await Promise.all(paths.map(async path => {
+      const response = await fetch(base + path, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(5000),
+      });
+      assert.equal(response.status, 200);
+      await response.json();
+    }));
+    return sockets;
+  };
+  const loaded = await burst('api/commander');
+  const newChat = await burst('api/session/create');
+  assert.equal(newChat.difference(loaded).size, 0, 'the second burst should not open fresh TLS connections');
+  assert.equal(f.calls.filter(path => path === '/api/session/create').length, 1);
+});
+
 test('desktop proxy serves exact installed font subsets locally and preserves hashed font caching', async t => {
   const f = await setup(t);
   const fontRoot = new URL('../../base/assets/fonts/', import.meta.url);

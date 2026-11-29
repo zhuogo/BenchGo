@@ -79,7 +79,7 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
       if (registry.get(id) === target) registry.mark(id, 'online');
     } catch {}
   };
-  const manager = await managerFactory({ directory, registry, credentials, onRelay: async value => {
+  const manager = await managerFactory({ directory, registry, credentials, group, onRelay: async value => {
     if (typeof hostAdmin !== 'function') throw fail('此客户端不支持配置主机中继');
     const current = await hostAdmin({ action: 'status' });
     const nodes = Array.isArray(current.relay?.nodes) ? current.relay.nodes : [];
@@ -164,9 +164,10 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
     'source-unavailable': '已单向连接。本机的授权设备数已达上限。',
     unreachable: '已单向连接。目标设备未能验证本机的连接路线。',
   })[direction];
-  const finishPairing = async pair => {
+  const finishPairing = async (pair, authorize) => {
     const query = { requestId: pair.remote.requestId, pollToken: pair.remote.pollToken };
     const { value } = await remoteJson(pair, '/link/api/pair/status', query);
+    authorize?.();
     if (value.status !== 'approved') {
       if (value.status === 'rejected') releaseProof(pair);
       return { status: value.status };
@@ -232,8 +233,9 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
         throw fail('此操作需要在目标设备本机完成', 403);
     }
   };
-  const api = async input => {
+  const api = async (input, { authorize, principal } = {}) => {
     if (closed) throw fail('设备中心已关闭', 503);
+    authorize?.();
     let id = idOf(input);
     const asset = id?.startsWith('asset-') && sharedAssets().find(row => row.id === id);
     if (asset && /^serverTerminal(?:Read|Write|Resize|Close)?$/.test(input.action)) return groupAssets.call(asset, input.action, input);
@@ -288,10 +290,10 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
     if (input.action === 'resourceScope') return { scope: registry.scope() };
     if (input.action === 'setResourceScope') return { scope: await registry.setScope(input.scope) };
     if (input.action === 'list') { const data = devices(); return { ...data, devices: data.devices.concat(otherMembers(data.devices)), ...(group ? { group: group.status() } : {}), relayJob: manager?.activeRelayJob?.() ?? null, capabilities: { ssh: Boolean(manager), serverManagement, sshAgent: serverManagement && await manager.agentAvailable(), serverTerminalResize: serverManagement, relayDeploy: Boolean(manager?.deployRelay) && typeof hostAdmin === 'function', hostAdmin: typeof hostAdmin === 'function' } }; }
-    const hostActions = { hostRelayTest: 'relay-test', hostRelayPoolConfigure: 'relay-pool-configure', hostStatus: 'status', hostConfigure: 'configure', hostPairing: 'pairing', hostConfirm: 'confirm', hostReject: 'reject', hostRevoke: 'revoke', hostRenameDevice: 'rename-device' };
+    const hostActions = { hostRelayTest: 'relay-test', hostRelayPoolConfigure: 'relay-pool-configure', hostStatus: 'status', hostConfigure: 'configure', hostPairing: 'pairing', hostConfirm: 'confirm', hostReject: 'reject' };
     if (Object.hasOwn(hostActions, input.action)) {
       if (typeof hostAdmin !== 'function') throw fail('此客户端不支持本机连接管理，请更新应用');
-      const fields = { hostRelayTest: ['id', 'url', 'token'], hostRelayPoolConfigure: ['expected', 'operation', 'id', 'url', 'token', 'enabled'], hostStatus: ['activePairingCode'], hostConfigure: ['enabled', 'host', 'port', 'publicUrl', 'name'], hostPairing: ['mode', 'address', 'relayId'], hostConfirm: ['id'], hostReject: ['id'], hostRevoke: ['id'], hostRenameDevice: ['id', 'name'] }[input.action];
+      const fields = { hostRelayTest: ['id', 'url', 'token'], hostRelayPoolConfigure: ['expected', 'operation', 'id', 'url', 'token', 'enabled'], hostStatus: ['activePairingCode'], hostConfigure: ['enabled', 'host', 'port', 'publicUrl', 'name'], hostPairing: ['mode', 'address', 'relayId'], hostConfirm: ['id'], hostReject: ['id'] }[input.action];
       return hostAdmin({ action: hostActions[input.action], ...Object.fromEntries(fields.filter(key => Object.hasOwn(input, key)).map(key => [key, input[key]])) });
     }
     if (input.action === 'pair') {
@@ -307,18 +309,20 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
       } catch (error) { releaseProof({ offer }); throw error; }
       if (groupInvitation && value.deviceGroup !== true) throw fail('请更新目标主机的 BenchGo 后加入设备组', 409);
       const requestId = randomUUID();
-      pending.set(requestId, { ...target, name, offer, remote: value, expiresAt: Math.min(value.expiresAt || Date.now() + 300000, Date.now() + 300000) });
+      authorize?.();
+      pending.set(requestId, { ...target, name, offer, remote: value, principal, expiresAt: Math.min(value.expiresAt || Date.now() + 300000, Date.now() + 300000) });
       return { requestId, expiresAt: value.expiresAt };
     }
     if (input.action === 'pairStatus') {
       const pair = pending.get(input.requestId);
+      if (pair && pair.principal !== principal) throw fail('配对请求不属于当前设备', 403);
       if (!pair || pair.expiresAt < Date.now()) {
         if (pair) releaseProof(pair);
         pending.delete(input.requestId);
         throw fail('配对已过期，请重新扫码');
       }
       if (pair.result) return pair.result;
-      pair.poll ??= finishPairing(pair).finally(() => { pair.poll = undefined; });
+      pair.poll ??= finishPairing(pair, authorize).finally(() => { pair.poll = undefined; });
       return pair.poll;
     }
     if (input.action === 'select') {

@@ -1,4 +1,5 @@
 import { Loading } from '../../shared/client/ui/loading.jsx';
+import { ModelSetupNotice } from '../../shared/client/model-setup-notice.jsx';
 import { readJsonResponse } from './http-response.mjs';
 import React, { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { moduleSource } from './modules.mjs';
@@ -134,7 +135,10 @@ function ModelEmptyBanner({ sessionId, available, useDirectory, binding, openSet
   const hasModels = useMemo(() => providersForTool(state.groups, catalog, currentTool).some(entry => entry.models.length > 0), [state.groups, catalog, currentTool]);
   const noProvider = available && catalog !== null && !catalogError && !hasModels && !sessionBinding?.bound;
   if (!noProvider && !harnessUnavailable) return null;
-  return <div className="cmd-model-empty" role="status"><span>{harnessUnavailable ? 'Harness 聚合未启用，请启用模块或切换模型' : '无模型可用，请先配置模型供应商'}</span>{!harnessUnavailable && <button type="button" aria-label="前往配置模型供应商" onClick={() => openSettingsSection('models')}><UIIcon name="external" size={13} />前往</button>}</div>;
+  return <ModelSetupNotice className="cmd-model-empty"
+    message={harnessUnavailable ? 'Harness 聚合未启用，请启用模块或切换模型' : '无模型可用，请先配置模型供应商'}
+    actionLabel="前往" actionAriaLabel="前往配置模型供应商"
+    onAction={harnessUnavailable ? undefined : () => openSettingsSection('models')} />;
 }
 
 function ModelPicker({ sessionId, locked, available, useDirectory, selectionProjection = emptySelectionProjection, load, select, binding, startNewSession }) {
@@ -261,7 +265,8 @@ function ModelPicker({ sessionId, locked, available, useDirectory, selectionProj
   const failures = state.failures?.filter(group => tool === 'deepseek' ? !group.id?.startsWith('commander-') : group.id === 'commander-' + tool) || [];
   const noProvider = !harnessUnavailable && catalog !== null && !catalogError && !currentProviders.some(entry => entry.models.length) && !sessionBinding?.bound;
   const sendUnavailable = noProvider || harnessUnavailable;
-  const modelLabel = noProvider ? '无模型可用' : currentModel?.name ?? current?.model ?? '选择模型';
+  const modelLabel = noProvider ? '无模型可用' : currentModel?.name || '选择模型';
+  const accessibleSelection = [entries.find(item => item.id === currentTool)?.name ?? currentTool, currentModel?.name].filter(Boolean).join(' ');
   useEffect(() => {
     if (!sendUnavailable) { delete document.documentElement.dataset.commanderNoProvider; return; }
     document.documentElement.dataset.commanderNoProvider = 'true';
@@ -295,7 +300,7 @@ function ModelPicker({ sessionId, locked, available, useDirectory, selectionProj
     finally { setCreatingSession(false); }
   };
   return <>
-    <Tooltip label={noProvider ? '无模型可用，请先配置模型供应商' : modelLabel + (effortName ? ' · ' + effortName : '') + (bindingHint ? '。' + bindingHint : '')} portal><button ref={trigger} type="button" className="cmd-model-trigger" data-empty={noProvider || undefined} disabled={modelLocked || !available} aria-label={noProvider ? '无模型可用，请先配置模型供应商' : '选择工具与模型，当前 ' + (entries.find(item => item.id === currentTool)?.name ?? currentTool) + ' ' + (currentModel?.name ?? current?.model ?? '') + (sessionBinding?.bound ? '。可在当前工具和供应商内切换模型' : bindingHint ? '。' + bindingHint : '')} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => { if (open) close(); else { setError(''); setTool(currentTool); setOpen(true); } }}>
+    <Tooltip label={noProvider ? '无模型可用，请先配置模型供应商' : modelLabel + (effortName ? ' · ' + effortName : '') + (bindingHint ? '。' + bindingHint : '')} portal><button ref={trigger} type="button" className="cmd-model-trigger" data-empty={noProvider || undefined} disabled={modelLocked || !available} aria-label={noProvider ? '无模型可用，请先配置模型供应商' : '选择工具与模型，当前 ' + accessibleSelection + (sessionBinding?.bound ? '。可在当前工具和供应商内切换模型' : bindingHint ? '。' + bindingHint : '')} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => { if (open) close(); else { setError(''); setTool(currentTool); setOpen(true); } }}>
       {currentProviderId && !noProvider && <ProviderBrandIcon id={currentProviderId} name={currentProviderEntry?.name || currentRoute?.providerName || currentGroup?.name} declared={currentProviderEntry?.declared} size={16} />}<span className="cmd-model-caption">{modelLabel}{!noProvider && effortName ? ' · ' + effortName : ''}</span><UIIcon name="chevronDown" size={14} />
     </button></Tooltip>
     {open && position && createPortal(<div ref={menu} id={id} role="dialog" aria-label="工具与模型" aria-busy={catalogLoading} className="cmd-model-popup" style={position} onKeyDown={onMenuKey}>
@@ -315,10 +320,15 @@ function ModelPicker({ sessionId, locked, available, useDirectory, selectionProj
         {!provider ? visibleProviders.map(entry => {
           const selected = entry.models.some(({ group, model }) => current?.provider === group.id && current?.model === model.id);
           return <button type="button" key={entry.id} disabled={busy || catalogLoading || !catalog || !!catalogError || !entry.models.length} className={'cmd-model-provider' + (selected ? ' is-selected' : '')} onClick={() => { setProvider(entry.id); setQuery(''); }}><span className="cmd-model-provider-mark"><ProviderBrandIcon id={entry.id} name={entry.name} declared={entry.declared} size={22} /></span><span className="cmd-model-provider-copy"><span>{entry.name}</span><small>{entry.reason || entry.models.length + ' 个模型'}</small></span><UIIcon name="chevronLeft" className="cmd-model-next" size={15} /></button>;
-        }) : models.map(({ group, model, nativeModelId }) => {
+        }) : models.map(({ group, model }) => {
           const selected = current?.provider === group.id && current?.model === model.id;
           const pinned = isPinned(group, model);
-          return <div key={group.id + '/' + model.id} className={'cmd-model-choice' + (selected ? ' is-selected' : '')}><button type="button" role="menuitemradio" aria-checked={selected} disabled={busy || catalogLoading || !catalog || !!catalogError || !modules.harness && tool !== 'deepseek'} className={selected ? 'is-selected' : ''} onClick={() => void choose(group, model)}><span>{model.name}{nativeModelId && nativeModelId !== model.name && <small>{nativeModelId}</small>}</span>{selected && <UIIcon name="check" size={16} />}</button><button type="button" className={'cmd-model-pin' + (pinned ? ' is-pinned' : '')} aria-label={pinned ? '取消置顶模型' : '置顶模型'} aria-pressed={pinned} onClick={event => toggleModelPin(group, model, event)}>{pinned ? <IconPinFillRegular size={14} /> : <IconPinOutlineRegular size={14} />}</button></div>;
+          return <div key={group.id + '/' + model.id} className={'cmd-model-choice' + (selected ? ' is-selected' : '')}>
+            <button type="button" role="menuitemradio" aria-checked={selected} disabled={busy || catalogLoading || !catalog || !!catalogError || !modules.harness && tool !== 'deepseek'} className={selected ? 'is-selected' : ''} onClick={() => void choose(group, model)}>
+              <span>{model.name}</span>{selected && <UIIcon name="check" size={16} />}
+            </button>
+            <button type="button" className={'cmd-model-pin' + (pinned ? ' is-pinned' : '')} aria-label={pinned ? '取消置顶模型' : '置顶模型'} aria-pressed={pinned} onClick={event => toggleModelPin(group, model, event)}>{pinned ? <IconPinFillRegular size={14} /> : <IconPinOutlineRegular size={14} />}</button>
+          </div>;
         })}
         {!(provider ? models : visibleProviders.filter(entry => entry.models.length)).length && <p role="status">{loading ? '正在加载…' : query ? '没有匹配结果' : provider ? '此供应商暂无兼容模型' : tool === 'deepseek' ? '请先在模型设置中添加供应商' : '没有兼容的 API 组合，请检查供应商协议与模型目录'}</p>}
       </div>

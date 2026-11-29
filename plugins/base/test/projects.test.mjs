@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readdir, readFile, realpath, symlink, writeFile, rm } f
 import { tmpdir, homedir } from 'node:os';
 import { dirname, join, parse } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { directoryRoots, githubRepository, projectActions } from '../src/projects.mjs';
+import { directoryRoots, githubRepository, projectActions, workspaceProjectAction } from '../src/projects.mjs';
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'commander-projects-'));
@@ -13,6 +13,41 @@ async function fixture(t) {
   const ctx = { baseUrl: pathToFileURL(`${directory}/`).href, workspaceRegistry: { async create(path) { registered.push(path); return { id: 'shared-project', path, title: 'Cloned' }; } } };
   return { directory, registered, ctx };
 }
+
+test('workspace actions create missing directories only on request and protect both Recent identities', async t => {
+  const { directory, ctx } = await fixture(t);
+  const entries = new Map();
+  ctx.workspaceRegistry = {
+    get: id => entries.get(id),
+    async create(path) {
+      const existing = [...entries.values()].find(row => row.path === path);
+      if (existing) return existing;
+      const project = { id: String(entries.size + 1), path, title: '项目' };
+      entries.set(project.id, project);
+      return project;
+    },
+    initializeDefault: async () => entries.get('official'),
+    delete: id => entries.delete(id),
+  };
+  const run = input => workspaceProjectAction(ctx, input, { directory });
+  const path = join(directory, '新目录', '工作区');
+  await assert.rejects(run({ operation: 'ensure', path }), { code: 'WORKSPACE_DIRECTORY_MISSING' });
+  await assert.rejects(realpath(path), { code: 'ENOENT' });
+  const input = { operation: 'ensure', path, createDirectory: true };
+  const [first, second] = await Promise.all([run(input), run(input)]);
+  assert.deepEqual(first, second);
+  assert.equal(entries.size, 1);
+  const file = join(path, 'keep.txt');
+  await writeFile(file, 'keep');
+  await assert.rejects(run({ operation: 'delete', id: first.project.id, path: directory }), { code: 'WORKSPACE_CHANGED' });
+  await writeFile(join(directory, 'recent-workspace.json'), JSON.stringify(first.project));
+  await assert.rejects(run({ operation: 'delete', id: first.project.id, path }), { code: 'WORKSPACE_IS_DEFAULT' });
+  entries.set('official', { id: 'official', path: directory });
+  await assert.rejects(run({ operation: 'delete', id: 'official', path: directory }), { code: 'WORKSPACE_IS_DEFAULT' });
+  await rm(join(directory, 'recent-workspace.json'));
+  await run({ operation: 'delete', id: first.project.id, path });
+  assert.equal(await readFile(file, 'utf8'), 'keep');
+});
 
 test('browse shows only visible directories with parent, home and name filtering', async t => {
   const { directory, ctx } = await fixture(t);

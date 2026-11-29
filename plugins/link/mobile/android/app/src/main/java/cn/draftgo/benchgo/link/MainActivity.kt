@@ -19,6 +19,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 import java.security.MessageDigest
@@ -396,7 +397,24 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
     private val pendingIdentity = java.util.concurrent.atomic.AtomicReference<Identity?>()
     @Volatile private var devicesVisible = true
     private val connectionGeneration = java.util.concurrent.atomic.AtomicLong()
-    private val servers = SshServerManager(context) { identity -> store.write(identity, false) }
+    private val managementJobs = ConcurrentHashMap<String, Identity>()
+    private val servers = SshServerManager(context, {
+        listOf(groupClient.publicKey(), store.localName(), store.group()?.optString("groupId").orEmpty())
+    }) { identity, deployed, existing ->
+        val group = store.group()
+        val directory = if (existing?.groupId?.isNotEmpty() == true) {
+            require(group?.optString("groupId") == existing.groupId) { "设备组授权已失效" }
+            group!!
+        } else {
+            admitGroup(identity, deployed.getString("deviceId"), deployed.getString("token"), group)
+        }
+        val member = identity.copy(groupId = directory.getString("groupId"))
+        val (info, _) = workbenchSession(member, clientFor(member))
+        require(info.getString("authorizationId") == directory.getJSONObject("self").getString("id")) { "工作台授权与设备组成员不一致" }
+        store.write(member, false)
+        if (existing != null && existing.id != member.id) store.remove(existing.id)
+        store.get(member.id) ?: member
+    }
     private val appUpdates = AppUpdates(context)
     private data class NativePair(val identity: Identity, val pollToken: String, val expiresAt: Long, val deviceGroup: Boolean)
     private fun existingDevice(identity: Identity) = store.all().firstOrNull {
@@ -571,6 +589,38 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
         return post(target, "/link/api/rpc", input, token, client)
     }
 
+    private fun readGroupDirectory(host: Identity, previous: JSONObject): Boolean {
+        val current = groupRpc(host, JSONObject().put("operation", "clientDirectory"), previous)
+        if (current.optString("groupId") != previous.optString("groupId")) return false
+        val next = current.takeUnless { it.optBoolean("revoked") }
+        if (next != null) {
+            if (next.optJSONObject("self")?.optString("generation") != previous.optJSONObject("self")?.optString("generation")) return false
+            groupClient.verifyDirectory(next)
+            previous.optJSONObject("entry")?.let { next.put("entry", it) }
+        }
+        store.saveGroup(next, previous).forEach { id ->
+            servers.remove(id)
+            context.forgetDevice(id)
+        }
+        if (store.group() === next) context.runOnUiThread {
+            context.deliverResult("window.dispatchEvent(new Event('link:device-directory'));")
+        }
+        return true
+    }
+
+    private fun admitGroup(identity: Identity, invitationId: String, token: String, previous: JSONObject?): JSONObject {
+        val directory = post(identity, "/link/api/rpc", JSONObject()
+            .put("action", "deviceGroup").put("operation", "admitClient")
+            .put("groupId", previous?.optString("groupId"))
+            .put("proof", groupClient.invitationProof(identity.hostId, invitationId)), token)
+        groupClient.verifyDirectory(directory)
+        directory.put("entry", JSONObject().put("hostId", identity.hostId).put("url", identity.url)
+            .put("pin", identity.pin).put("relayTarget", identity.relayTarget))
+        store.saveGroup(directory, previous).forEach(context::forgetDevice)
+        return store.group()?.takeIf { it.optString("groupId") == directory.getString("groupId") }
+            ?: error("设备组已变更，请重试")
+    }
+
     private fun refreshGroup() {
         val previous = store.group() ?: return
         if (System.currentTimeMillis() < nextDirectoryRefresh) return
@@ -578,22 +628,7 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
         nextDirectoryRefresh = System.currentTimeMillis() + 4_000
         executor.execute {
             try {
-                for (host in groupHosts(previous)) {
-                    val current = runCatching { groupRpc(host, JSONObject().put("operation", "clientDirectory"), previous) }.getOrNull() ?: continue
-                    if (current.optString("groupId") != previous.optString("groupId")) continue
-                    val next = current.takeUnless { it.optBoolean("revoked") }
-                    if (next != null) {
-                        if (next.optJSONObject("self")?.optString("generation") != previous.optJSONObject("self")?.optString("generation")) continue
-                        if (runCatching { groupClient.verifyDirectory(next) }.isFailure) continue
-                        previous.optJSONObject("entry")?.let { next.put("entry", it) }
-                    }
-                    val removed = runCatching { store.saveGroup(next, previous) }.getOrNull() ?: break
-                    removed.forEach(context::forgetDevice)
-                    if (store.group() === next) context.runOnUiThread {
-                        context.deliverResult("window.dispatchEvent(new Event('link:device-directory'));")
-                    }
-                    break
-                }
+                groupHosts(previous).any { host -> runCatching { readGroupDirectory(store.get(host.id) ?: host, previous) }.getOrDefault(false) }
             } finally {
                 directoryRefresh.set(false)
             }
@@ -645,11 +680,22 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
 
     private fun deviceAction(input: JSONObject): JSONObject {
         val targetId = input.optString("deviceId").ifBlank { input.optString("targetId") }
-        return when (input.optString("action")) {
+        val action = input.getString("action")
+        // The bridge's callback ID is separate from the command's record ID.
+        input.remove("id")
+        if (input.has("operationId")) input.put("id", input.remove("operationId"))
+        return when (action) {
             "appUpdateStatus" -> appUpdates.status()
             "appUpdateConfigure" -> appUpdates.configure(input)
             "appUpdateCheck" -> appUpdates.check()
             "appUpdateOpen" -> appUpdates.open()
+            "hostStatus", "hostConfigure", "hostPairing", "hostConfirm", "hostReject", "hostRelayTest",
+            "hostRelayPoolConfigure", "groupRename", "groupRemove", "groupLeave", "relayProbe", "relayDeploy",
+            "relayAction", "relayJobDismiss", "serverPrefetch", "jobCancel" -> {
+                val directory = store.group() ?: error("设备组授权已失效")
+                val host = managementJobs[input.optString("jobId")] ?: managementHost(directory) ?: error("请先连接一台组内主机")
+                manageGroupHost(host, input, directory)
+            }
             "list" -> {
                 refreshGroup()
                 val group = store.group()
@@ -666,7 +712,11 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
                         .put("deviceType", member.optString("deviceType")).put("kind", "paired")
                         .put("groupMember", true).put("status", "unknown")
                 }
-                val devices = listOf(localDevice()) + hosts.map { host ->
+                val local = localDevice().apply {
+                    if (self != null) put("hostId", self).put("groupMember", true)
+                        .put("name", group.optJSONObject("self")?.optString("name") ?: store.localName())
+                }
+                val devices = listOf(local) + hosts.map { host ->
                     host.publicJson(if (host.kind == "ssh") servers.status(host.id) else "unknown").apply {
                         activeRoutes[host.id]?.let { route ->
                             put("currentPath", route.kind)
@@ -678,8 +728,20 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
                         }
                     }
                 } + additional + shared.filter { it.optString("hostId") !in hostIds }
-                JSONObject().put("devices", org.json.JSONArray(devices)).put("activeId", store.selectedId()).put("capabilities", capabilities())
-                    .apply { if (group != null) put("group", JSONObject().put("enabled", true).put("members", org.json.JSONArray())) }
+                val host = group?.let(::managementHost)
+                val capability = capabilities().put("hostAdmin", host != null).put("relayDeploy", host != null)
+                JSONObject().put("devices", JSONArray(devices)).put("activeId", store.selectedId()).put("capabilities", capability)
+                    .apply {
+                        if (host != null) put("managementHostId", host.id).put("managementHostName", host.name)
+                        if (group != null) {
+                            val membership = (0 until (members?.length() ?: 0)).map { index ->
+                                val member = members!!.getJSONObject(index)
+                                JSONObject().put("id", member.getString("id")).put("name", member.getString("name"))
+                                    .put("local", member.getString("id") == self)
+                            }
+                            put("group", JSONObject().put("enabled", true).put("manageable", host != null).put("members", JSONArray(membership)))
+                        }
+                    }
             }
             "select" -> {
                 val identity = store.get(targetId) ?: error("设备不存在")
@@ -733,14 +795,7 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
                     if (pair.identity.relayTarget.isNotEmpty() && pair.identity.relayTarget != hostId) throw HostIdentityFailure()
                     if (pair.deviceGroup) {
                         require(hostId.isNotEmpty()) { "设备组邀请缺少主机身份" }
-                        val directory = post(pair.identity, "/link/api/rpc", JSONObject()
-                            .put("action", "deviceGroup").put("operation", "admitClient")
-                            .put("groupId", store.group()?.optString("groupId"))
-                            .put("proof", groupClient.invitationProof(hostId, result.getString("deviceId"))), result.getString("token"))
-                        groupClient.verifyDirectory(directory)
-                        directory.put("entry", JSONObject().put("hostId", hostId).put("url", pair.identity.url)
-                            .put("pin", pair.identity.pin).put("relayTarget", pair.identity.relayTarget))
-                        store.saveGroup(directory).forEach(context::forgetDevice)
+                        admitGroup(pair.identity.copy(hostId = hostId), result.getString("deviceId"), result.getString("token"), store.group())
                         val device = store.get(hostId) ?: error("已加入设备组，登记主机没有可用路线")
                         forgetPair(id, pair)
                         return JSONObject().put("status", "approved").put("device", device.publicJson()).put("direction", "group")
@@ -752,9 +807,31 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
                     JSONObject().put("status", "approved").put("device", device.publicJson())
                 } else { if (result.optString("status") in listOf("rejected", "expired")) forgetPair(id, pair); JSONObject().put("status", result.optString("status")) }
             }
-            "sshProbe" -> servers.probe(input)
-            "sshConnect" -> servers.connect(input)
-            "job" -> servers.job(input.optString("jobId").ifBlank { input.optString("targetId") })
+            "sshProbe" -> {
+                val directory = store.group()
+                val host = directory?.let(::managementHost)
+                if (host == null) servers.probe(input)
+                else manageGroupHost(host, input, directory)
+            }
+            "sshConnect" -> {
+                val directory = store.group()
+                val host = directory?.let(::managementHost)
+                if (host == null) servers.connect(input) else manageGroupHost(host, input, directory)
+            }
+            "job" -> {
+                val jobId = input.optString("jobId").ifBlank { input.optString("targetId") }
+                val host = managementJobs[jobId]
+                if (host == null) servers.job(jobId) else {
+                    val directory = store.group() ?: error("设备组授权已失效")
+                    val result = groupRpc(host, JSONObject().put("operation", "manage").put("command", JSONObject()
+                        .put("action", "job").put("jobId", jobId)), directory)
+                    result.optJSONObject("device")?.optString("hostId")?.takeIf { it.isNotBlank() }?.let { hostId ->
+                        readGroupDirectory(host, directory)
+                        result.getJSONObject("device").put("id", hostId)
+                    }
+                    result
+                }
+            }
             "reconnect" -> {
                 val identity = store.get(targetId) ?: error("设备不存在")
                 require(identity.kind == "ssh") { "该设备不是 SSH 服务器" }
@@ -768,12 +845,29 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
                     .firstOrNull { it.optString("id") == targetId && it.optBoolean("sharedTerminal") } ?: error("共享 SSH 资产不存在")
                 val owner = store.get(asset.getString("ownerId")) ?: error("登记主机暂时没有可用路线")
                 val payload = JSONObject().put("operation", "asset").put("command", input.getString("action")).put("assetId", targetId)
-                if (input.has("operationId")) payload.put("id", input.get("operationId"))
+                if (input.has("id")) payload.put("id", input.get("id"))
                 for (field in listOf("offset", "data", "cols", "rows")) if (input.has(field)) payload.put(field, input.get(field))
                 groupRpc(owner, payload, group)
             }
             else -> error("不支持的设备操作")
         }
+    }
+
+    private fun manageGroupHost(host: Identity, command: JSONObject, directory: JSONObject): JSONObject {
+        val result = groupRpc(host, JSONObject().put("operation", "manage").put("command", command), directory)
+        result.optString("jobId").takeIf { it.isNotBlank() }?.let { id ->
+            if (managementJobs.size >= 64) managementJobs.keys.firstOrNull()?.let { managementJobs.remove(it) }
+            managementJobs[id] = host
+        }
+        return result
+    }
+
+    private fun managementHost(directory: JSONObject): Identity? {
+        if (!directory.optBoolean("hostAdmin")) return null
+        val groupId = directory.getString("groupId")
+        return store.read()?.takeIf { it.groupId == groupId && it.assetOwner.isEmpty() }
+            ?: directory.optJSONObject("entry")?.optString("hostId")?.let(store::get)?.takeIf { it.groupId == groupId }
+            ?: groupHosts(directory).firstOrNull()
     }
 
     private fun localDevice() = JSONObject().put("id", "local").put("name", store.localName()).put("kind", "local").put("deviceType", "mobile").put("status", "online")

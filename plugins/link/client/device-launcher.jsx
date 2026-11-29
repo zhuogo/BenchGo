@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { UIIcon } from '../../base/client/iconsax.jsx';
 import { readJsonResponse } from '../../base/client/http-response.mjs';
 import { connectDeviceNavigation, deviceLauncherMode } from './device-navigation.mjs';
+import { connectDeviceSwitch } from './device-switch.mjs';
 import { observeHostTheme, readHostTheme } from './device-theme.mjs';
 import { DeviceLoading } from './device-loading.jsx';
 
@@ -14,11 +15,29 @@ export function DeviceLauncher({ compact = false, label = '' }) {
   const [navigation, setNavigation] = useState(null);
   const [integratedNavigation, setIntegratedNavigation] = useState(false);
   const navigationController = useRef(null);
+  const switchController = useRef(null);
+  const [switchDevices, setSwitchDevices] = useState([]);
+  const [localName, setLocalName] = useState('');
   const mode = deviceLauncherMode();
-  const paired = mode === 'remote' && globalThis.__DSH_LINK_WORKBENCH__;
+  const paired = mode === 'remote' && globalThis.__DSH_LINK_GROUP_RESOURCES__;
   const [frameReady, setFrameReady] = useState(false);
   const [actionsReady, setActionsReady] = useState(false), [reconnectId, setReconnectId] = useState('');
   const [theme, setTheme] = useState(() => readHostTheme());
+  useEffect(() => {
+    if (!compact || mode === 'remote') return;
+    const controller = new AbortController();
+    const requestUrl = new URL('/api/commander-devices', location.origin);
+    const refresh = () => {
+      void fetch(requestUrl, { method: 'POST', credentials: 'same-origin', signal: controller.signal,
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'devices' }) })
+        .then(response => readJsonResponse(response, requestUrl))
+        .then(value => setLocalName(value.devices?.find(device => device.kind === 'local')?.name || ''))
+        .catch(() => {});
+    };
+    refresh();
+    document.addEventListener('benchgo:devices-changed', refresh);
+    return () => { controller.abort(); document.removeEventListener('benchgo:devices-changed', refresh); };
+  }, [compact, mode]);
   useEffect(() => observeHostTheme(setTheme), []);
   const syncTheme = () => { if (url) frame.current?.contentWindow?.postMessage({ type: 'dsh-devices:theme', theme, background: globalThis.getComputedStyle?.(dialog.current)?.backgroundColor }, new URL(url).origin); };
   useEffect(syncTheme, [url, theme]);
@@ -27,6 +46,12 @@ export function DeviceLauncher({ compact = false, label = '' }) {
     navigationController.current = controller;
     return () => { controller.dispose(); navigationController.current = null; };
   }, [compact]);
+  useEffect(() => {
+    if (!paired) return;
+    const controller = connectDeviceSwitch({ onChange: state => setSwitchDevices(state.devices) });
+    switchController.current = controller;
+    return () => { controller?.dispose(); switchController.current = null; };
+  }, [paired]);
   useEffect(() => {
     if (!dialog.current) return;
     if (open && !dialog.current.open) dialog.current.showModal();
@@ -49,6 +74,10 @@ export function DeviceLauncher({ compact = false, label = '' }) {
       if (event.data?.type === 'dsh-devices:actions-ready') setActionsReady(true);
       if (event.data?.type === 'dsh-devices:directory-changed') document.dispatchEvent(new Event('benchgo:devices-changed'));
       if (event.data?.type === 'dsh-devices:return-local') setOpen(false);
+      if (paired && event.data?.type === 'dsh-devices:select') {
+        const device = switchDevices.find(item => item.groupMember && item.hostId === event.data.hostId);
+        if (device) { setOpen(false); switchController.current?.select(device.id); }
+      }
       if (!paired && event.data?.type === 'dsh-devices:select' && typeof event.data.deviceId === 'string' && event.data.deviceId) {
         setOpen(false);
         document.dispatchEvent(new CustomEvent('benchgo:device-select', { detail: { deviceId: event.data.deviceId, reopen: event.data.reopen === true } }));
@@ -57,7 +86,7 @@ export function DeviceLauncher({ compact = false, label = '' }) {
     };
     window.addEventListener('message', returned);
     return () => window.removeEventListener('message', returned);
-  }, [url, theme, paired]);
+  }, [url, theme, paired, switchDevices]);
   const launch = useCallback(async () => {
     if (gate.current) return;
     setOpen(true); setError('');
@@ -65,6 +94,7 @@ export function DeviceLauncher({ compact = false, label = '' }) {
     if (paired) {
       const target = new URL('device-center/', document.baseURI);
       target.searchParams.set('theme', theme);
+      if (switchDevices.some(device => device.groupMember && device.hostId)) target.searchParams.set('switchDevices', '1');
       setUrl(target.href); return;
     }
     gate.current = true; setBusy(true);
@@ -85,7 +115,7 @@ export function DeviceLauncher({ compact = false, label = '' }) {
       }
       setUrl(target.href);
     } catch (reason) { setError(reason.message); } finally { gate.current = false; setBusy(false); }
-  }, [url, mode, theme, paired]);
+  }, [url, mode, theme, paired, switchDevices]);
   useEffect(() => {
     if (paired || compact || window.parent !== window || !document.documentElement?.hasAttribute?.('data-windows-titlebar')) return;
     const reconnect = event => {
@@ -97,14 +127,17 @@ export function DeviceLauncher({ compact = false, label = '' }) {
     document.addEventListener('benchgo:device-ssh-auth', reconnect);
     return () => document.removeEventListener('benchgo:device-ssh-auth', reconnect);
   }, [compact, launch, paired]);
-  if (mode === 'remote' && !navigation && !paired) return null;
+  if (!compact && mode === 'remote' && !navigation && !paired) return null;
   const showDevices = () => navigationController.current?.showDevices();
+  const currentName = navigation?.name || (mode === 'remote' ? globalThis.__DSH_LINK_HOST_NAME__ || '当前设备' : localName || '本机');
+  const canOpen = navigation || paired || mode !== 'remote';
+  const buttonLabel = navigation || compact && canOpen ? '切换设备：' + currentName : compact ? '当前工作台：' + currentName : '设备中心';
   return <>
-    <Tooltip label={navigation?.name || '设备中心'}>
-      <button type="button" className="cmd-search-toggle dsh-device-launcher"
-        aria-label={navigation ? `切换设备：${navigation.name}` : '设备中心'}
-        aria-haspopup={navigation ? undefined : 'dialog'} onClick={navigation ? showDevices : launch}>
-        <UIIcon name="link" size={16} />{label}
+    <Tooltip label={compact ? currentName : navigation?.name || '设备中心'}>
+      <button type="button" className={'cmd-search-toggle dsh-device-launcher' + (compact ? ' dsh-device-launcher-compact' : '')}
+        aria-label={buttonLabel} disabled={!canOpen}
+        aria-haspopup={canOpen && !navigation ? 'dialog' : undefined} onClick={navigation ? showDevices : launch}>
+        <UIIcon name="link" size={16} />{compact ? <><span className="dsh-current-device-name">{currentName}</span>{canOpen && <UIIcon name="chevronDown" size={11} />}</> : label}
       </button>
     </Tooltip>
     {!compact && paired && navigation && <Tooltip label="设备中心"><button type="button" className="cmd-search-toggle dsh-device-launcher-target" aria-label="设备中心" aria-haspopup="dialog" onClick={launch}><UIIcon name="devices" size={16} /></button></Tooltip>}

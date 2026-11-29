@@ -596,9 +596,9 @@ test('chat opening reports failure while state is pending and retries chat witho
   const dispose = h.effects.find(item => item.deps?.length === 3 && item.deps[2] === ctx).effect();
   await new Promise(setImmediate);
   let nodes = walk(h.render('AssistantPage', { ctx }));
-  const failure = nodes.find(node => node.props.message?.startsWith('聊天暂未连接：'));
+  const failure = nodes.find(node => node.props.message === '聊天暂未连接');
   assert.ok(failure, 'ensure failure is visible before state settles');
-  assert.equal(failure.props.message, '聊天暂未连接：设备连接中断');
+  assert.equal(failure.props.description, '设备连接中断');
   broken = false;
   const retry = failure.props.onRetry();
   await new Promise(setImmediate);
@@ -622,8 +622,8 @@ test('history timeout releases the shared read so reconnect can restore chat whi
   await new Promise(setImmediate);
   assert.deepEqual(h.calls.map(call => call.action), ['state', 'ensure', 'history']);
   deadlines.pending[2].expire(); await new Promise(setImmediate);
-  const failure = walk(h.render('AssistantPage', { ctx })).find(node => node.props.message?.startsWith('聊天暂未连接：'));
-  assert.match(failure?.props.message || '', /连接超时/);
+  const failure = walk(h.render('AssistantPage', { ctx })).find(node => node.props.message === '聊天暂未连接');
+  assert.match(failure?.props.description || '', /连接超时/);
   stalled = false;
   const retry = failure.props.onRetry(); await new Promise(setImmediate);
   const nodes = walk(h.render('AssistantPage', { ctx }));
@@ -647,7 +647,7 @@ test('each loading branch reports immediately and recovery preserves the other b
   const dispose = h.effects.find(item => item.deps?.length === 3 && item.deps[2] === ctx).effect();
   await new Promise(setImmediate);
   let nodes = walk(h.render('AssistantPage', { ctx }));
-  assert.equal(nodes.find(node => node.props.message?.startsWith('聊天暂未连接：'))?.props.message, '聊天暂未连接：配置暂时不可用');
+  assert.equal(nodes.find(node => node.props.message === '聊天暂未连接')?.props.description, '配置暂时不可用');
   finishEnsure({ sessionId: 'main-session' }); await new Promise(setImmediate);
   nodes = walk(h.render('AssistantPage', { ctx }));
   assert(nodes.some(node => node.props.sessionId === 'main-session'));
@@ -673,7 +673,7 @@ test('a successful background retry clears the recovered chat error', async () =
   h.render('AssistantPage', { ctx });
   const dispose = h.effects.find(item => item.deps?.length === 3 && item.deps[2] === ctx).effect();
   await new Promise(setImmediate);
-  assert(walk(h.render('AssistantPage', { ctx })).some(node => node.props.message === '聊天暂未连接：设备连接中断'));
+  assert(walk(h.render('AssistantPage', { ctx })).some(node => node.props.message === '聊天暂未连接' && node.props.description === '设备连接中断'));
   broken = false;
   await timers.findLast(timer => timer.delay === 30000).run();
   const nodes = walk(h.render('AssistantPage', { ctx }));
@@ -912,12 +912,12 @@ test('clear success remains committed when opening the new chat needs a retry', 
   await nodes.find(node => node.props.onClear).props.onClear();
   await new Promise(setImmediate);
   nodes = walk(h.render('AssistantPage', props));
-  assert.ok(nodes.some(node => node.props.message?.includes('主聊天已清理，重新加载失败：连接中断')));
+  assert.ok(nodes.some(node => node.props.description?.includes('主聊天已清理，重新加载失败：连接中断')));
   assert.ok(!nodes.some(node => node.props.history?.sessionId === 'main-old'));
   assert.equal(nodes.find(node => node.type === h.exports.PendingInteractions).props.threads.length, 0);
   assert.deepEqual(h.calls.map(call => call.action), ['resetMain', 'ensure', 'state']);
   retry = true;
-  await nodes.find(node => node.props.message?.includes('主聊天已清理')).props.onRetry();
+  await nodes.find(node => node.props.description?.includes('主聊天已清理')).props.onRetry();
   assert.ok(walk(h.render('AssistantPage', props)).some(node => node.props.history?.sessionId === 'main-new'));
   assert.deepEqual(h.calls.map(call => call.action), ['resetMain', 'ensure', 'state', 'state', 'ensure', 'history']);
 });

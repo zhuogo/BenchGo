@@ -35,8 +35,8 @@ async function fixture() {
     };
     window.renderOpening=thread=>{openAssistantThread(ctx,thread);root.render(<React.Fragment key={++serial}><style>{css}</style><AssistantPage ctx={ctx} SessionProvider={SessionProvider} renderSlot={()=>null}/></React.Fragment>)};
     window.renderConnection=(mode='loading')=>{
-      const reference={ready:mode==='loading'?pending:mode==='error'?Promise.reject(Error('offline')):Promise.resolve(),release(){}};
-      const current={...ctx,sessions:{retain:()=>reference},uiConversation:{binding:()=>({activate(){}})}};
+      let attempts=0;
+      const current={...ctx,sessions:{retain:()=>({ready:mode==='loading'?pending:mode==='error'&&++attempts===1?Promise.reject(Error('offline')):Promise.resolve(),release(){}})},uiConversation:{binding:()=>({activate(){}})}};
       const renderSlot=()=> <div className='host-content'><div className='fixture-feed' aria-label='聊天记录'>{mode==='empty'?<div className='fixture-empty' role='status'><strong>开始对话</strong><p>在下方输入消息。</p></div>:Array.from({length:40},(_,i)=><p key={i}>消息 {i+1}：聊天内容可以正常滚动。</p>)}</div><div className='fixture-composer'>输入消息</div></div>;
       root.render(<React.Fragment key={++serial}><style>{css}</style><div className='ba-root'><main className='ba-main'><AssistantConversation active={false} ctx={current} sessionId='session' SessionProvider={SessionProvider} renderSlot={renderSlot}/></main></div></React.Fragment>);
     };
@@ -47,7 +47,7 @@ async function fixture() {
       layout:{panelInfo:{getSnapshot:()=>panel,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);}},
         selectPanel:id=>{navigation.abort();panel={activePanelId:id};for(const listener of listeners)listener();paint();},
         beginNavigation:()=>{navigation.abort();navigation=new AbortController();return navigation.signal;}},
-      slots:{inject:(_name,fn)=>{const dispose=once(fn());mountCleanups.push(dispose);return dispose;},register:(options,Component)=>{
+      slots:{entries:()=>[],subscribe:()=>()=>{},inject:(_name,fn)=>{const dispose=once(fn());mountCleanups.push(dispose);return dispose;},register:(options,Component)=>{
         if(options.name!=='main')return()=>{};
         Mounted=Component;mainKey++;paint();return()=>{Mounted=null;paint();};
       }}};
@@ -88,9 +88,18 @@ test('main and side chat opening states center in remaining panel height and rel
       for(const thread of ['main','side']){await page.evaluate(thread=>window.renderOpening(thread),thread);await centered(thread==='main'?'正在打开主聊天':'正在打开旁聊');await capture('opening-'+thread);}
       await page.evaluate(()=>window.renderConnection('loading'));await centered('正在连接聊天');await capture('loading');
       await page.evaluate(()=>window.renderConnection('error'));
-      const bubble=page.getByLabel('聊天记录',{exact:true}).locator('[data-role=assistant]');
-      assert.equal(await bubble.getByRole('alert').innerText(),'聊天暂未连接');
-      await bubble.getByRole('button',{name:'重新连接'}).waitFor();await capture('error');
+      const failure=page.getByRole('alert').filter({hasText:'聊天暂未连接'});
+      await failure.getByRole('button',{name:'重新连接'}).waitFor();
+      const alignment=await failure.evaluate(node=>{
+        const notice=node.getBoundingClientRect(),panel=node.closest('.ba-main').getBoundingClientRect();
+        return [Math.abs(notice.x+notice.width/2-panel.x-panel.width/2),Math.abs(notice.y+notice.height/2-panel.y-panel.height/2)];
+      });
+      assert(alignment.every(offset=>offset<2),JSON.stringify({width,dark,alignment}));
+      assert.equal(await page.getByLabel('聊天记录',{exact:true}).count(),0);
+      await capture('error');
+      await failure.getByRole('button',{name:'重新连接'}).click();
+      await page.getByLabel('聊天记录',{exact:true}).waitFor();
+      await failure.waitFor({state:'detached'});
       await page.evaluate(()=>window.renderConnection('empty'));await page.getByText('开始对话',{exact:true}).waitFor();assert.equal(await page.locator('.ba-resource-initial').count(),0);await capture('empty');
       await page.evaluate(()=>window.renderConnection('data'));await page.getByText('消息 40：聊天内容可以正常滚动。',{exact:true}).waitFor();
       assert(await page.locator('.fixture-feed').evaluate(node=>node.scrollHeight>node.clientHeight));await page.locator('.fixture-feed').evaluate(node=>node.scrollTop=node.scrollHeight);assert(await page.locator('.fixture-feed').evaluate(node=>node.scrollTop>0));

@@ -462,3 +462,12 @@ html[data-resource-embedded] .cmd-shell-frame>[class*=sidebarCol],html[data-reso
 .cmd-resource-owner{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;flex:none;font-size:12px;color:var(--cmd-muted)}.cmd-resource-owner button{flex:none;min-height:36px;padding:4px 8px;color:var(--dsw-alias-state-business-primary);font:inherit}.cmd-resource-owner span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cmd-resource-stage[data-owner-task] .cmd-resource-stage-status{top:44px}
 .cmd-resource-stage-status > [role="alert"] { max-width: min(440px, calc(100vw - 32px)); margin: 0 16px; text-align: center; overflow-wrap: anywhere; }
 .cmd-resource-stage-actions { display: flex; justify-content: center; gap: 8px; }
+
+/* Panels and floating controls in this document belong to the retained host. */
+:root:has(> body > .dsh-device-switch-stage:not([hidden]), .cmd-resource-stage) {
+  --dsh-sidebar-height: 0px !important;
+}
+:root:has(> body > .dsh-device-switch-stage:not([hidden]), .cmd-resource-stage)
+  :is([data-dsh-dock-fallback], [data-dsh-bottom-toggle], [data-dsh-bottom-panel]) {
+  display: none;
+}

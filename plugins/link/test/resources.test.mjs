@@ -64,6 +64,25 @@ test('session writes require the displayed identity and reject re-pairing before
   assert.equal(calls.length, 2);
 });
 
+test('workspace writes require a frozen pair, reject an unbound receipt and report old peers', async t => {
+  const saved = mutableRegistry();
+  let calls = 0;
+  const service = createDeviceResources({ registry: saved, route: async value => value, request: async () => {
+    calls++;
+    if (calls === 1) throw Object.assign(new Error('Unsupported Link action'), { statusCode: 400 });
+    return { value: { hostId: 'host', authorizationId: 'wrong', deleted: true } };
+  } });
+  t.after(() => service.clear());
+  const input = { action: 'workspaceAction', operation: 'delete', id: 'project', path: '/srv/project' };
+  const call = (expectedAuthorizationId, expectedHostId = 'host') => service.callDevice({ deviceId: 'a', expectedHostId, expectedAuthorizationId, input });
+  await assert.rejects(call(undefined), { code: 'INVALID_WORKSPACE_IDENTITY' });
+  await assert.rejects(call('old-grant'), { code: 'IDENTITY_CHANGED' });
+  assert.equal(calls, 0);
+  await assert.rejects(call('grant'), { code: 'UNSUPPORTED' });
+  await assert.rejects(call('grant'), { code: 'IDENTITY_CHANGED' });
+  assert.equal(calls, 2);
+});
+
 test('identity changes while selecting a route stop a session write before transmission', async t => {
   const saved = mutableRegistry(), calls = [];
   const service = createDeviceResources({ registry: saved, route: async value => { saved.device.authorizationId = 'replaced-during-route'; return value; }, request: async () => { calls.push('sent'); return { value: {} }; } });

@@ -24,8 +24,10 @@ import { createLinkSettingsAdapter, LINK_TRANSPORT_NAMESPACE, LINK_RELAY_NAMESPA
 import { settingsSnapshot, settingsFingerprint, assertSettingsExpected, applySettingsOps, notifySettings } from '../../base/shared/settings-adapter-utils.mjs';
 import { captureHostScope, hostScope } from '../../base/shared/host-scope.mjs';
 import { useIntegrationToken } from '../../base/shared/integration-token.mjs';
+import { workspaceProjectAction } from '../../base/src/projects.mjs';
 
 const executionOperations = ['catalog','submit','get','input','control','ack','archive','unarchive','archives'];
+const workspaceOperations = ['ensure', 'delete'];
 
 /** Owner admin uses Harness Connection; remote devices get a distinct TLS carrier. */
 export function mountLink(ctx, config = {}) {
@@ -142,6 +144,7 @@ async function mountLinkHost(ctx, config) {
         return { ...membership, providers, relay, media, assets: await groupAssets.publish() };
       }
       if (input.operation === 'directory' && device.groupMember) return groupDirectory(device);
+      if (input.operation === 'manage' && device.groupMember) return groupCenter(input.command, device);
       if (input.operation === 'clientDirectory' && device.groupSyncOnly) {
         const client = group.members().find(row => row.id === device.id && row.deviceType === 'mobile');
         if (group.enabled() && client?.removed) return { groupId: group.snapshot().id, revoked: true };
@@ -155,6 +158,13 @@ async function mountLinkHost(ctx, config) {
     const owner = sessionId && ctx.get?.('benchgoExecution')?.ownerOfSession?.(sessionId);
     if (owner && !archive && ['send', 'cancel', 'respond', 'sessionAction'].includes(input.action)) throw Object.assign(new Error('远端执行会话只读，请在业务宿主的原工单提交输入或控制'), { status: 403, code: 'EXECUTION_INPUT_REQUIRES_OWNER' });
     if (input?.action === 'sessionAction') return sessionActions.dispatch(input, device);
+    if (input?.action === 'workspaceAction') {
+      const result = await workspaceProjectAction(ctx, input, {
+        directory: config.directory ? join(directory, '..') : ctx.get('benchgo').directory,
+        authorize: () => authorizePairedDevice(device),
+      });
+      return { ...result, hostId: 'sha256:' + identity.pin, authorizationId: device.id };
+    }
     if (input?.action === 'execution') {
       if (input.version !== 2 || !executionOperations.includes(input.operation)) throw Object.assign(new Error('不支持的执行协议版本或操作'), { status: 422, code: 'UNSUPPORTED_EXECUTION_PROTOCOL' });
       const execution = ctx.get?.('benchgoExecution');
@@ -184,6 +194,7 @@ async function mountLinkHost(ctx, config) {
       const capabilities = [
         { id: 'resources', available: true, operations: ['projects','sessions','recent','models','capabilities'] },
         ...sessionActions.capabilities(device),
+        { id: 'workspaceAction', available: true, operations: workspaceOperations },
         { id: 'execution', version: 2, available: typeof ctx.get?.('benchgoExecution')?.dispatch === 'function', reason: typeof ctx.get?.('benchgoExecution')?.dispatch === 'function' ? null : '目标执行服务尚不可用', operations: executionOperations },
         { id: 'management', available: true, reason: null, operations: ['status','relay-test','settings-read','settings-apply','operation'] },
         { id: 'reverse', available: hasReturnPairing, reason: hasReturnPairing ? null : '此连接尚未建立回程配对', operations: [] },
@@ -316,7 +327,7 @@ async function mountLinkHost(ctx, config) {
       id, name, generation: generation ?? null, deviceType: deviceType ?? 'computer', publicUrl,
       routes: deviceType === 'mobile' ? [] : groupRoutes(group.member(id)),
     }));
-    return { groupId: group.snapshot().id, self: members.find(row => row.id === device.id), members,
+    return { groupId: group.snapshot().id, self: members.find(row => row.id === device.id), members, hostAdmin: true,
       assets: groupAssets.directory(localAssets) };
   }
   const integrationScope = authority => JSON.stringify([group.snapshot().id, authority.id, authority.generation]);
@@ -448,7 +459,8 @@ async function mountLinkHost(ctx, config) {
   };
   const start = () => hostScope(ctx)(async () => {
     identity ??= await loadIdentity(directory);
-    workbench = createWorkbench(ctx, store, { webRoot, workbenchRoot: config.workbenchRoot, deviceCenter: pairedDeviceCenter, resourceNavigation: pairedResourceNavigation });
+    workbench = createWorkbench(ctx, store, { webRoot, workbenchRoot: config.workbenchRoot, deviceCenter: groupCenter, resourceNavigation: pairedResourceNavigation,
+      hostName: () => group.member(group.localId)?.name ?? store.state.name });
     listener = await listen({ identity, config: { ...store.state }, webRoot, store, dispatch, workbench, runRequest: operation => hostScope(ctx)(operation), routes: connectionRoutes, hostName: () => group.member(group.localId)?.name ?? store.state.name, activeGroup: () => group.enabled() ? group.snapshot().id : undefined, authenticateGroup: (token, path) => {
       const member = group.authenticate(token);
       return member?.groupSyncOnly && path !== '/link/api/rpc' ? undefined : member;
@@ -470,7 +482,7 @@ async function mountLinkHost(ctx, config) {
     enabled: Boolean(listener), host: store.state.host, port: listener?.port ?? store.state.port, publicUrl: store.state.publicUrl,
     hostName: group.member(group.localId)?.name ?? store.state.name, hostId: 'sha256:' + identity.pin, scopedPairing: true, error: error || null,
     addresses: connectionAddresses(store.state.host).map(a => `https://${authority(a, listener?.port ?? store.state.port)}`),
-    devices: store.state.devices.map(({ tokenHash, alias, pairingReturnExpiresAt, ...device }) => ({ ...device, ...(pairingReturnExpiresAt && pairingReturnExpiresAt <= Date.now() ? { pairingReturn: 'unreachable' } : {}), capabilities: [...PAIRED_DEVICE_CAPABILITIES], name: alias || device.name, ...(alias ? { originalName: device.name } : {}) })), pending: store.pending(),
+    devices: store.state.devices.map(({ tokenHash, alias, pairingReturnExpiresAt, ...device }) => ({ ...device, ...(pairingReturnExpiresAt && pairingReturnExpiresAt <= Date.now() ? { pairingReturn: 'unreachable' } : {}), capabilities: [...PAIRED_DEVICE_CAPABILITIES] })), pending: store.pending(),
     relay: { configured: Boolean(nodes.length), enabled: Boolean(preferred), url: selectedRelay?.url || preferred?.url || nodes[0]?.url || '',
       preferredId: preferred?.id ?? null, selectedId: selectedRelay?.id ?? null, fingerprint: configurationSnapshot(LINK_RELAY_NAMESPACE).fingerprint,
       connected: Boolean(selectedRelay), lastError: selectedRelay ? null : nodes.find(node => node.enabled)?.lastError ?? null, nodes },
@@ -542,8 +554,9 @@ async function mountLinkHost(ctx, config) {
     const nodes = [...enabledNodes(state.nodes), ...state.previous.filter(node => node.targeted)].map(({ id, url, priority }) => ({ id, url, priority }));
     await applyRelayState(state.before, undefined, { groupId: state.groupId, nodes });
   }) : undefined;
-  const configureTransport = (input, transaction) => serializeChange(async () => {
+  const configureTransport = (input, transaction, authorize) => serializeChange(async () => {
     if (closed) throw new Error('Link 已关闭');
+    authorize?.();
     if (transaction) {
       assertSettingsExpected(configurationSnapshot(LINK_TRANSPORT_NAMESPACE), transaction.expected, transaction.signal);
       const candidate = applySettingsOps(transportValue(), transaction.ops, { blockedPaths: [['enabled']] });
@@ -570,9 +583,9 @@ async function mountLinkHost(ctx, config) {
     notifyConfiguration();
     return transaction ? { ...configurationSnapshot(LINK_TRANSPORT_NAMESPACE), application: { state: 'applied' } } : status();
   });
-  const configureRelayPool = (input, transaction) => serializeChange(async () => {
+  const configureRelayPool = (input, transaction, authorize = transaction?.authorize) => serializeChange(async () => {
     if (closed) throw new Error('Link 已关闭');
-    transaction?.authorize?.();
+    authorize?.();
     assertSettingsExpected(configurationSnapshot(LINK_RELAY_NAMESPACE), transaction?.expected ?? input?.expected, transaction?.signal);
     let inputNodes;
     if (transaction) {
@@ -601,7 +614,7 @@ async function mountLinkHost(ctx, config) {
         const probe = await probeRelay(node);
         if (!probe.ok || !probe.multipleHosts) throw new Error(probe.ok ? '请先更新中继服务以支持设备组共享' : probe.message);
       }
-      transaction?.authorize?.();
+      authorize?.();
       transaction?.signal?.throwIfAborted();
       if (!group.enabled()) throw new Error('此设备已退出设备组');
       shared = sharedRelayState(current, { revision: (current?.revision ?? 0) + 1, writer: group.localId }, normalized);
@@ -611,7 +624,7 @@ async function mountLinkHost(ctx, config) {
       ? { state: 'pending', reason: '中继配置已保存，连接状态尚未就绪，请查看设备页面实时状态' }
       : { state: 'applied' } } : status();
   });
-  const applyRemoteSettings = (input, device, centerFingerprint) => {
+  const applyRemoteSettings = (input, device) => {
     const requestId = text(input.requestId, '请求 ID');
     if (input.namespace !== LINK_RELAY_NAMESPACE || !Array.isArray(input.ops) || !input.ops.length || input.ops.length > 20 || input.ops.some(op =>
       op?.op !== 'set' || !Array.isArray(op.path) || op.path.length !== 3 || op.path[0] !== 'nodes'
@@ -637,7 +650,6 @@ async function mountLinkHost(ctx, config) {
       managementOperations.splice(retired, 1);
     }
     const operation = { id: 'management-' + randomUUID(), requestId, deviceId: device.id, namespace, expected, ops, fingerprint, createdAt: Date.now(), state: 'applying' };
-    if (centerFingerprint) operation.centerFingerprint = centerFingerprint;
     managementOperations.push(operation);
     const task = (async () => {
       try { await store.persist(); } catch (reason) {
@@ -678,46 +690,80 @@ async function mountLinkHost(ctx, config) {
     authorize();
     return value;
   };
-  const pairedDeviceCenter = async (input, device) => {
-    authorizePairedDevice(device);
-    if (input.action === 'list') {
-      const devices = [{ id: 'local', kind: 'local', name: group.member(group.localId)?.name ?? store.state.name }, ...store.state.devices.map(({ id, name, alias, deviceType, lastSeenAt }) => ({
-        id, name: alias || name, kind: 'paired', deviceType, lastSeenAt,
-      }))];
-      return { devices, activeId: 'local', capabilities: { relayManagement: true } };
-    }
-    if (input.action === 'hostStatus') return dispatch({ action: 'management', operation: 'status' }, device);
-    if (input.action === 'hostRelayTest') return dispatch({ action: 'management', operation: 'relay-test', id: text(input.id, '中继 ID', 128) }, device);
-    if (input.action === 'hostRelayOperation') return dispatch({ action: 'management', operation: 'operation', requestId: text(input.requestId, '请求 ID') }, device);
-    if (input.action === 'hostRelayPoolConfigure') {
-      const { id, operation, expected, enabled } = input;
-      const requestId = text(input.requestId, '请求 ID');
-      const centerFingerprint = settingsFingerprint({ id, operation, expected, enabled });
-      if (input.url !== undefined || input.token !== undefined || !(operation === 'update' && typeof enabled === 'boolean' || operation === 'prefer')) {
-        throw Object.assign(new Error('此入口仅支持已有中继的启停与首选设置'), { status: 422, code: 'UNSUPPORTED' });
+  const groupCenter = async (input, device) => {
+    const authorize = () => {
+      authorizePairedDevice(device);
+      if (!device.groupMember || !group.enabled() || !group.member(device.id)) {
+        throw Object.assign(new Error('设备组授权已失效'), { status: 403, code: 'GROUP_REQUIRED' });
       }
-      const previous = managementOperations.find(row => row.deviceId === device.id && row.requestId === requestId);
-      if (previous) {
-        if (previous.centerFingerprint !== centerFingerprint) {
-          throw Object.assign(new Error('请求 ID 已用于其他配置修改'), { status: 409, code: 'SETTINGS_IDEMPOTENCY_CONFLICT' });
+    };
+    authorize();
+    const groupStatus = () => {
+      const { devices, pending, ...value } = status();
+      return { ...value, pending: pending.filter(row => row.deviceGroup),
+        ...(input.activePairingCode === undefined ? {} : { pairingActive: store.isPairingActive(input.activePairingCode) }) };
+    };
+    if (input?.action === 'list') {
+      const center = await getCenter();
+      authorize();
+      const { devices, group: membership, capabilities, relayJob } = await center.api({ action: 'list' });
+      authorize();
+      return {
+        activeId: 'local',
+        group: { ...membership, members: membership.members.filter(row => !row.removed).map(row => ({ ...row, local: row.id === device.id })) },
+        devices: devices.filter(row => row.groupMember || row.groupAsset),
+        capabilities, relayJob,
+      };
+    }
+    if (input?.action === 'hostStatus') return groupStatus();
+    if (input?.action === 'hostConfigure') {
+      await configureTransport({ host: input.host, port: input.port, publicUrl: input.publicUrl }, undefined, authorize);
+      return groupStatus();
+    }
+    if (input?.action === 'hostPairing') return admin({ action: 'pairing', mode: input.mode, address: input.address, relayId: input.relayId }, getCenter, { groupOnly: true });
+    if (input?.action === 'hostConfirm' || input?.action === 'hostReject') {
+      const id = text(input.id, '设备 ID');
+      if (!store.pending().some(row => row.id === id && row.deviceGroup)) throw Object.assign(new Error('设备组申请已失效'), { status: 403 });
+      await store.decide(id, input.action === 'hostConfirm');
+      return groupStatus();
+    }
+    if (input?.action === 'hostRelayTest') return admin({ action: 'relay-test', id: input.id, url: input.url, token: input.token });
+    if (input?.action === 'hostRelayPoolConfigure') {
+      await configureRelayPool(input, undefined, authorize);
+      return groupStatus();
+    }
+    if (['pair', 'pairStatus', 'sshProbe', 'sshConnect', 'serverPrefetch', 'relayProbe', 'relayDeploy', 'relayAction',
+      'relayJobDismiss', 'job', 'jobCancel'].includes(input?.action) ||
+      ['reconnect', 'serverAction', 'serverPairing', 'serverPairingConfigure', 'serverPairingStatus',
+        'serverPairingDecide', 'serverTerminal', 'serverTerminalRead', 'serverTerminalWrite',
+        'serverTerminalResize', 'serverTerminalClose'].includes(input?.action)) {
+      const center = await getCenter();
+      authorize();
+      if (['sshConnect', 'reconnect', 'serverAction', 'serverPairing', 'serverPairingConfigure', 'serverPairingStatus',
+        'serverPairingDecide', 'serverTerminal', 'serverTerminalRead', 'serverTerminalWrite',
+        'serverTerminalResize', 'serverTerminalClose'].includes(input.action)) {
+        const id = input.deviceId || input.targetId || input.id;
+        const { devices } = await center.api({ action: 'list' });
+        if (id && !devices.some(row => row.id === id && (row.groupMember || row.groupAsset && input.action.startsWith('serverTerminal')))) {
+          throw Object.assign(new Error('目标设备不在当前设备组'), { status: 403 });
         }
-        return managementFlights.get(previous.id) ?? managementView(previous);
       }
-      const snapshot = configurationSnapshot(LINK_RELAY_NAMESPACE);
-      assertSettingsExpected(snapshot, expected);
-      const { nodes } = snapshot.value;
-      const edited = editLinkRelayPool(nodes, { id, operation, enabled });
-      const ops = nodes.flatMap((node, index) => {
-        const next = edited.find(row => row.id === node.id);
-        const key = operation === 'prefer' ? 'priority' : 'enabled';
-        if (node[key] === next[key] && node.id !== id) return [];
-        return [{ op: 'set', path: ['nodes', String(index), key], value: next[key] }];
-      });
-      return applyRemoteSettings({ namespace: LINK_RELAY_NAMESPACE, expected, ops, requestId }, device, centerFingerprint);
+      return center.api({ ...input, joinGroup: true }, { authorize, principal: device.tokenHash });
     }
-    throw Object.assign(new Error('此设备操作需要在目标设备本机完成'), { status: 403, code: 'OWNER_REQUIRED' });
+    if (['groupRename', 'groupRemove', 'groupLeave'].includes(input?.action)) {
+      const id = input.action === 'groupLeave' ? device.id : text(input.deviceId, '设备 ID');
+      if (input.action === 'groupRename') {
+        const member = await group.rename(id, input.name, authorize);
+        syncGroupSoon();
+        return { device: { id, name: member.name } };
+      }
+      await group.remove(id, authorize);
+      syncGroupSoon();
+      return group.status();
+    }
+    throw Object.assign(new Error('不支持的设备组管理操作'), { status: 400 });
   };
-  const admin = async (input, pairingCenter = getCenter) => {
+  const admin = async (input, pairingCenter = getCenter, { groupOnly = false } = {}) => {
     if (closed) throw new Error('Link 已关闭');
     const action = text(input?.action, '操作');
     if (action === 'status') {
@@ -752,12 +798,12 @@ async function mountLinkHost(ctx, config) {
         url = input.address;
       }
       if (!url) throw new Error('未找到可用的连接地址，请检查网络或在高级设置中指定监听地址');
-      const pair = store.begin(async (...args) => (await pairingCenter()).acceptReturn(...args));
+      const pair = store.begin(async (...args) => (await pairingCenter()).acceptReturn(...args), { groupOnly });
       const relayTarget = mode === 'relay' && relayState() ? group.localId : undefined;
-      const query = new URLSearchParams({ url, pin: mode === 'lan' ? identity.pin : '', code: pair.code, name: store.state.name,
+      const query = new URLSearchParams({ url, pin: mode === 'lan' ? identity.pin : '', code: pair.code, name: status().hostName,
         ...(relayTarget ? { relayTarget } : {}) });
       const webTarget = relayTarget ? '?relayTarget=' + encodeURIComponent(relayTarget) : '';
-      return { ...pair, mode, uri: `benchgo://pair?${query}`, ...(mode !== 'lan' ? { webUrl: `${url}/link/${webTarget}#code=${encodeURIComponent(pair.code)}` } : {}), url };
+      return { ...pair, mode, uri: `benchgo://pair?${query}`, ...(mode !== 'lan' && !groupOnly ? { webUrl: `${url}/link/${webTarget}#code=${encodeURIComponent(pair.code)}` } : {}), url };
     }
     if (action === 'confirm' || action === 'reject') {
       const id = text(input.id, '设备 ID');
@@ -765,7 +811,6 @@ async function mountLinkHost(ctx, config) {
       await store.decide(id, action === 'confirm');
       return status();
     }
-    if (action === 'rename-device') { await store.renameDevice(text(input.id, '设备 ID'), input.name); return status(); }
     if (action === 'revoke') { const id = text(input.id, '设备 ID'); await store.revoke(id); await Promise.all([sessions.revoke(id), workbench?.revoke(id), sessionActions.revoke(id), ctx.get?.('benchgoExecution')?.revokePrincipal?.(id)]); return status(); }
     throw new Error('不支持的管理操作');
   };

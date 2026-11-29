@@ -430,12 +430,30 @@ test('cross-device sidebar persists scope and renders device states while retain
     await page.getByRole('button',{name:'显示范围',exact:true}).click();await page.getByRole('menuitem',{name:'所有已连接设备',exact:true}).click();await page.getByText('远端项目',{exact:true}).waitFor();await folder.click();await remoteProject.locator('.cmd-project-children').getByText('项目对话',{exact:true}).waitFor();assert.equal(await page.getByText('迟到对话',{exact:true}).count(),0);
 
     await page.getByLabel('本机草稿',{exact:true}).fill('未发送的本机草稿');
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--dsh-sidebar-height', '220px');
+      document.querySelector('main').insertAdjacentHTML('afterbegin', '<button data-dsh-bottom-toggle aria-pressed="true">本机底部面板</button>');
+      document.body.insertAdjacentHTML('beforeend', '<div data-dsh-better-sidebar><section data-dsh-bottom-panel>本机面板状态</section></div>');
+    });
+    const localBottom = page.locator('[data-dsh-bottom-toggle]');
+    const localPanel = page.locator('[data-dsh-bottom-panel]');
+    const bottomHeight = () => page.locator('html').evaluate(element => getComputedStyle(element).getPropertyValue('--dsh-sidebar-height').trim());
+    assert.equal(await localBottom.isVisible(), true);
+    assert.equal(await localPanel.isVisible(), true);
+    assert.equal(await bottomHeight(), '220px');
     const openRemote=async()=>{await page.locator('#cmd-recent-section').getByText('远端最近',{exact:true}).click();await page.locator('.cmd-resource-stage iframe').waitFor();await page.waitForFunction(()=>document.querySelector('.cmd-resource-stage-status')?.hidden);};
     const assertLocalRestored=async()=>{await page.locator('.cmd-resource-stage').waitFor({state:'detached'});assert.equal(await page.getByLabel('本机草稿',{exact:true}).inputValue(),'未发送的本机草稿');assert.equal(await page.getByLabel('本机草稿',{exact:true}).isEditable(),true);};
     await openRemote();
+    assert.equal(await localBottom.isVisible(), false);
+    assert.equal(await localPanel.isVisible(), false);
+    assert.equal(await bottomHeight(), '0px');
     assert.equal(await page.frameLocator('.cmd-resource-stage iframe').locator('body').innerText(),'目标设备工作台');assert.deepEqual(await page.frameLocator('.cmd-resource-stage iframe').locator('body').evaluate(()=>window.calls),[{kind:'official',id:'session-0'}]);assert.equal(await page.locator('.cmd-sidebar-content').isVisible(),true);
     assert.equal(await page.locator('.cmd-resource-stage header').count(),0);
     await page.locator('#cmd-recent-section .cmd-session').filter({hasText:'测试对话 0'}).click();await assertLocalRestored();
+    assert.equal(await localBottom.isVisible(), true);
+    assert.equal(await localBottom.getAttribute('aria-pressed'), 'true');
+    assert.equal(await localPanel.isVisible(), true);
+    assert.equal(await bottomHeight(), '220px');
     assert.deepEqual(await page.evaluate(()=>window.navigationCalls.at(-1)),{kind:'session',id:'session-0'});
     const captureRemote=async()=>{
       const element=await page.locator('.cmd-resource-stage iframe').elementHandle(),remote=await element.contentFrame(),selected=selectCalls;

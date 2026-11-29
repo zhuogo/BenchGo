@@ -86,8 +86,15 @@ internal class IdentityStore(context: Context) {
         }
     }
     @Synchronized fun read(): Identity? = get(activeId)
-    @Synchronized fun get(id: String): Identity? = members.find { it.id == id } ?: groupAsset(id) ?: devices[id]
-    @Synchronized fun all(): List<Identity> = members + devices.values.filter { saved -> members.none { it.hostId == saved.hostId } }
+    private fun withSshRoute(member: Identity): Identity {
+        val ssh = devices[member.id]?.takeIf { it.kind == "ssh" && it.groupId == member.groupId } ?: return member
+        return ssh.copy(name = member.name, routes = member.routes)
+    }
+    @Synchronized fun get(id: String): Identity? = members.find { it.id == id }?.let(::withSshRoute) ?: groupAsset(id)
+        ?: devices[id]?.takeIf { it.groupId.isEmpty() }
+    @Synchronized fun all(): List<Identity> = members.map(::withSshRoute) + devices.values.filter { saved ->
+        saved.groupId.isEmpty() && members.none { it.hostId == saved.hostId }
+    }
     @Synchronized fun group(): JSONObject? = group
     @Synchronized fun groupAsset(id: String): Identity? {
         if (!id.startsWith("asset-")) return null
@@ -111,12 +118,16 @@ internal class IdentityStore(context: Context) {
         val previousActive = activeId
         val nextMembers = value?.let(::groupHosts).orEmpty()
         val before = previousMembers.map { it.id } + assetIds(previous)
+        val nextGroupId = value?.optString("groupId")
+        val nextHostIds = nextMembers.map { it.hostId }.toSet()
+        val retired = devices.filterValues { it.groupId.isNotEmpty() && (it.groupId != nextGroupId || it.hostId !in nextHostIds) }
+        devices.keys.removeAll(retired.keys)
         group = value
         members = nextMembers
         val removed = before - (members.map { it.id } + assetIds(group)).toSet()
         if (activeId in removed) activeId = ""
         try { persist() } catch (error: Exception) {
-            group = previous; members = previousMembers; activeId = previousActive; throw error
+            devices.putAll(retired); group = previous; members = previousMembers; activeId = previousActive; throw error
         }
         return removed
     }
@@ -133,7 +144,7 @@ internal class IdentityStore(context: Context) {
     }
     @Synchronized fun write(identity: Identity, select: Boolean = true) {
         require(!unreadable) { "设备凭据无法解密，请检查系统密钥；已保留原有数据" }
-        require(identity.token.isNotEmpty()) { "仅保存已授权设备" }
+        require(identity.token.isNotEmpty() || members.any { it.hostId == identity.hostId && it.groupId == identity.groupId }) { "仅保存已授权设备" }
         val previous = devices[identity.id]; val previousActive = activeId
         devices[identity.id] = identity.copy(code = "")
         if (select) activeId = identity.id

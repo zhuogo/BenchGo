@@ -5,7 +5,8 @@ import React, { createContext, useCallback, useContext, useEffect, useLayoutEffe
 import { AssistantHome } from './home.jsx';
 import { quietChatRows } from './quiet-chat.mjs';
 import { QuietChat } from './quiet-chat.jsx';
-import { ChatNoticeFeed } from './chat-notice.jsx';
+import { ChatConnectionState } from './chat-notice.jsx';
+import { ModelSetupNotice } from '../../shared/client/model-setup-notice.jsx';
 import { ActivityTrigger } from './activity-panel.jsx';
 import { ConversationActivity } from './conversation-activity.jsx';
 import { conversationActivity } from './reply-stream.mjs';
@@ -36,11 +37,8 @@ export const assistantConversationChildren = {
 function ModelSetupDock() {
   const onConfigureModel = useContext(HomeContext)?.onConfigureModel;
   if (!onConfigureModel) return null;
-  return <div className="ba-model-setup">
-    <span className="ba-model-setup-mark"><UIIcon name="bulb" size={20} /></span>
-    <span className="ba-model-setup-copy" role="status">还没有给你的助手配置模型</span>
-    <Button variant="ghost" className="ba-model-setup-action" onClick={onConfigureModel}>配置模型</Button>
-  </div>;
+  return <ModelSetupNotice className="ba-model-setup" icon={<UIIcon name="bulb" size={20} />}
+    message="还没有给你的助手配置模型" actionLabel="配置模型" onAction={onConfigureModel} />;
 }
 
 function FixedChatView({ useSession, useConversation, useInput, useProjection, inputActions }) {
@@ -152,7 +150,7 @@ function OfficialConversation({ useSession, useConversation, renderFactorySlot, 
   const conversation = useConversation(value => value);
   const active = conversation.activeTargets.size > 0
     || (!session.blank && !session.awaitingFirstTurn) || session.running;
-  if (session.openState === 'error') return <ChatNoticeFeed message="聊天暂未连接" onRetry={home?.reconnect} />;
+  if (session.openState === 'error') return <ChatConnectionState message="聊天暂未连接" onRetry={home?.reconnect} />;
   const hero = false;
   const phase = !active && session.openState === 'loading' ? 'settling' : 'active';
   return <PetErrorContext.Provider value={petError}>{home && <PetConversationStatus home={home} session={session} chat={conversation.views?.get('chat')} renderSlot={renderSlot} setError={setPetError} />}{renderFactorySlot('conversation.content', { variant: 'main', phase, hero }, {
@@ -191,7 +189,7 @@ export function AssistantConversation({ ctx, sessionId, SessionProvider, renderS
     [ctx, api, SessionProvider, renderSlot, assistantName, assistantConfig, petExpression, onOpenResources, onOpenExecution, threadId, channel, history, onLoadEarlier, onRefresh, reconnect, sessionStatus, sessionId, loadError, onRetryLoad, onDismissLoadError, onClear, onConfigureModel]);
   if (error) return execution
     ? <div className="ba-resource-initial"><ResourceState kind="error" title="执行会话暂未连接" description={error} actionLabel="重新连接" onAction={reconnect} /></div>
-    : <ChatNoticeFeed message="聊天暂未连接" onRetry={reconnect} />;
+    : <ChatConnectionState message="聊天暂未连接" onRetry={reconnect} />;
   if (!retained || retained.sessionId !== sessionId) return <div className="ba-resource-initial"><ResourceState kind="loading" title={execution ? "正在连接执行会话" : "正在连接聊天"} /></div>;
   return <div className="ba-official-conversation" inert={clearPending ? '' : undefined} data-assistant-chat="" data-assistant-notebook={execution ? undefined : ''} style={{ display: 'flex', flex: '1 1 0', minHeight: 0, minWidth: 0, flexDirection: 'column' }}>
     <style>{notebookCss}</style>

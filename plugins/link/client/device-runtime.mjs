@@ -15,11 +15,8 @@ export const deviceRuntime = {
       pairing: 'hostPairing',
       confirm: 'hostConfirm',
       reject: 'hostReject',
-      revoke: 'hostRevoke',
-      'rename-device': 'hostRenameDevice',
-      hostRelayOperation: 'hostRelayOperation',
     };
-    if (!actions[action]) return Promise.reject(new Error('当前设备中心不支持此高级设置，请在主机设置中操作'));
+    if (!Object.hasOwn(actions, action)) return Promise.reject(new Error('无效的设备中心操作'));
     return deviceRuntime.call(actions[action], input, signal);
   },
   clientName: () => isNative() ? deviceName(bootstrap()?.localName) : '这台电脑',

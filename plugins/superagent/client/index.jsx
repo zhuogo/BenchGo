@@ -28,7 +28,7 @@ import { petDesignIntent, petActionForSession, petExpressionForAction } from './
 import { assistantConfigSync, saveConfigPatch } from './config-sync.mjs';
 import { AssistantConversation, assistantConversationChildren, mountAssistantConversation } from './conversation.jsx';
 import { sessionStatusSource } from '../../base/client/session-status.mjs';
-import { ChatNoticeFeed } from './chat-notice.jsx';
+import { ChatConnectionState } from './chat-notice.jsx';
 import { mountSessionRoleControls } from './session-role-controls.jsx';
 import { ApprovalReview, reviewApprovalChildren, mountApprovalReview } from './approval-review.jsx';
 import { AssistantDocuments } from './documents.jsx';
@@ -899,7 +899,7 @@ export function AssistantPage({ ctx, SessionProvider, renderSlot }) {
           ...(!threads.some(thread => thread.sessionId === history.sessionId) && history.sessionId ? [{ id: threadId, title: selected?.title, sessionId: history.sessionId }] : []),
         ]} />}
         {!snapshot ? (error
-          ? <ChatNoticeFeed message={`暂时无法加载助手：${error}`} retryLabel="重试加载" onRetry={retryLoad} />
+          ? <ChatConnectionState message="暂时无法加载助手" description={error} retryLabel="重试加载" onRetry={retryLoad} />
           : <div className="ba-resource-initial"><ResourceState kind="loading" title="正在准备助手" description="正在读取配置与资源，请稍候。" /></div>)
           : <>
             <RetainedPane active={!execution && view === 'studio'}>
@@ -917,7 +917,7 @@ export function AssistantPage({ ctx, SessionProvider, renderSlot }) {
                 assistantConfig={snapshot.config} petExpression={snapshot.petExpression} onOpenResources={openResources} onOpenExecution={openExecution}
                 loadError={error} onRetryLoad={retryLoad} onDismissLoadError={dismissLoadError}
                 onClear={canClear ? clearChat : undefined} clearPending={clearingChat} onConfigureModel={!snapshot.config.models?.length ? configureModel : undefined} />
-                : error ? <ChatNoticeFeed message={`聊天暂未连接：${error}`} onRetry={retryLoad} />
+                : error ? <ChatConnectionState message="聊天暂未连接" description={error} onRetry={retryLoad} />
                   : <div className="ba-resource-initial"><Loading label={`正在打开${chatName}`} /></div>}
             </>}
           </>}

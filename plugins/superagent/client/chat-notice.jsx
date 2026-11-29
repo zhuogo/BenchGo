@@ -1,7 +1,5 @@
 import React from 'react';
-import { Button } from '../../shared/client/ui/button.jsx';
-import typographyCss from '../../shared/client/chat-typography.css';
-import css from './quiet-chat.css';
+import { ResourceState } from './resource-state.jsx';
 
 export function ChatNotice({ message, children, noticeKey, alert = true, tone }) {
   return <article className="ba-chat-message" data-role="assistant" data-chat-key={noticeKey}>
@@ -12,13 +10,8 @@ export function ChatNotice({ message, children, noticeKey, alert = true, tone })
   </article>;
 }
 
-export function ChatNoticeFeed({ message, onRetry, retryLabel = '重新连接' }) {
-  return <div className="ba-chat-viewport"><div className="ba-chat-feed" aria-label="聊天记录" tabIndex={0}>
-    <style>{css}{typographyCss}</style>
-    <section className="ba-quiet-chat"><div className="ba-quiet-chat-column">
-      <ChatNotice message={message}>
-        {onRetry && <Button variant="ghost" type="button" onClick={onRetry}>{retryLabel}</Button>}
-      </ChatNotice>
-    </div></section>
-  </div></div>;
+export function ChatConnectionState({ message, description, onRetry, retryLabel = '重新连接' }) {
+  return <div className="ba-resource-initial ba-chat-unavailable">
+    <ResourceState kind="error" title={message} description={description} actionLabel={retryLabel} onAction={onRetry} />
+  </div>;
 }

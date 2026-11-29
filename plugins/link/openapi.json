@@ -65,7 +65,7 @@
       "servers": [{ "url": "/" }],
       "post": {
         "summary": "设备组成员目录与登记资产",
-        "description": "action=deviceGroup。admitClient 使用获批邀请 Bearer 凭据及客户端签名完成入组，返回 groupId、self、members、assets。directory 使用目标主机绑定的组员签名 Bearer 凭据读取同一目录结构。asset 由登记主机通过 assetId 处理 workspace 和 serverTerminal 系列操作。工作台仅返回短时 HttpOnly 会话，终端会话绑定同一组员与资产。独立配对凭据只能使用已有的设备 RPC。",
+        "description": "action=deviceGroup。admitClient 使用获批邀请 Bearer 凭据及客户端签名完成入组。directory 使用绑定目标主机的组员签名 Bearer 凭据读取 groupId、self、members、assets、hostAdmin。manage 使用同一组员凭据提交 command，支持组成员设备中心操作。asset 由登记主机通过 assetId 处理工作台和终端操作。工作台返回短时 HttpOnly 会话，终端会话绑定组员与资产。",
         "responses": { "200": { "description": "设备组目录、短时工作台会话或终端操作结果。" }, "401": { "description": "连接凭据无效或已撤销。" }, "403": { "description": "成员或邀请无权请求该操作。" } }
       }
     },
@@ -80,10 +80,10 @@
     "/link/workbench/device-center/api/devices": {
       "servers": [{ "url": "/" }],
       "post": {
-        "summary": "已配对工作台的设备中心",
-        "description": "使用工作台 HttpOnly 会话。设备列表返回主机和确认配对的设备概要。中继支持读取、测试、启停和首选设置，保存沿用带指纹的配置事务。hostRelayOperation 按原 requestId 查询同一设备的回执。",
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["action"], "properties": { "action": { "enum": ["list", "hostStatus", "hostRelayTest", "hostRelayPoolConfigure", "hostRelayOperation"] }, "id": { "type": "string" }, "operation": { "enum": ["update", "prefer"] }, "enabled": { "type": "boolean" }, "requestId": { "type": "string" }, "expected": { "$ref": "#/components/schemas/RelayPoolExpected" } } } } } },
-        "responses": { "200": { "description": "设备概要、中继状态、检测结果或管理回执。" }, "401": { "description": "工作台会话失效。" }, "403": { "description": "操作须由目标设备本机完成。" }, "409": { "description": "配置版本或请求意图冲突。" } }
+        "summary": "设备组成员的工作台设备中心",
+        "description": "使用工作台 HttpOnly 会话，实时核验设备组成员身份。组内设备共享目录与管理能力，按当前工作台主机生成连接信息、审批入组和管理中继池。中继密钥写入后不回显。",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "allOf": [{ "$ref": "#/components/schemas/DeviceRequest" }, { "properties": { "action": { "enum": ["list","hostStatus","hostConfigure","hostPairing","hostConfirm","hostReject","hostRelayTest","hostRelayPoolConfigure","groupRename","groupRemove","groupLeave","pair","pairStatus","sshProbe","sshConnect","serverPrefetch","relayProbe","relayDeploy","relayAction","relayJobDismiss","job","jobCancel","reconnect","serverAction","serverPairing","serverPairingConfigure","serverPairingStatus","serverPairingDecide","serverTerminal","serverTerminalRead","serverTerminalWrite","serverTerminalResize","serverTerminalClose"] } } }] } } } },
+        "responses": { "200": { "description": "组成员目录、连接与中继状态或管理结果。" }, "401": { "description": "工作台会话失效。" }, "403": { "description": "组成员授权失效或操作目标不在当前组的管理范围内。" }, "409": { "description": "配置版本或请求意图冲突。" } }
       }
     },
     "/api/devices": {
@@ -96,7 +96,7 @@
           "setResourceScope": { "type": "object", "required": ["scope"], "properties": { "scope": { "$ref": "#/components/schemas/ResourceScope" } } },
           "sessionAction": { "$ref": "#/components/schemas/SessionActionReceipt" }
         },
-        "x-device-naming": "rename 的 deviceId=local 修改本机持久名称并用于配对身份；其他设备 rename 仅保存本机管理备注，不修改被控端。hostRenameDevice 的 id/name 对已授权访问本机的设备保存本地备注，对应 owner rename-device；hostStatus.devices 的 name 显示备注，originalName 保留设备原始身份名。list 本机行返回真实名称。已批准配对返回 hostName 和 name（均为被控主机名称）；缺少名称生成稳定随机名。设备连接持久开启，hostConfigure.enabled 仅为旧客户端兼容字段，不再关闭连接。",
+        "x-device-naming": "groupRename 修改组成员名称并同步到组目录。rename 用于修改本机持久名称或本地连接备注。list 本机行与获批配对均返回主机名称。",
         "requestBody": {
           "required": true,
           "content": {
@@ -121,7 +121,7 @@
             "description": "来源未授权"
           }
         },
-        "description": "请求 Origin 必须等于设备中心源。sshProbe 不发送认证，sshConnect 必须包含用户确认的原始 SHA256 fingerprint。select 返回一次性工作台 URL。移除只删除本机连接，不卸载服务器。Android 原生还支持 closeWorkbench 关闭本机页面；Node 由前端关闭 iframe。Android 任务终态为 completed/failed。list.capabilities.hostAdmin 表示允许管理当前主机连接；hostStatus/hostConfigure/hostPairing/hostConfirm/hostReject/hostRevoke 为受限 owner 调用。配对 uri 接受完整 dshlink://pair 或 HTTPS /link/#code=...。SSH 任务在 TLS 指纹、设备令牌及真实 HTML 工作台验证成功后才注册设备。relayProbe/relayDeploy/relayAction 仅支持能力 relayDeploy 的 owner 桌面设备中心；部署成功自动保存并启用指定节点，job.relay 不含密钥。hostRelayPoolConfigure 使用 expected.fingerprint，按 id 执行 add/update/remove/prefer，状态不回显 token。hostPairing 的 relayId 可指定生成连接信息的在线中继。relayAction operation 为 status/logs/start/stop/restart/renew/renew-status/diagnose/uninstall；diagnose 返回脱敏诊断日志，renew-status 返回自动续期 timer 状态。已批准配对通过认证的 /link/api/info 同步 routes；连接顺序为直连后按中继优先级尝试，证书异常或授权失败不降级，活动请求不重放。"
+        "description": "请求 Origin 必须等于设备中心源。sshProbe 不发送认证，sshConnect 必须包含用户确认的原始 SHA256 fingerprint。select 返回一次性工作台 URL。remove 删除本机连接记录，groupRemove 与 groupLeave 撤销组成员资格。Android 原生通过 closeWorkbench 关闭页面。list.capabilities.hostAdmin 表示当前中心可管理主机连接。配对 uri 接受 benchgo://pair 或 HTTPS /link/#code=...。桌面 SSH 通过主机公钥入组，并用组成员身份验证工作台。relayDeploy 能力可用时，部署成功自动保存并启用节点。hostRelayPoolConfigure 使用 expected.fingerprint，按 id 执行 add/update/remove/prefer。hostPairing 可指定在线中继 relayId。中继状态和回执不返回密钥。连接按直连与中继优先级选路，证书异常或授权失败会终止选路。"
       }
     },
     "/api/commander-devices": {
@@ -217,7 +217,6 @@
                           "confirm",
                           "reject",
                           "revoke",
-                          "rename-device",
                           "relay-test",
                           "relay-pool-configure"
                         ]
@@ -374,9 +373,9 @@
       },
       "DirectedDeviceInput": {
         "type": "object", "required": ["action"],
-        "properties": { "action": { "enum": ["state", "models", "create", "history", "send", "cancel", "respond", "resources", "execution", "management", "sessionAction"] }, "id": { "type": "string", "maxLength": 256 }, "native": { "type": "boolean" }, "title": { "type": "string", "maxLength": 200 }, "operation": { "type": "string" }, "requestId": { "type": "string", "maxLength": 200 }, "operationId": { "type": "string" }, "kind": { "anyOf": [{ "$ref": "#/components/schemas/ResourceKind" }, { "enum": ["revision", "context", "answer"] }] }, "namespace": { "enum": ["benchgo-link-relay", "benchgo-link-transport"] }, "expected": { "type": "object", "properties": { "fingerprint": { "type": "string" } } }, "ops": { "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/RelayManagementOp" } } },
+        "properties": { "action": { "enum": ["state", "models", "create", "history", "send", "cancel", "respond", "resources", "execution", "management", "sessionAction", "workspaceAction"] }, "id": { "type": "string", "maxLength": 256 }, "native": { "type": "boolean" }, "title": { "type": "string", "maxLength": 200 }, "operation": { "type": "string" }, "requestId": { "type": "string", "maxLength": 200 }, "operationId": { "type": "string" }, "path": { "type": "string", "maxLength": 4096 }, "createDirectory": { "type": "boolean" }, "kind": { "anyOf": [{ "$ref": "#/components/schemas/ResourceKind" }, { "enum": ["revision", "context", "answer"] }] }, "namespace": { "enum": ["benchgo-link-relay", "benchgo-link-transport"] }, "expected": { "type": "object", "properties": { "fingerprint": { "type": "string" } } }, "ops": { "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/RelayManagementOp" } } },
         "additionalProperties": true,
-        "description": "确认配对允许目标实际支持的 BenchGo 能力。management 支持 status、relay-test、settings-read、settings-apply、operation。settings-apply 仅修改已有中继的 priority 和 enabled，operation 按 requestId 或 operationId 查询持久回执。执行入口绑定 expectedHostId/expectedAuthorizationId 并验证回执身份。sessionAction 按显式 native 和原始 id 选择适配器，请求 ID 绑定完整意图。目标从认证配对记录确定 principal。"
+        "description": "确认配对允许目标实际支持的 BenchGo 能力。management 支持 status、relay-test、settings-read、settings-apply、operation。settings-apply 仅修改已有中继的 priority 和 enabled，operation 按 requestId 或 operationId 查询持久回执。执行入口绑定 expectedHostId/expectedAuthorizationId 并验证回执身份。sessionAction 按显式 native 和原始 id 选择适配器，请求 ID 绑定完整意图。workspaceAction 支持 ensure 和 delete，须绑定目标主机与配对身份。ensure 按目标绝对路径登记，createDirectory=true 时允许创建缺失目录。delete 核对项目 id 和 path，仅移除登记。两种回执包含目标 hostId 和 authorizationId。目标从认证配对记录确定 principal。"
       },
       "RemoteExecutionRequest": {
         "type": "object", "required": ["action", "version", "operation"],
@@ -420,11 +419,13 @@
               "hostPairing",
               "hostConfirm",
               "hostReject",
-              "hostRevoke",
-              "hostRenameDevice",
+              "groupRename",
+              "groupRemove",
+              "groupLeave",
               "relayProbe",
               "relayDeploy",
               "relayAction",
+              "relayJobDismiss",
               "hostRelayTest",
               "hostRelayPoolConfigure",
               "devices", "resources", "resourceScope", "setResourceScope", "callDevice", "sessionAction"

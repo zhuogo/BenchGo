@@ -20,7 +20,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** Each phone owns its SSH session and tunnels; no desktop relay or saved SSH credentials. */
-internal class SshServerManager(private val context: Context, private val onDevice: (Identity) -> Unit) {
+internal class SshServerManager(
+    private val context: Context,
+    private val groupClientArgs: () -> List<String>,
+    private val onDevice: (Identity, JSONObject, Identity?) -> Identity,
+) {
     private val executor = Executors.newFixedThreadPool(2)
     private val connections = ConcurrentHashMap<String, Session>()
     private val jobs = ConcurrentHashMap<String, JSONObject>()
@@ -79,18 +83,22 @@ internal class SshServerManager(private val context: Context, private val onDevi
                     val check = session.openChannel("direct-tcpip") as com.jcraft.jsch.ChannelDirectTCPIP
                     try { check.setHost("127.0.0.1"); check.setPort(savedPort); check.connect(10000) }
                     finally { check.disconnect() }
-                    JSONObject().put("port", savedPort).put("pin", existing.pin).put("token", existing.token).put("warning", existing.warning)
-                } else deploy(session, input.optString("source", "mirror"), "connect")
+                    if (existing.groupId.isNotEmpty()) JSONObject().put("port", savedPort).put("pin", existing.pin)
+                    else deploy(session, input.optString("source", "mirror"), "connect", groupClientArgs())
+                } else deploy(session, input.optString("source", "mirror"), "connect", groupClientArgs())
                 step(state, "建立安全隧道")
-                val deviceId = existing?.id ?: stableId("ssh://" + target.key, expected)
+                val hostId = "sha256:" + deployed.getString("pin")
+                require(existing == null || existing.pin == deployed.getString("pin")) { "SSH 服务器的 BenchGo 身份已变化" }
+                val deviceId = hostId
                 // Cookies are scoped by host, not port: every SSH device gets its own loopback address.
                 val address = loopback(deviceId)
                 val preferredPort = existing?.let { java.net.URI(it.url).port }?.takeIf { it in 1..65535 } ?: 0
                 val localPort = session.setPortForwardingL(address, preferredPort, "127.0.0.1", deployed.getInt("port"))
-                val device = Identity.parse(JSONObject().put("url", "https://$address:$localPort").put("pin", deployed.getString("pin"))
-                    .put("warning", deployed.optString("warning")).put("token", deployed.optString("token").ifBlank { existing?.token ?: error("服务器未签发授权") }).put("id", deviceId).put("kind", "ssh").put("ssh", target.json(expected).put("remotePort", deployed.getInt("port")))
-                    .put("name", input.optString("name").trim().ifBlank { existing?.name ?: target.host }))
-                onDevice(device)
+                val targetIdentity = Identity(url = "https://$address:$localPort", pin = deployed.getString("pin"), code = "",
+                    token = "", id = deviceId, hostId = hostId, kind = "ssh",
+                    ssh = target.json(expected).put("remotePort", deployed.getInt("port")),
+                    name = input.optString("name").trim().ifBlank { existing?.name ?: target.host })
+                val device = onDevice(targetIdentity, deployed, existing)
                 connections.put(device.id, session)?.disconnect()
                 session = null
                 synchronized(state) { finishSteps(state); state.put("state", "completed").put("device", device.publicJson("connected")) }
@@ -153,7 +161,7 @@ internal class SshServerManager(private val context: Context, private val onDevi
         catch (error: Exception) { session.disconnect(); throw error }
         finally { password.fill(0); jsch.removeAllIdentity() }
     }
-    private fun deploy(session: Session, source: String, operation: String): JSONObject {
+    private fun deploy(session: Session, source: String, operation: String, args: List<String> = emptyList()): JSONObject {
         require(source == "mirror" || source == "github") { "下载源无效" }
         val home = exec(session, "printf '%s' \"$" + "HOME\"", 10000).trim()
         require(home.startsWith("/") && home.length < 4096 && home.none { it == '\n' || it == '\r' || it == '\u0000' }) { "无法读取服务器用户目录" }
@@ -168,7 +176,8 @@ internal class SshServerManager(private val context: Context, private val onDevi
                     sftp.chmod(384, "$directory/$file")
                 }
             } finally { sftp.disconnect() }
-            val result = exec(session, "bash " + quote("$directory/bootstrap.sh") + " " + quote(source) + " " + quote(operation), TimeUnit.MINUTES.toMillis(12))
+            val arguments = (listOf("$directory/bootstrap.sh", source, operation) + args).joinToString(" ", transform = ::quote)
+            val result = exec(session, "bash $arguments", TimeUnit.MINUTES.toMillis(12))
             val json = result.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") && it.endsWith("}") } ?: error("安装器未返回有效结果")
             val value = JSONObject(json)
             require(value.optInt("port") in 1..65535 && value.optString("pin").isNotEmpty() && (operation == "update" || value.optString("token").isNotEmpty())) { "服务器授权信息不完整" }
