@@ -1,0 +1,22 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T07:14:37.509Z",
+  "by": "codex",
+  "reason": "记录新版引擎下 Router 主聊消息区的滚动状态修复与验收",
+  "base": "049cbb595d42",
+  "result": "ef11ac608d9d",
+  "changes": [
+    {
+      "op": "add",
+      "id": "assistant.chat-scroll-stability-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.chat-scroll-stability-check",
+        "to": "assistant",
+        "type": "verifies"
+      }
+    }
+  ]
+}

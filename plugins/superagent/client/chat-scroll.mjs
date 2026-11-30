@@ -8,9 +8,15 @@ export function createChatScroll({ scroller, content, sessionKey, onChange, redu
   let following = true, unread = false, frame = null, animating = false, disposed = false;
   let anchor = null, previousTop = scroller.scrollTop, initialized = false;
   let latestUser = null, latestReply = null, lastTailKey = null, touchY = null;
+  let published;
   const knownUsers = new Set();
   const floor = () => Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-  const emit = () => onChange({ visible: !following && floor() - scroller.scrollTop > NEAR_BOTTOM, unread });
+  const emit = () => {
+    const visible = !following && floor() - scroller.scrollTop > NEAR_BOTTOM;
+    if (visible === published?.visible && unread === published.unread) return;
+    published = { visible, unread };
+    onChange(published);
+  };
   const elements = () => [...content.querySelectorAll('[data-chat-key]')];
   // Rows stack in document order, so the first one crossing the top edge is a
   // binary search rather than a rectangle read for every message above it.

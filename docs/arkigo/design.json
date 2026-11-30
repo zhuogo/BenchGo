@@ -139,6 +139,54 @@
       }
     },
     {
+      "id": "assistant.chat-scroll-stability-check",
+      "type": "acceptance",
+      "title": "主聊消息在 React 19 正常显示",
+      "summary": "消息区挂载后显示已保存的用户消息和 Router 回复。",
+      "parent": "assistant",
+      "status": "accepted",
+      "origin": "code",
+      "body": {
+        "given": [
+          "Harness 0.2.3-alpha.3 已运行，主聊有已保存的用户消息和回复"
+        ],
+        "then": [
+          "消息区显示历史，输入框可见",
+          "滚动提示的可见和未读状态变化时才再次通知视图"
+        ],
+        "when": "打开主聊并执行消息区布局"
+      },
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "docs/06-superagent/对话交互.md"
+        },
+        {
+          "kind": "file",
+          "ref": "plugins/superagent/client/chat-scroll.mjs"
+        }
+      ],
+      "verification": {
+        "checkedAt": "2026-11-30T07:14:37.509Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/chat-scroll.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/chat-opening-browser.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/conversation-width-browser.test.mjs"
+          }
+        ],
+        "note": "聊天滚动及打开与宽度浏览器定向回归 15 项通过。使用隔离档案、新版 Harness 与本地模拟模型运行真实 Router 和浏览器，验证已落盘用户消息、回复和输入框同时可见，无聊天渲染异常。",
+        "status": "passed"
+      }
+    },
+    {
       "id": "assistant.context",
       "type": "module",
       "title": "角色上下文、记忆与自我迭代",
@@ -6267,6 +6315,11 @@
     {
       "from": "assistant.chat-opening-check",
       "to": "models.chat-setup-dock",
+      "type": "verifies"
+    },
+    {
+      "from": "assistant.chat-scroll-stability-check",
+      "to": "assistant",
       "type": "verifies"
     },
     {

@@ -4,6 +4,7 @@ import { createChatScroll } from '../client/chat-scroll.mjs';
 
 function fixture(sessionKey = '', reduced = false, rounded = false) {
   const listeners = new Map(), frames = new Map();
+  const changes = [];
   let frameId = 0, top = 0, height = 1000, viewport = 300, state, rowPositions = [];
   const scroller = {
     get scrollHeight() { return height; }, get clientHeight() { return viewport; },
@@ -16,9 +17,9 @@ function fixture(sessionKey = '', reduced = false, rounded = false) {
     getAttribute: () => key, getBoundingClientRect: () => ({ top: y - top, bottom: y + size - top }),
   })) };
   const owner = createChatScroll({ scroller, content, sessionKey, reducedMotion: () => reduced,
-    onChange: value => { state = value; }, requestFrame: fn => { frames.set(++frameId, fn); return frameId; }, cancelFrame: id => frames.delete(id),
+    onChange: value => { state = value; changes.push(value); }, requestFrame: fn => { frames.set(++frameId, fn); return frameId; }, cancelFrame: id => frames.delete(id),
   });
-  return { owner, scroller, get state() { return state; }, listeners, frames,
+  return { owner, scroller, get state() { return state; }, changes, listeners, frames,
     layout(value, rows = rowPositions, size = viewport) { height = value; rowPositions = rows; viewport = size; },
     event(name, event = {}) { listeners.get(name)?.(event); },
     move(value) { scroller.scrollTop = value; listeners.get('scroll')(); },
@@ -27,6 +28,18 @@ function fixture(sessionKey = '', reduced = false, rounded = false) {
 }
 const user = (key = 'u', extra = {}) => ({ key, role: 'user', ...extra });
 const reply = text => ({ key: 'a', role: 'assistant', text });
+
+test('chat layout commits emit scroll controls only when their visible state changes', () => {
+  const f = fixture();
+  const rows = [user(), reply('a')];
+  f.owner.update(rows);
+  for (let i = 0; i < 60; i++) f.owner.update(rows);
+  assert.deepEqual(f.changes, [{ visible: false, unread: false }]);
+  f.move(100);
+  f.owner.update([user(), reply('new reply')]);
+  assert.deepEqual(f.changes.slice(1), [{ visible: true, unread: false }, { visible: true, unread: true }]);
+  f.owner.dispose();
+});
 
 test('initial tail follows growth; upward intent stops it and new output raises one unread state', () => {
   const f = fixture(); f.owner.update([user(), reply('a')]);
