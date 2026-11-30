@@ -15,17 +15,41 @@ const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH || [chromium.executa
   'C:/Users/DraftGo/AppData/Local/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-win64/chrome-headless-shell.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
 
-async function fixture({ inShell = false, showGeneration = false } = {}) {
+async function fixture({ inShell = false, showGeneration = false, showReferences = false } = {}) {
   const result = await build({ stdin: { resolveDir: root, loader: 'jsx', contents: `
     import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
     import {MediaSettings, selectSettingsTab} from './plugins/media/client/index.jsx';
     import {SettingsRoot} from './deepseek-harness/packages/client/ui-settings-general/src/client/SettingsRoot.tsx';
+    import {MenuView} from './deepseek-harness/packages/client/ui-input-trigger/src/client/MenuView.tsx';
+    import {mountMediaModelReferences, refreshMediaModelReferences} from './plugins/media/client/model-references.jsx';
+    import {decodeMediaModel} from './plugins/media/shared/model-reference.mjs';
     import mobileCss from './plugins/base/client/mobile-workbench.css';
     import {moduleSource} from './plugins/base/client/modules.mjs';
     import {installIconSprite} from './deepseek-harness/packages/client/ui-theme/src/client/icon-sprite.ts';
     installIconSprite({effect:fn=>fn(),on:()=>{}},undefined);
     moduleSource.update({base:true,voice:true,superagent:true});
     const root=createRoot(document.getElementById('root'));let serial=0;
+    if (${showReferences}) {
+      let source, pending;
+      const ctx = {effect:fn=>fn(), inject:(_, setup)=>setup({effect:fn=>fn(), inputTriggers:{registerSource: value=>{source=value; return ()=>{}}}}),
+        uiConversation:{userText:{register(){}}}, slots:{inject(){}}};
+      mountMediaModelReferences(ctx);
+      const constantStore = value => ({getSnapshot:()=>value, subscribe:()=>()=>{}});
+      window.readReferences = async query => {
+        pending?.abort();
+        pending = new AbortController();
+        try {
+          const items = await source.candidates(null, {query, signal:pending.signal});
+          const menu = constantStore({open:true, highlight:null, groups:[{source:source.name,status:'ready', items}]});
+          root.render(<div style={{position:'fixed',bottom:24,left:24,width:'min(380px, 90vw)'}}>
+            <MenuView menu={menu} headers={constantStore(new Map())} onHover={()=>{}} onDismiss={()=>{}} onCrumb={()=>{}}
+              onPick={(_, index)=>{window.picked=decodeMediaModel(source.onPick({candidate:items[index]}).insert.ref)}} t={key=>key}/>
+          </div>);
+          return items.length;
+        } catch (error) { if (error.name !== 'AbortError') throw error; }
+      };
+      window.refreshReferences = refreshMediaModelReferences;
+    }
     window.renderSettings=(scenario='data')=>{
       selectSettingsTab(${showGeneration} ? 'generation' : 'voice');
       window.scenario=scenario;window.saved=[];window.loads=0;
@@ -50,7 +74,7 @@ async function fixture({ inShell = false, showGeneration = false } = {}) {
         };
         const renderFactorySlot = (name, props) => name === 'settings.section.view' && props.id === section ? active : null;
         return <><style>{mobileCss}</style><main><h1>BenchGo</h1><SettingsRoot wide t={key=>key} renderSlot={renderSlot} renderFactorySlot={renderFactorySlot} reconnect={()=>{}}
-          useStore={read=>read({open:true,activeId:section})} actions={{close(){},openSection,select:openSection}}
+          useStore={read=>read({open:true,activeId:section})} actions={{close(){},openSection,select:openSection}} useDocumentPortal={()=>React.Fragment}
           useSections={read=>read([{id:'general',label:'通用设置'},{id:'models',label:'模型'},{id:'media',label:'媒体'},{id:'harness-tools',label:'Harness 工具'}])}
           useConnectionState={read=>read('connected')} useOnboardingSteps={read=>read([])}
           useSessions={read=>read({phase:'ready',byId:{main:{retainedBy:{mainView:1},blank:false}}})} useShortcuts={read=>read([])}/></main></>;
@@ -60,7 +84,8 @@ async function fixture({ inShell = false, showGeneration = false } = {}) {
   ` }, bundle: true, write: false, outdir: join(root, 'artifacts/unused-voice-settings'), format: 'iife', jsx: 'automatic',
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
     alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')),
-      '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/index.ts') },
+      '@deepseek-ai/dsh-client-ui-primitives/client': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
+      '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
     plugins: [shellUi(), { name: 'fixture-export', setup(build) { build.onLoad({ filter: /media[\\/]client[\\/]index\.jsx$/ }, async args => ({ contents: await readFile(args.path, 'utf8') + '\nexport { MediaSettings, selectSettingsTab };', loader: 'jsx' })); } }],
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' }, define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const script = result.outputFiles.find(file => file.path.endsWith('.js')).text;
@@ -141,6 +166,39 @@ test('decision settings are neutral, preserve selections and credentials, and re
     await page.getByRole('button', { name: '清除密钥', exact: true }).click(); await page.getByRole('button', { name: '保存设置', exact: true }).click(); await page.getByText('已保存', { exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.saved), [{ listening: { apiKey: '' } }]);
     assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('media mentions share a pending catalog and render the supplier name beside a single media icon', { skip: !executablePath && 'Chromium/Edge required' }, async () => {
+  const browser = await chromium.launch({ executablePath, headless: true });
+  try {
+    const html = await fixture({ showReferences: true });
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    const firstRequest = Promise.withResolvers(), release = Promise.withResolvers();
+    let requests = 0;
+    const model = { kind: 'image', label: '成图模型', modelId: 'Image:/@Exact', providerId: 'Cloud/@01', providerName: '测试云服务' };
+    await page.route('**/api/benchgo/media/models', async route => {
+      if (++requests === 1) { firstRequest.resolve(); await release.promise; }
+      await route.fulfill({ json: { models: requests === 1 ? [model] : [] } });
+    });
+    await page.route('http://localhost/', route => route.fulfill({ contentType: 'text/html', body: html }));
+    await page.goto('http://localhost/');
+    await firstRequest.promise;
+    await page.evaluate(() => { void window.readReferences(''); window.filtered = window.readReferences('测试云'); });
+    release.resolve();
+    assert.equal(await page.evaluate(() => window.filtered), 1);
+    const row = page.getByRole('option');
+    await row.waitFor();
+    assert.equal((await row.textContent()).trim(), '成图模型测试云服务');
+    assert.equal(await row.locator('.cmd-ui-icon').count(), 1);
+    await row.click();
+    const { providerId, modelId } = await page.evaluate(() => window.picked);
+    assert.deepEqual({ providerId, modelId }, { providerId: model.providerId, modelId: model.modelId });
+    assert.equal(await page.evaluate(() => window.readReferences('图片')), 1);
+    assert.equal(requests, 1);
+    await page.evaluate(() => window.refreshReferences());
+    assert.equal(await page.evaluate(() => window.readReferences('')), 0);
+    assert.equal(requests, 2);
   } finally { await browser.close(); }
 });
 
@@ -446,7 +504,8 @@ test('RouterGo WAV matching preserves the draft and shows supplier speed after r
 });
 
 test('media settings render four states and round-trip three ordered routes', { skip: !executablePath && 'Chromium/Edge required' }, async () => {
-  const browser = await chromium.launch({ executablePath, headless: true }), html = await fixture({ inShell: true, showGeneration: true });
+  const html = await fixture({ inShell: true, showGeneration: true });
+  const browser = await chromium.launch({ executablePath, headless: true });
   const screenshots = process.env.BENCHGO_MEDIA_SETTINGS_SCREENSHOTS;
   if (screenshots) await mkdir(screenshots, { recursive: true });
   try {

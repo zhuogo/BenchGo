@@ -1,0 +1,22 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T06:22:15.278Z",
+  "by": "codex",
+  "reason": "补充网页元素、工作区提示与媒体模型内联引用",
+  "base": "87017eeb8236",
+  "result": "72f72f927e16",
+  "changes": [
+    {
+      "op": "add",
+      "id": "models.generate.chat-reference"
+    },
+    {
+      "op": "add",
+      "id": "workbench.session.browser-reference"
+    },
+    {
+      "op": "add",
+      "id": "workbench.session.toolbar-text"
+    }
+  ]
+}

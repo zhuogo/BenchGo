@@ -74,12 +74,11 @@ test('system files expose UI entries and bounded text previews', async t => {
   await assert.rejects(files.read({ path: '../secret' }));
 });
 
-test('system-file PDF preview reuses bounded file access', async t => {
-  const { directory, request } = await fixture(t);
+test('system Office files retain original downloads after retiring conversion', async t => {
+  const { directory, files, request } = await fixture(t);
   await writeFile(join(directory, 'slides.ppt'), 'source');
-  const files = createAssistantSystemFiles({ directory, preview: { async convert({ name, bytes }) { assert.equal(name, 'slides.ppt'); assert.equal(bytes.toString(), 'source'); return Buffer.from('%PDF-test'); } } });
-  const response = await files.fetch(new Request(request('slides.ppt').url + '&preview=pdf'));
-  assert.equal(response.headers.get('content-type'), 'application/pdf'); assert.equal(await response.text(), '%PDF-test');
+  assert.equal((await files.fetch(new Request(request('slides.ppt').url + '&preview=pdf'))).status, 415);
+  assert.equal(await (await files.fetch(new Request(request('slides.ppt').url + '&download=1'))).text(), 'source');
 });
 
 

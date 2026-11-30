@@ -1,0 +1,22 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T10:42:53.952Z",
+  "by": "codex",
+  "reason": "记录官方 Office 默认预览、引擎升级和 IM 复用决定",
+  "base": "0938db7c3924",
+  "result": "d08d07650ca4",
+  "changes": [
+    {
+      "op": "add",
+      "id": "assistant.ingress.official-im"
+    },
+    {
+      "op": "add",
+      "id": "release.upstream-alpha3"
+    },
+    {
+      "op": "add",
+      "id": "workbench.office-preview"
+    }
+  ]
+}

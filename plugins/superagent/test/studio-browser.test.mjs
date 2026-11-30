@@ -50,14 +50,14 @@ async function fixture() {
       // Use the pinned official components directly when workspace lib outputs are absent.
       build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
       build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `
-        export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/Tooltip.tsx';
-        export {Modal} from './deepseek-harness/packages/client/ui-primitives/src/Modal.tsx';
-        export {Menu} from './deepseek-harness/packages/client/ui-primitives/src/Menu.tsx';
-        export {Switch} from './deepseek-harness/packages/client/ui-primitives/src/Switch.tsx';
-        export {MarkdownText} from './deepseek-harness/packages/client/ui-primitives/src/markdown/MarkdownText.tsx';
-        export {writeClipboard} from './deepseek-harness/packages/client/ui-primitives/src/clipboard.ts';
-        export * from './deepseek-harness/packages/client/ui-primitives/src/icons/index.tsx';
-        export {LinkIconRegular} from './deepseek-harness/packages/client/ui-primitives/src/LinkIcon.tsx';
+        export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx';
+        export {Modal} from './deepseek-harness/packages/client/ui-primitives/src/client/Modal.tsx';
+        export {Menu} from './deepseek-harness/packages/client/ui-primitives/src/client/Menu.tsx';
+        export {Switch} from './deepseek-harness/packages/client/ui-primitives/src/client/Switch.tsx';
+        export {MarkdownText} from './deepseek-harness/packages/client/ui-primitives/src/client/markdown/MarkdownText.tsx';
+        export {writeClipboard} from './deepseek-harness/packages/client/ui-primitives/src/client/clipboard.ts';
+        export * from './deepseek-harness/packages/client/ui-primitives/src/client/icons/index.tsx';
+        export {LinkIconRegular} from './deepseek-harness/packages/client/ui-primitives/src/client/LinkIcon.tsx';
       ` }));
     } }, { name: 'studio-test-export', setup(build) {
       build.onLoad({ filter: /superagent[\\/]client[\\/]index\.jsx$/ }, async ({ path }) => ({ contents: `${await readFile(path, 'utf8')}\nexport { Studio };`, loader: 'jsx', resolveDir: dirname(path) }));

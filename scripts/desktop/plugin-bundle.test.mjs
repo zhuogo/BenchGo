@@ -353,6 +353,30 @@ function enrollmentFixture(t) {
 
 const enrollmentOptions = { skip: !existsSync(officialBoot) };
 
+test('desktop first enables the shipped Office bundle on install or upgrade and preserves opt-out', enrollmentOptions, async t => {
+  const bundle = '@deepseek-ai/dsh-office-frame-forwarding-bundle';
+  for (const upgraded of [false, true]) {
+    const { put, options } = enrollmentFixture(t);
+    const manifestPath = join(options.profile, 'package.json');
+    const read = () => JSON.parse(readFileSync(manifestPath, 'utf8'));
+    if (upgraded) {
+      await initializePluginProfile(options);
+      assert(!read().dsh.profile.bundles.includes(bundle));
+      assert.equal(read().dsh.plusInstall.officePreviewEnrolled, undefined);
+    }
+    put(`runtime/node_modules/${bundle}/package.json`, { name: bundle, version: '0.2.3-alpha.3' });
+    await initializePluginProfile(options);
+    await initializePluginProfile(options);
+    const manifest = read();
+    assert.equal(manifest.dsh.profile.bundles.filter(name => name === bundle).length, 1);
+    assert.equal(manifest.dsh.plusInstall.officePreviewEnrolled, true);
+    manifest.dsh.profile.bundles = manifest.dsh.profile.bundles.filter(name => name !== bundle);
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    await initializePluginProfile(options);
+    assert(!read().dsh.profile.bundles.includes(bundle));
+  }
+});
+
 test('initial enrollment and same-version repair record the actual app version independently of the feature package', enrollmentOptions, async t => {
   const { root, put, options } = enrollmentFixture(t);
   put('resources/app.asar/package.json', { name: 'benchgo-desktop', version: '0.1.3' });

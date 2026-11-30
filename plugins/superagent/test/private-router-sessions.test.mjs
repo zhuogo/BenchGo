@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { privateRouterSessionIds, superagentSessionInventory, readOwnedSessionRole } from '../src/execution-session.mjs';
+import { privateRouterSessionIds, superagentSessionInventory, readSessionOwnership } from '../src/execution-session.mjs';
 
 test('private Router identities include historical and deleted side chats while preserving channels and unrelated Workers', () => {
  const state = { mainSessionId: 'main', threads: [
@@ -14,14 +14,17 @@ test('private Router identities include historical and deleted side chats while 
 function inventoryFixture() {
  const state = { mainSessionId: 'main', threads: [{ id: 'im', sessionId: 'im', sourceKey: 'channel' }, { id: 'side', sessionId: 'side', archived: true }], sessionLineage: { main: ['old-main'], deleted: ['deleted-side'] } };
  const task = { id: 't', title: 'Task', status: 'running', mandate: {} };
- const assignment = { id: 'a', owner: 'owner', fence: 2, state: 'claimed', leaseUntil: 200 };
- const run = { id: 'r', sessionId: 'worker', owner: 'owner', fence: 2, state: 'running' };
- const historical = { id: 'old-r', sessionId: 'old-worker', owner: 'old', fence: 1, state: 'uncertain' };
- const roles = [{ sessionId: 'forgotten-router', role: 'router', threadId: 'deleted' },
+ const assignment = { id: 'a', taskId: task.id, owner: 'owner', fence: 2, state: 'claimed', leaseUntil: 200 };
+ const run = { id: 'r', assignmentId: assignment.id, sessionId: 'worker', owner: 'owner', fence: 2, state: 'running' };
+ const historical = { id: 'old-r', assignmentId: assignment.id, sessionId: 'old-worker', owner: 'old', fence: 1, state: 'uncertain' };
+ const roles = [{ sessionId: 'forgotten-router', role: 'router', threadId: 'deleted', status: 'blocked' },
    { sessionId: 'child', role: 'child-worker', taskId: 't', assignmentId: 'a', runId: 'r', parentSessionId: 'worker' }];
  const projections = [{ sessionId: 'projected-only', rootSessionId: 'worker', parentSessionId: 'worker', taskId: 't', assignmentId: 'a', runId: 'r' }];
  const database = { listTasks: () => [task], assignments: () => [assignment], runs: () => [historical, run], listSessionRoles: () => roles, executionProjections: () => projections,
-   getSessionRole: () => null }; // Cold sessions: no assembly audit has been saved yet.
+   getTask: () => task, getAssignment: () => assignment,
+   runsForSession: id => [historical, run].filter(row => row.sessionId === id),
+   getExecutionProjection: id => projections.find(row => row.sessionId === id),
+   getSessionRole: id => roles.find(row => row.sessionId === id) };
  const records = [
    { id: 'grandchild', origin: 'subagent', parentSession: 'child' },
    { id: 'child', origin: 'subagent', parentSession: 'worker' },
@@ -79,11 +82,8 @@ test('conflicting role or execution projection cannot relabel a foreign child in
 });
 
 for (const sessionId of ['grandchild', 'legacy-child', 'router-child', 'projected-only', 'forgotten-router']) test(`cold sessionRole shares private ownership metadata for ${sessionId}`, async () => {
- const f = inventoryFixture(); let listings = 0;
- const store = { getState: async () => f.state, orchestration: f.database };
- const role = await readOwnedSessionRole({ store, sessionId, listSessions: async () => { listings++; return f.records; },
-   readSession: () => assert.fail('ownership must not read transcript bodies') });
- assert.equal(listings, 1);
+ const f = inventoryFixture();
+ const { role } = await readRole(f, sessionId);
  assert.equal(role.sessionId, sessionId);
  assert.ok(['router', 'worker', 'child-worker'].includes(role.role));
  if (['grandchild', 'legacy-child'].includes(sessionId)) {
@@ -105,11 +105,31 @@ for (const sessionId of ['grandchild', 'legacy-child', 'router-child', 'projecte
 test('historical Router descendants resolve to their original internal thread through arbitrary official depth', async () => {
  const f = inventoryFixture();
  f.records.unshift({ header: { id: 'router-grandchild', origin: 'subagent', parentSession: 'router-child' }, persisted: true });
- const role = await readOwnedSessionRole({ store: { orchestration: f.database, getState: async () => f.state }, sessionId: 'router-grandchild', listSessions: async () => f.records });
+ const { role } = await readRole(f, 'router-grandchild');
  assert.equal(role.role, 'child-worker'); assert.equal(role.status, 'ready'); assert.equal(role.actual, null);
 });
 
 for (const sessionId of ['ordinary-fork', 'ordinary', 'ordinary-subagent']) test(`metadata role fallback keeps ${sessionId} ordinary`, async () => {
  const f = inventoryFixture();
- assert.equal(await readOwnedSessionRole({ store: { orchestration: f.database, getState: async () => f.state }, sessionId, listSessions: async () => f.records }), null);
+ const { role, cacheable } = await readRole(f, sessionId);
+ assert.equal(role, null);
+ assert.equal(cacheable, sessionId !== 'ordinary-subagent');
+});
+
+function readRole(f, sessionId, readHeader = id => f.records.find(row => row.header.id === id)?.header) {
+ const rejectListing = () => assert.fail('one session must never enumerate tasks, roles or projections');
+ const orchestration = { ...f.database, listTasks: rejectListing, listSessionRoles: rejectListing, executionProjections: rejectListing };
+ return readSessionOwnership({ store: { orchestration, getState: async () => f.state }, sessionId, readHeader });
+}
+
+test('ordinary lookup reads only its own header regardless of the size of session history', async () => {
+ const f = inventoryFixture();
+ for (const size of [500, 5000]) {
+   const headers = new Map(Array.from({ length: size }, (_, index) => [String(index), { id: String(index) }]));
+   const reads = [];
+   const result = await readRole(f, '10', id => { reads.push(id); return headers.get(id); });
+   assert.deepEqual(result, { role: null, cacheable: true });
+   assert.deepEqual(reads, ['10']);
+ }
+ assert.deepEqual(await readRole(f, 'missing'), { role: null, cacheable: false });
 });

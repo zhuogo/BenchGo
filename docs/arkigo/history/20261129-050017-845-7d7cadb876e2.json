@@ -1,0 +1,98 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T05:00:17.845Z",
+  "by": "codex",
+  "reason": "回写聊天模型提示和居中连接失败的实现及验收",
+  "base": "0ec9a5924cfa",
+  "result": "7d7cadb876e2",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.chat-connection-error",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "assistant.chat-connection-error",
+        "type": "rule",
+        "title": "聊天连接失败居中显示",
+        "summary": "无法打开聊天时，在聊天区域中央提供失败提示和重新连接入口。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "提示及重试操作显示在聊天区域中央，已打开的聊天遇到局部加载错误时保留现有内容。",
+          "when": "SuperAgent 主聊或旁聊无法建立会话连接。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "用户确认未配置模型时的吉祥物避让、主聊与旁聊的配置提示以及连接失败居中。"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/对话交互.md"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.chat-opening-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "assistant.chat-opening-check",
+        "type": "acceptance",
+        "title": "聊天配置提示和连接失败布局",
+        "summary": "桌面与窄屏校验输入框上的模型提示及居中的重试入口。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "then": [
+            "吉祥物动效与配置入口分开，配置入口可点击。",
+            "主聊与旁聊的提示贴在输入框上沿，配置生效后消失，输入草稿保留。",
+            "无法连接时提示组在聊天区居中，重连成功后恢复对话。"
+          ],
+          "when": "打开无可用模型的新会话、未配置身份模型的主聊与旁聊，或模拟聊天连接失败。"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.chat-setup-dock",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "models.chat-setup-dock",
+        "type": "rule",
+        "title": "聊天输入框上沿的模型配置提示",
+        "summary": "普通新会话与 SuperAgent 主聊、旁聊共用贴在输入框上沿的模型配置提示。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "配置入口打开对应模型设置，配置生效后提示消失。普通新会话的吉祥物有提示时在提示条上方活动。",
+          "when": "普通新会话缺少可用模型，或 SuperAgent 的身份模型列表为空。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "用户确认未配置模型时的吉祥物避让、主聊与旁聊的配置提示以及连接失败居中。"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/对话交互.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/身份与形象.md"
+          }
+        ]
+      }
+    }
+  ]
+}

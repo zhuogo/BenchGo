@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 export function officialTooltipSource() {
   return { name: 'official-tooltip-source', setup(build) {
     build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({
-      path: fileURLToPath(new URL('../../../deepseek-harness/packages/client/ui-primitives/src/Tooltip.tsx', import.meta.url)),
+      path: fileURLToPath(new URL('../../../deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx', import.meta.url)),
     }));
   } };
 }

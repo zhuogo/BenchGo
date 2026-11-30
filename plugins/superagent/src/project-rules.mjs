@@ -76,18 +76,27 @@ export function installProjectRules(scope, agent) {
     const path = execution.arguments?.file_path;
     if (typeof path === 'string' && path) target = path;
   });
-  scope.on('agent/pre-step', async ({ signal }, next) => {
+  scope.on('system-prompt/assemble', async (_presentation, { scope: current, signal }, next) => {
+    if (current !== agent) return next();
     const fs = scope.get?.('fs'), workingDirectory = scope.get?.('workingDirectory');
-    if (!fs || !workingDirectory) { text = 'Project rule selection is unavailable: the host filesystem or working-directory service is missing.'; return next(); }
-    const cwd = await workingDirectory.ensure(agent, signal);
-    let rules = await loadProjectRules({ fs, cwd, signal });
-    if (target) {
-      const directory = dirname(resolve(cwd, target));
-      if (contains(rules.root, directory)) rules = await loadProjectRules({ fs, cwd: directory, projectRoot: rules.root, signal });
+    if (fs && workingDirectory) {
+      const cwd = await workingDirectory.ensure(agent, signal);
+      let rules = await loadProjectRules({ fs, cwd, signal });
+      if (target) {
+        const directory = dirname(resolve(cwd, target));
+        if (contains(rules.root, directory)) rules = await loadProjectRules({ fs, cwd: directory, projectRoot: rules.root, signal });
+      }
+      text = `BenchGo project rule source: ${rules.selected ?? '(none)'}. Applicable directory: ${rules.cwd}. `
+        + 'Only the selected filename is the project rule source for this directory; same-name ancestor rules merge from broad to specific. SOUL and the assistant document chain remain independent. User-global rules below remain applicable.\n'
+        + rules.text;
+    } else {
+      text = 'Project rule selection is unavailable: the host filesystem or working-directory service is missing.';
     }
-    text = `BenchGo project rule source: ${rules.selected ?? '(none)'}. Applicable directory: ${rules.cwd}. `
-      + 'Only the selected filename is the project rule source for this directory; same-name ancestor rules merge from broad to specific. SOUL and the assistant document chain remain independent. User-global rules below remain applicable.\n'
-      + rules.text;
+    const presentation = await next();
+    return { ...presentation, contexts: presentation.contexts.map(section =>
+      section.name === 'benchgo-project-rules' ? { ...section, text } : section) };
+  });
+  scope.on('agent/pre-step', async (_payload, next) => {
     const decision = await next();
     // Use the official durable surface replacement seam, not llm/stream:
     // Harness model requests are frozen and reconstructed from this surface.
@@ -99,8 +108,12 @@ export function installProjectRules(scope, agent) {
       if (event.data.source?.kind === 'agent-instructions') replacement = { source: { kind: 'benchgo-project-rule-shadow', originalMessageId: event.data.id }, content: [{ type: 'text', text: notice }] };
       if (event.data.source?.kind === 'runtime-context') {
         const previous = event.data.source.sections?.find(section => section.name === 'benchgo-project-rules' && section.text !== notice && section.text !== text);
-        if (previous) replacement = { source: { ...event.data.source, sections: event.data.source.sections.map(section => section === previous ? { ...section, text: notice } : section) },
-          content: event.data.content.map(block => block.type === 'text' ? { ...block, text: block.text.replace(previous.text, () => notice) } : block) };
+        if (previous) {
+          // The runtime snapshot escapes nested closing reminder tags.
+          const rendered = previous.text.replace(/<\/system-reminder\s*>/gi, tag => `<\\${tag.slice(1)}`);
+          replacement = { source: { ...event.data.source, sections: event.data.source.sections.map(section => section === previous ? { ...section, text: notice } : section) },
+            content: event.data.content.map(block => block.type === 'text' ? { ...block, text: block.text.replace(previous.text, () => notice).replace(rendered, () => notice) } : block) };
+        }
       }
       if (!replacement) continue;
       agent.session.append('user/message', createUserMessage(replacement),

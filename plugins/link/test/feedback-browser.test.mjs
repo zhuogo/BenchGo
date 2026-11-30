@@ -23,8 +23,8 @@ test('standalone Link bundles the original public official UI root and matching 
   const result = await build({ ...await options(), entryPoints: [join(root, 'plugins/link/client/main.jsx')], outfile: join(root, 'artifacts/link-build-check/app.js'), metafile: true });
   assert(result.outputFiles.some(file => file.path.endsWith('.js')));
   assert(result.outputFiles.some(file => file.path.endsWith('.css') && file.text.includes('tooltip')));
-  assert(Object.keys(result.metafile.inputs).some(path => path.replaceAll('\\', '/').endsWith('ui-primitives/src/index.ts')));
-  assert(Object.keys(result.metafile.inputs).some(path => path.replaceAll('\\', '/').endsWith('ui-primitives/src/Tooltip.tsx')));
+  assert(Object.keys(result.metafile.inputs).some(path => path.replaceAll('\\', '/').endsWith('ui-primitives/src/client/index.ts')));
+  assert(Object.keys(result.metafile.inputs).some(path => path.replaceAll('\\', '/').endsWith('ui-primitives/src/client/Tooltip.tsx')));
 });
 
 test('Link device directory renders shared loading, error, empty and data with official name tooltips at desktop and mobile widths', { skip: !executablePath && 'Chromium/Edge is required' }, async () => {

@@ -4,6 +4,7 @@ import { Tooltip, Modal, Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import css from './artifacts.css';
 import { ArtifactPreview } from '../../shared/client/artifact-preview.jsx';
+import { previewKind } from '../../shared/client/preview-model.mjs';
 import { FileSaveButton } from '../../shared/client/file-save-button.jsx';
 import { SegmentedControl } from '../../shared/client/segmented-control.jsx';
 import { ResourceIcon } from '../../shared/client/resource-icon.jsx';
@@ -41,7 +42,7 @@ function FileDetails({ file, onOpen, disabled }) {
   </div>;
 }
 
-export function Artifacts({ api, compact = false, onOpenFile }) {
+export function Artifacts({ api, compact = false, onOpenFile, onOpenOffice }) {
   const [category, setCategory] = useState('document');
   const [page, setPage] = useState({ artifacts: [], nextCursor: null, total: null });
   const [loading, setLoading] = useState(false), [error, setError] = useState('');
@@ -75,9 +76,10 @@ export function Artifacts({ api, compact = false, onOpenFile }) {
   const open = async (file, event) => {
     if (opening) return;
     setOpenError(null);
-    if (onOpenFile && typeof file.path === 'string' && file.path) {
+    const openFile = onOpenFile ?? (previewKind(file.name) === 'office' ? onOpenOffice : undefined);
+    if (openFile && typeof file.path === 'string' && file.path) {
       setOpening(file.id || file.name);
-      try { await onOpenFile(file.path); }
+      try { await openFile(file.path); }
       catch (cause) { setOpenError({ file, message: cause.message || '文件暂时无法打开，请重试。' }); }
       finally { setOpening(null); }
       return;

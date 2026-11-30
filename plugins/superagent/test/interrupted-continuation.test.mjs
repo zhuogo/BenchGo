@@ -32,7 +32,7 @@ async function installContinuationRoleHost(t, ctx) {
     agent.session = host.sessions.create(agent.id, { meta: input.meta || { cwd: agent.session.header?.cwd } });
     agent.session.snapshotEvents = snapshotEvents;
     agent.model ??= { current: () => null, select() {} };
-    fixture.tools.schemas = value => host.get('tools').schemas(value);
+    fixture.tools.getAll = value => host.get('tools').getAll(value);
     agent.ctx = scope.ctx.extend({ ...fixture, get: name => fixture.get?.(name) ?? scope.ctx.get(name) });
     await input.setup(agent.ctx, agent);
   } });

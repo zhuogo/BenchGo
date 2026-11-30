@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join, isAbsolute, resolve } from 'node:path';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
-import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native';
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native';
 import { openRemoteExecutionStore, executionError, executionTerminal, executionFingerprint } from './remote-execution-store.mjs';
 import { nativeExecutionProgress, officialExecutionProgress } from './remote-execution-progress.mjs';
 import { askNativeQuestion } from '../../base/src/questions.mjs';
@@ -463,7 +463,7 @@ export async function createRemoteExecutionService({ ctx, directory, commander =
       const model = row.config.models[0];
       const setup = async (scope, agent) => {
         let stepSnapshot = structuredClone(row.appliedRequirements || row.requirements);
-        scope.tools?.setExecutor?.(new NativeToolExecutor(scope));
+        scope.tools?.setRoot?.(new NativeToolRegistry());
         const presets = getService(scope, 'agentPresets') || getService(ctx, 'agentPresets');
         const permissions = getService(scope, 'permissionPresets') || getService(ctx, 'permissionPresets');
         if (!presets?.resolve || !presets.mount || !permissions?.set) throw executionError('EXECUTION_PERMISSION_UNAVAILABLE', '官方执行预设和权限服务不可用', 503);

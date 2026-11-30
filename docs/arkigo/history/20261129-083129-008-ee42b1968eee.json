@@ -1,0 +1,95 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T08:31:29.008Z",
+  "by": "codex",
+  "reason": "回写主文档与 iframe 点选、桌面快捷键和测试结果",
+  "base": "17fa537597e0",
+  "result": "ee42b1968eee",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.session.browser-reference",
+      "fields": [
+        "body.constraint",
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "workbench.session.browser-reference",
+        "type": "rule",
+        "title": "网页元素内联引用",
+        "summary": "点选右侧浏览器内的网页元素并将定位信息插入当前聊天草稿。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "右侧浏览器提供瞄准按钮。桌面指针位于浏览器面板时可按 Ctrl+E 开关选取，Esc 退出。点选同源 iframe（包括 srcdoc）中的元素后，通过所属会话的草稿服务插入内联标签，保留页面、iframe 链和定位信息。使用 SelfGo /fde/info 验证。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T06:38:11.360Z",
+              "hash": "21397cd8b9ddeed399e471af09a43f8dd18056bf5771b3ea24f0e65761a254ab",
+              "path": "plugins/base/workbench/client/browser-picker.jsx",
+              "symbol": "mountBrowserPicker"
+            },
+            {
+              "checkedAt": "2026-11-29T06:38:11.360Z",
+              "hash": "ed9580101c3abb9a11a49549b7c3c9edcf82d192972a0fd768ee95704ca5121b",
+              "path": "plugins/base/workbench/client/browser-element.mjs",
+              "symbol": "browserElementAt"
+            }
+          ],
+          "note": "复用官方草稿引用及会话作用域。支持桌面浏览器文档中的同源 iframe 及 srcdoc。Web 的跨源文档由浏览器隔离并提示原因。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.session.browser-reference-check",
+      "fields": [
+        "body.then",
+        "verification.checkedAt",
+        "verification.note"
+      ],
+      "before": {
+        "id": "workbench.session.browser-reference-check",
+        "type": "acceptance",
+        "title": "验证浏览器点选和提示",
+        "summary": "应用提示文字随图标切换。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "聊天草稿已有文本，右侧嵌入含 iframe 的页面。"
+          ],
+          "then": [
+            "快捷键仅在指针位于浏览器面板时切换选取，应用提示显示对应快捷键。",
+            "点选插入当前会话并保留草稿。草稿无法编辑时显示对应提示。",
+            "SelfGo /fde/info 的公开页面或登录页支持 srcdoc 元素定位。"
+          ],
+          "when": "悬停切换工具提示，在浏览器面板内使用 Ctrl+E 点选 iframe 内的控件，再用 Esc 取消一次。"
+        },
+        "verification": {
+          "checkedAt": "2026-11-29T06:38:11.360Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/base/test/browser-element-picker.test.mjs"
+            }
+          ],
+          "note": "Playwright 验证工具提示、草稿插入、Esc 和 SelfGo 公开登录页的 srcdoc 定位。",
+          "status": "passed"
+        }
+      }
+    }
+  ]
+}

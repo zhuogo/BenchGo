@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import { ToolRuntime } from '@deepseek-ai/dsh-tools';
-import * as NativeToolExecutor from '../../../deepseek-harness/packages/core/tool-executor-native/lib/index.js';
+import * as NativeToolRegistry from '../../../deepseek-harness/packages/core/tool-registry-native/lib/index.js';
 import * as plugin from '../src/plugin.mjs';
 import { Commander } from '../src/runtime.mjs';
 import { encodeRouteModelId } from '../../base/src/picker-catalog.mjs';
@@ -80,16 +80,16 @@ test('official Harness ToolRuntime validates and executes Commander tool output;
   ctx.provide('systemPrompt', { tools() {}, section() {} });
   try {
     await ctx.plugin(ToolRuntime);
-    await ctx.plugin(NativeToolExecutor);
+    await ctx.plugin(NativeToolRegistry);
     const fiber = loadHarness(ctx, directory); await fiber;
-    assert.equal(ctx.tools.schemas().filter(s => s.name.startsWith('commander_')).length, 14);
+    assert.equal(ctx.tools.getAll().filter(s => s.name.startsWith('commander_')).length, 14);
     const batch = await ctx.tools.execute({ calls: [{ type: 'tool-call', id: 'test-call', name: 'commander_providers', arguments: '{}' }], signal: new AbortController().signal });
     assert.equal(batch.results.length, 1);
     const result = batch.results[0].result;
     assert.equal(result.isError, false, JSON.stringify(result));
     assert.match(result.content[0].text, /codex/);
     await fiber.dispose();
-    assert.equal(ctx.tools.schemas().filter(s => s.name.startsWith('commander_')).length, 0);
+    assert.equal(ctx.tools.getAll().filter(s => s.name.startsWith('commander_')).length, 0);
   } finally { await ctx.fiber.dispose(); await rm(directory, { recursive: true, force: true }); }
 });
 

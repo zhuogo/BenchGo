@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createAssistantOrchestrationStore } from '../src/orchestration-store.mjs';
 import { createSessionRoleAssembly, SUPERAGENT_ROLE_PROFILE } from '../src/session-role-assembly.mjs';
-import { readOwnedSessionRole } from '../src/execution-session.mjs';
+import { readSessionOwnership } from '../src/execution-session.mjs';
 import { installWorkerSubagents } from '../src/worker-subagents.mjs';
 import { installRoleHost, loadRolePackage } from './role-host-fixture.mjs';
 
@@ -17,7 +17,7 @@ const { Context } = await load('@deepseek-ai/cordis');
 const { LlmAdapter } = await load('@deepseek-ai/dsh-llm');
 async function host(t, { directory, persistence = false, permissionPresetConfig } = {}) {
   const ctx = new Context();
-  for (const name of ['llm', 'session', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop', 'tool-executor-native'])
+  for (const name of ['llm', 'session', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop', 'tool-registry-native'])
     await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default ?? await load(`@deepseek-ai/dsh-${name}`), name === 'agent-loop' ? { agents: [] } : undefined);
   await installRoleHost(ctx, { permissionPresetConfig });
   const logs = persistence ? await mkdtemp(join(tmpdir(), 'benchgo-role-session-')) : null;
@@ -180,12 +180,12 @@ test('persisted ownership and cold legacy ownership remain distinct from ordinar
   const database = createAssistantOrchestrationStore({ directory });
   try {
     const store = { orchestration: database, getState: async () => ({ mainSessionId: 'cold-main', threads: [{ id: 'side', sessionId: 'cold-side' }], sessionLineage: { main: ['history'] } }) };
-    assert.equal((await readOwnedSessionRole({ store, sessionId: 'saved' })).reason.code, 'ROLE_MIGRATION_UNAVAILABLE');
+    assert.equal((await readSessionOwnership({ store, sessionId: 'saved' })).role.reason.code, 'ROLE_MIGRATION_UNAVAILABLE');
     for (const id of ['cold-main', 'cold-side', 'history']) {
-      const role = await readOwnedSessionRole({ store, sessionId: id });
+      const { role } = await readSessionOwnership({ store, sessionId: id });
       assert.equal(role.role, 'router'); assert.equal(role.status, 'pending'); assert.equal(role.actual, null);
     }
-    assert.equal(await readOwnedSessionRole({ store, sessionId: 'ordinary' }), null);
+    assert.equal((await readSessionOwnership({ store, sessionId: 'ordinary', readHeader: () => undefined })).role, null);
     assert.throws(() => database.bindSessionRole({ role: 'worker', sessionId: 'saved', runId: 'invented', assignmentId: 'invented', taskId: 'invented', expected: {} }), { code: 'SESSION_ROLE_OWNERSHIP' });
   } finally { database.close(); }
 });

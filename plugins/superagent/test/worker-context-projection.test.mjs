@@ -18,7 +18,7 @@ test('official Worker requests carry context once in the applied task package, i
   await ctx.plugin(LlmRuntime);
   for (const name of ['session', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop'])
     await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default, name === 'agent-loop' ? { agents: [] } : undefined);
-  await ctx.plugin(await loadRolePackage('core/tool-executor-native', '@deepseek-ai/dsh-tool-executor-native'));
+  await ctx.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   await ctx.plugin((await loadRolePackage('llm/token-meter', '@deepseek-ai/dsh-token-meter')).default);
   await installRoleHost(ctx);
   await ctx.plugin(await loadRolePackage('session/session-persistence-jsonl', '@deepseek-ai/dsh-session-persistence-jsonl'), { root: join(directory, 'sessions'), compression: 'none' });

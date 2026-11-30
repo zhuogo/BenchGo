@@ -32,6 +32,9 @@ export async function inspectPackagedProfile(ctx) {
       // Importing a failed entry again reports its actual closure error without applying it.
       try { await entry.parent.tree.import(entry.options.name, () => []); }
       catch (error) { row.error = redact(error?.stack ?? error).slice(0, 2000); }
+    } else if (fiber?.state === 3) {
+      try { await fiber.await(); }
+      catch (error) { row.error = redact(error?.stack ?? error).slice(0, 2000); }
     }
     return row;
   }));

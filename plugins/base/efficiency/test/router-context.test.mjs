@@ -7,14 +7,14 @@ test('Router admits only efficiency-owned context definitions and tracks hot ena
   const listeners = new Map(), restrictions = [];
   let owned = [];
   const tools = {
-    schemas: () => [...definitions].map(([name]) => ({ name })), get: name => definitions.get(name),
+    getAll: () => [...definitions].map(([name]) => ({ name })), get: name => definitions.get(name),
     restrict(filter) { restrictions.push(filter.allow); return () => {}; },
   };
   const inherited = captureRouterTools(tools, agent);
   const scope = { tools, get: name => name === 'benchgoEfficiency' ? { contextTools: () => owned } : undefined,
     on(name, listener) { listeners.set(name, listener); }, effect() {} };
   installRouterPermissionGate(scope, { agent, inherited, controlled: new Map() });
-  const invoke = name => listeners.get('tools/execute')({ name, agent, signal: new AbortController().signal }, async () => 'executed');
+  const invoke = name => listeners.get('tools/execute')({ name, definition: definitions.get(name), agent, signal: new AbortController().signal }, async () => 'executed');
   const compact = {}, status = {};
   definitions.set('compact_now', compact); definitions.set('context_status', status);
   owned = [{ name: 'compact_now', definition: compact }, { name: 'context_status', definition: status }];

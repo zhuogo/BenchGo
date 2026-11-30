@@ -1,6 +1,6 @@
 import { replyNotificationOption } from './notification-option.mjs';
 import { reactionScope, setMessageReaction } from './message-reaction.mjs';
-import { executionSessionProjection, readNativeWorkerSession, readOwnedSessionRole, superagentSessionInventory } from './execution-session.mjs';
+import { executionSessionProjection, readNativeWorkerSession, superagentSessionInventory } from './execution-session.mjs';
 import { resolveApprovalOrigins } from './execution-approval-origin.mjs';
 import { channelDefinition } from './channel-catalog.mjs';
 import { readAssessmentPolicy } from './assessment-policy.mjs';
@@ -13,7 +13,7 @@ import { managementOwner } from './management-http.mjs';
 export function createAssistantDispatch(runtime) {
   const { ctx, store, shutdown, historySearch, readLedger, channelCredentials, database, goals, engine, feishu, feishuStream, channels, orchestrationRuntime,
     executionSummaries, projectSchedules, pet, restartFeishu, evaluations, taskChanges, taskManagement, projectTasks, capabilities, management, state, personalChannelSources,
-    artifacts, auxiliary, systemFiles, skillProvider, workerArchive } = runtime;
+    artifacts, auxiliary, systemFiles, skillProvider, workerArchive, sessionOwnership } = runtime;
   return async function dispatch(input, peer, { signal } = {}) {
     if (shutdown.signal.aborted) throw Object.assign(new Error('SuperAgent 已停用'), { status: 503, code: 'ASSISTANT_UNAVAILABLE' });
     const queryOptions = { signal: AbortSignal.any([shutdown.signal, signal].filter(Boolean)) };
@@ -32,13 +32,12 @@ export function createAssistantDispatch(runtime) {
       case 'archiveWorkerTask': {
         return management.archiveWorkerTask(input, peer, workerArchive);
       }
-      case 'sessionRole': return { role: await readOwnedSessionRole({ store, sessionId: input.sessionId,
-        listSessions: () => ctx.sessionQuery.listSessions() }) };
+      case 'sessionRole': return sessionOwnership(input.sessionId, queryOptions.signal);
       case 'approvalOrigins': return resolveApprovalOrigins({ store, engine, input, peer,
         readPolicy: id => readAssessmentPolicy(store, ctx.workspaceRegistry, id) });
       case 'executionSessions': {
         const [snapshot, records] = await Promise.all([store.getState(), ctx.sessionQuery.listSessions()]);
-        return { sessions: superagentSessionInventory({ state: snapshot, database: store.orchestration, records, agents: ctx.agents }).sessions };
+        return { sessions: superagentSessionInventory({ state: snapshot, database: store.orchestration, records }).sessions };
       }
       case 'replyFileSource': {
         if (![input.sessionId, input.requestId].every(value => typeof value === 'string' && value.trim()

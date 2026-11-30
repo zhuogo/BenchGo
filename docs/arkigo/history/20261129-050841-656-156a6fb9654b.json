@@ -1,0 +1,18 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T05:08:41.656Z",
+  "by": "codex",
+  "reason": "记录新聊天减少远端 HTTPS 重连的设计和验收",
+  "base": "573579e034e9",
+  "result": "156a6fb9654b",
+  "changes": [
+    {
+      "op": "add",
+      "id": "link.connect.workbench-keepalive"
+    },
+    {
+      "op": "add",
+      "id": "link.connect.workbench-keepalive-check"
+    }
+  ]
+}

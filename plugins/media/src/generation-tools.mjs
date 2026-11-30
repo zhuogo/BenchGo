@@ -5,6 +5,7 @@ import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools';
 import { MAX_REFERENCE, mediaFailure } from './generation-openai.mjs';
 import { MAX_MEDIA_BATCH } from './generation.mjs';
 import { MEDIA_PRESENTATION, NATIVE_MEDIA_RESULT, mediaArtifactUrl, mediaModelResult, mediaResultFile, mediaResultItems } from '../shared/generation-result.mjs';
+import { mediaPromptSelection } from '../shared/model-reference.mjs';
 
 const string = { type: 'string' };
 const selection = { model: string, providerId: string };
@@ -163,15 +164,19 @@ export function mediaToolDefinitions({ generation, attachments }) {
       throw mediaFailure('Enter a valid media prompt.');
     }
     const mask = optionalText(maskText);
-    if (model !== undefined || voice !== undefined) {
-      const userText = options.userMessage ? messageText(options.userMessage)
-        : options.userText ?? currentUserText(events);
-      if (mentionsSelection(userText, model)) {
+    const userText = options.userMessage ? messageText(options.userMessage) : options.userText ?? currentUserText(events);
+    const explicit = mediaPromptSelection(userText ?? '').references.filter(reference => reference.kind === kind);
+    if (explicit.length === 1) {
+      input.model = explicit[0].modelId;
+      input.providerId = explicit[0].providerId;
+      input.exactModel = true;
+    } else if (model !== undefined || voice !== undefined) {
+      if (mentionsSelection(userText ?? '', model)) {
         input.model = model;
-        if (mentionsSelection(userText, providerId)) input.providerId = providerId;
+        if (mentionsSelection(userText ?? '', providerId)) input.providerId = providerId;
       }
-      if (kind === 'audio' && mentionsSelection(userText, voice)) input.voice = voice;
     }
+    if (kind === 'audio' && mentionsSelection(userText ?? '', voice)) input.voice = voice;
     if (kind === 'audio' && input.voice === undefined) input.configuredVoice = optionalText(configuredVoice);
     const validReference = name => typeof name === 'string' && name.length > 0 && name.length <= 512;
     if (!Array.isArray(references) || references.length > (kind === 'video' ? 1 : 8)

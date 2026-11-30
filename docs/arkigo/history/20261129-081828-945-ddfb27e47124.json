@@ -1,0 +1,26 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T08:18:28.945Z",
+  "by": "codex",
+  "reason": "明确 RouterGo 公开目录关闭推理档位的同步规则",
+  "base": "55eac920814e",
+  "result": "ddfb27e47124",
+  "changes": [
+    {
+      "op": "add",
+      "id": "models.routergo-catalog-reasoning"
+    },
+    {
+      "op": "add",
+      "id": "models.routergo-catalog-reasoning-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.routergo-catalog-reasoning-check",
+        "to": "models.routergo-catalog-reasoning",
+        "type": "verifies"
+      }
+    }
+  ]
+}

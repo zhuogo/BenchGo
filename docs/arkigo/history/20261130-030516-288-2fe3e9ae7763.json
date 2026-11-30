@@ -1,0 +1,26 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T03:05:16.288Z",
+  "by": "codex",
+  "reason": "明确模型厂商筛选的本地展示和 MiMo 归类",
+  "base": "55e7986d1cbd",
+  "result": "2fe3e9ae7763",
+  "changes": [
+    {
+      "op": "add",
+      "id": "models.vendor-filter"
+    },
+    {
+      "op": "add",
+      "id": "models.vendor-filter-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.vendor-filter-check",
+        "to": "models.vendor-filter",
+        "type": "verifies"
+      }
+    }
+  ]
+}

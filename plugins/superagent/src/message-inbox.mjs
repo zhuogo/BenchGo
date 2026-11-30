@@ -81,6 +81,9 @@ export function interruptedResultClaim(request, events) {
     // The resumed Router records its policy before draining. Any later turn,
     // request, publication or inbox mutation invalidates the old claim proof.
     const setup = tail.splice(seedIndex + 1);
+    const restored = setup[0]?.type === 'agent/inbox/spliced' && setup[0].data;
+    if (restored?.target === 'next-turn' && restored.start === 0 && !restored.removedCount && !restored.outcome
+      && restored.inserted?.length === 1 && JSON.stringify(restored.inserted[0]) === JSON.stringify(inserted[0])) setup.shift();
     if (setup.some(event => !isResumeSeed(event)
       && !['permission/preset', 'sandbox/mode', 'approval/policy', 'model/selection'].includes(event.type))) return undefined;
     tail.pop();
@@ -152,6 +155,7 @@ export function createMessageInbox({ getState, updateState, ensureSession, getAg
           if (isStopped()) { await transition(row.requestId, 'processing', { status: 'queued' }); return; }
           if (!((await getState()).requests || []).some(item => item.requestId === row.requestId && item.status === 'processing')) return;
           onDispatch?.(row, agent);
+          if (row.recoveredClaim && agent.inbox.nextTurn.some(message => message.id === row.messageId)) agent.inbox.remove(row.messageId);
           agent.followup(row.message);
         } catch (error) {
           if (await transition(row.requestId, 'processing', { status: 'uncertain', error: `消息分诊提交失败，未自动重放：${error.message}` })) {

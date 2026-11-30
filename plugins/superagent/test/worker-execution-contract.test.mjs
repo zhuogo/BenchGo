@@ -68,8 +68,10 @@ test('project membership attaches the same official session; no-project remains 
 });
 
 test('session lookup and projection keep completed execution accessible without archival', async () => {
-  const task = { id: 't', title: 'Task', status: 'running', mandate: {} }, assignment = { id: 'a', fence: 2 }, run = { id: 'r', sessionId: 'same', fence: 2 };
-  const database = { listTasks: () => [task], getTask: () => task, assignments: () => [assignment], runs: () => [run] };
+  const task = { id: 't', title: 'Task', status: 'running', mandate: {} };
+  const assignment = { id: 'a', taskId: 't', fence: 2 }, run = { id: 'r', assignmentId: 'a', sessionId: 'same', fence: 2 };
+  const database = { getTask: () => task, assignments: () => [assignment], runs: () => [run],
+    getAssignment: () => assignment, runsForSession: id => id === run.sessionId ? [run] : [] };
   assert.equal(findExecutionSessionOwner(database, 'same').run, run);
   assert.equal(findExecutionSessionOwner(database, 'missing'), null);
   assert.deepEqual(executionSessionProjection(database, 't'), { available: true, taskId: 't', title: 'Task', sessionId: 'same', assignmentId: 'a', runId: 'r', status: 'running', placement: 'ungrouped' });

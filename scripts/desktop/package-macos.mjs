@@ -83,6 +83,7 @@ export async function packageMacOS(arch, { serverResources = 'full', version } =
   });
   const pm = (args, cwd = engine, overrides) => run([pnpm, ...args], cwd, overrides);
   await pm(['run', 'build:official']);
+  await pm(['run', 'build:native', '--arch', arch], desktop);
   await run([join(root, 'scripts/desktop/prepare-tray.mjs')], root);
   for (const [family, directory] of [['dsh', 'dsh'], ['vendor', 'vendor']]) {
     await pm(['run', 'release:pack', '--family', family, '--out', join(build, 'packed', directory)]);

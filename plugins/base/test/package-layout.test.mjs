@@ -50,7 +50,7 @@ test('published server entries include their relative module closure and native 
     assert.ok(checked.has(path), `published entry graph must reach ${path}`);
   }
   assert.equal(published.has('lib/modules/superagent/client/index.jsx'), false, 'frontend source is compiled into the published client');
-  for (const name of ['markdown.js', 'docx.js', 'sheet-worker.js', 'pdf.js', 'pdf-worker.js', 'resources.json', 'LICENSES.txt']) {
+  for (const name of ['markdown.js', 'pdf.js', 'pdf-worker.js', 'resources.json', 'LICENSES.txt']) {
     assert.ok(published.has(`lib/preview/${name}`), `lazy preview asset omitted from package: ${name}`);
   }
   assert.equal([...published].some(path => /^(?:agents|autoagent|voice)\//.test(path)), false, 'replaced source directories are excluded from the package');

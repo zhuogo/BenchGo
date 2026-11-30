@@ -297,14 +297,14 @@ test('workbench requires approved device cookie, serves shared index and blocks 
   assert.equal((await f.call('/link/workbench/api/benchgo/modules', { method: 'GET', cookie })).status, 200);
   assert.equal(f.calls.at(-1).path, '/api/benchgo/modules');
   assert.equal(f.calls.at(-1).body, null);
-  assert.equal((await f.call('/link/workbench/api/benchgo/preview-assets/sheet-worker.js', { method: 'GET', cookie })).status, 200);
-  assert.equal(f.calls.at(-1).path, '/api/benchgo/preview-assets/sheet-worker.js');
+  assert.equal((await f.call('/link/workbench/api/benchgo/preview-assets/markdown.js', { method: 'GET', cookie })).status, 200);
+  assert.equal(f.calls.at(-1).path, '/api/benchgo/preview-assets/markdown.js');
   assert(f.calls.every(call => call.peer === f.calls[0].peer && call.peer.principal.kind === 'owner' && call.peer.principal.deviceId === f.deviceId && !call.cookie && !call.auth));
   assert.equal(f.rendered[0], f.calls[0].peer, 'page rendering and API requests use the same approved device peer');
   await f.store.revoke(f.deviceId); await f.workbench.revoke(f.deviceId);
   assert.equal((await f.call('/link/workbench/api/voice', { cookie })).status, 401);
   assert.equal((await f.call('/link/workbench/asset.js', { method: 'GET', cookie })).status, 401);
-  assert.equal((await f.call('/link/workbench/api/benchgo/preview-assets/sheet-worker.js', { method: 'GET', cookie })).status, 401);
+  assert.equal((await f.call('/link/workbench/api/benchgo/preview-assets/markdown.js', { method: 'GET', cookie })).status, 401);
   assert.equal(f.disposed.length, 1);
 });
 

@@ -33,7 +33,7 @@ async function fixture() {
     window.setPreference=value=>{if(value===null)localStorage.removeItem('dsh.conversation.contentWidth');else localStorage.setItem('dsh.conversation.contentWidth',value);window.dispatchEvent(new StorageEvent('storage',{key:'dsh.conversation.contentWidth'}));};
   ` }, bundle: true, write: false, outdir: join(root, 'artifacts/unused-width-test'), format: 'iife', jsx: 'automatic',
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
-    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/index.ts') },
+    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text', '.woff': 'dataurl', '.woff2': 'dataurl', '.ttf': 'dataurl' }, plugins: [sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const themeRoot = join(root, 'deepseek-harness/packages/client/ui-theme/src/styles');
   const theme = (await Promise.all(['base.css', 'design-platform.css', 'focus.css'].map(name => readFile(join(themeRoot, name), 'utf8')))).join('\n');

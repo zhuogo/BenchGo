@@ -20,7 +20,7 @@ export async function createWatchdogHost({ directory, sessionId = 'watchdog-sche
   const deliveries = [];
   await ctx.plugin(LlmRuntime);
   for (let index = 0; index < core.length; index++) await ctx.plugin(core[index].default, index === core.length - 1 ? { agents: [] } : undefined);
-  await ctx.plugin(await load('core/tool-executor-native', '@deepseek-ai/dsh-tool-executor-native'));
+  await ctx.plugin(await load('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   await ctx.plugin(await load('session/session-persistence-jsonl', '@deepseek-ai/dsh-session-persistence-jsonl'), { root: join(directory, 'sessions'), compression: 'none' });
   await ctx.plugin((await load('storage/storage', '@deepseek-ai/dsh-storage')).default);
   await ctx.plugin(await load('storage/storage-json', '@deepseek-ai/dsh-storage-json'), { root: join(directory, 'host-storage') });

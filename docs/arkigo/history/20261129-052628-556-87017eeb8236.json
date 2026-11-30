@@ -1,0 +1,62 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T05:26:28.556Z",
+  "by": "codex",
+  "reason": "回写 RouterGo 组内账户授权实现与定向验收",
+  "base": "bbcc8333df42",
+  "result": "87017eeb8236",
+  "changes": [
+    {
+      "op": "update",
+      "id": "models.group-provider-account",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "models.group-provider-account",
+        "type": "rule",
+        "title": "设备组共享 RouterGo 账户查询授权",
+        "summary": "任一宿主可维护共享连接，各宿主用同步到的授权读取实时账户和余额。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "供应商连接按稳定 ID 双向同步。RouterGo 官方连接的账户查询令牌随对应推理凭据加密同步，各宿主直接查询实时账户和余额。删除共享连接或离组时清理对应副本及凭据。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户确认组内共享账户查询授权及任一宿主的连接增删改查。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.group-provider-account-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "models.group-provider-account-check",
+        "type": "acceptance",
+        "title": "验收设备组 RouterGo 账户查询和连接变更",
+        "summary": "验证多宿主同步、授权更新、实时余额读取及离线删除。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "组内多个 BenchGo 宿主，至少一个已经登录 RouterGo。"
+          ],
+          "then": [
+            "其他宿主在线同步、离线重连补齐。",
+            "账户授权随连接传递并可独立向 RouterGo 查询。",
+            "删除和离组清理复制的授权。"
+          ],
+          "when": "在不同宿主新增、读取、修改或删除共享连接。"
+        }
+      }
+    }
+  ]
+}

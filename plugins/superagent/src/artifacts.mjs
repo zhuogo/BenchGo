@@ -1,4 +1,3 @@
-import { documentPreview, previewFailure } from '../../base/src/document-preview.mjs';
 import { createHash } from 'node:crypto';
 import { readdir, lstat, realpath, open, unlink, link } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -24,7 +23,7 @@ function within(directory, path) { const child = relative(directory, path); retu
 
 // Artifacts belong only to the assistant workspace. Never follow directory links
 // into project folders or serve generated HTML in the application's origin.
-export function createAssistantArtifacts({ workspace, preview = documentPreview }) {
+export function createAssistantArtifacts({ workspace }) {
   const directory = resolve(workspace, 'artifacts');
   // Opaque metadata fingerprint: listing large media must not read every file's contents.
   const fingerprint = info => createHash('sha256').update(JSON.stringify([info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs])).digest('hex');
@@ -131,6 +130,7 @@ export function createAssistantArtifacts({ workspace, preview = documentPreview 
     async fetch(request) {
       const params = new URL(request.url).searchParams, name = artifactName(params.get('file'));
       if (!name) return new Response('Invalid artifact', { status: 400 });
+      if (params.get('preview') === 'pdf') return new Response('请从文件所属会话打开文档预览', { status: 415 });
       let opened;
       try {
         const file = await fileInfo(name, await root()); if (!file) return new Response('Not found', { status: 404 });
@@ -139,16 +139,10 @@ export function createAssistantArtifacts({ workspace, preview = documentPreview 
         const attachment = params.get('download') === '1' || category === 'web' || type[0] === 'image/svg+xml';
         const filename = basename(name), safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
         const headers = { 'content-type': type[0], 'content-disposition': `${attachment ? 'attachment' : 'inline'}; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(filename).replace(/[!'()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)}`, 'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'" };
-        let bytes = await opened.handle.readFile(); await opened.handle.close(); opened = null;
-        if (params.get('preview') === 'pdf') {
-          bytes = await preview.convert({ name, bytes });
-          headers['content-type'] = 'application/pdf';
-          headers['content-disposition'] = 'inline';
-        }
+        const bytes = await opened.handle.readFile(); await opened.handle.close(); opened = null;
         return new Response(bytes, { headers });
       } catch (error) {
         await opened?.handle.close().catch(() => {});
-        if (params.get('preview') === 'pdf' && error.status) return previewFailure(error);
         if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) return new Response('Not found', { status: 404 });
         throw error;
       }

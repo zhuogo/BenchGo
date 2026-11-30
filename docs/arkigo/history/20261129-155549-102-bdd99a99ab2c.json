@@ -1,0 +1,26 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T15:55:49.102Z",
+  "by": "codex",
+  "reason": "记录手机端模型设置的布局调整",
+  "base": "cdf08b56bc22",
+  "result": "bdd99a99ab2c",
+  "changes": [
+    {
+      "op": "add",
+      "id": "models.mobile-provider-layout"
+    },
+    {
+      "op": "add",
+      "id": "models.mobile-provider-layout-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.mobile-provider-layout-check",
+        "to": "models.mobile-provider-layout",
+        "type": "verifies"
+      }
+    }
+  ]
+}

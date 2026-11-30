@@ -10,7 +10,8 @@ export async function officialUiEntries() {
     const root = new URL(`../../../deepseek-harness/packages/${directory}/`, import.meta.url);
     const manifest = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
     if (manifest.exports?.['./src/*'] !== './src/*') throw new Error(`官方 UI 包不再公开源入口：${manifest.name}`);
-    const entry = new URL('src/index.ts', root);
+    const source = directory === 'client/ui-primitives' ? 'src/client/index.ts' : 'src/index.ts';
+    const entry = new URL(source, root);
     await readFile(entry);
     entries[manifest.name] = fileURLToPath(entry);
   }

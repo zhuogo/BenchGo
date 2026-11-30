@@ -13,7 +13,7 @@ const { renderToStaticMarkup } = createRequire(new URL('../../../deepseek-harnes
 const { chromium } = createRequire(new URL('../../../deepseek-harness/apps/web/package.json', import.meta.url))('playwright');
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const settings = '../../../deepseek-harness/packages/client/ui-settings-general/src/client/';
-const primitives = '../../../deepseek-harness/packages/client/ui-primitives/src/';
+const primitives = '../../../deepseek-harness/packages/client/ui-primitives/src/client/';
 const executablePath = [process.env.CHROMIUM_EXECUTABLE_PATH, chromium.executablePath(), 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(path => path && existsSync(path));
 const cssModule = () => ({ __esModule: true, default: new Proxy({}, { get: (_value, key) => 'test_' + key }) });
 

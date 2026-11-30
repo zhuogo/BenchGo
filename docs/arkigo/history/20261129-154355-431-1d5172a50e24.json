@@ -1,0 +1,62 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T15:43:55.431Z",
+  "by": "codex",
+  "reason": "记录原生 Office 预览实现及官方 IM 复用进度",
+  "base": "3d1918c000ec",
+  "result": "1d5172a50e24",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.ingress.official-im",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "assistant.ingress.official-im",
+        "type": "rule",
+        "title": "复用官方 IM 协议能力",
+        "summary": "用现有渠道设置和 Router 承接飞书、QQ 与后续渠道。",
+        "parent": "assistant.ingress",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "核对并按收益复用官方协议与消息呈现，保留 SuperAgent 来源准入、Router、投递和外部集成边界。",
+          "when": "补强飞书等 IM 渠道时。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "用户确认本次 Office、引擎和 IM 的更新方向。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.office-preview",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "workbench.office-preview",
+        "type": "rule",
+        "title": "默认使用官方 Office 预览",
+        "summary": "桌面默认开启官方原生预览，网页和远端沿用官方可用的回退。",
+        "parent": "workbench",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "复用官方渲染并移除自维护的 Office 渲染器，安装后直接使用。",
+          "when": "打开受授权的 Office 文件时。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "用户确认本次 Office、引擎和 IM 的更新方向。"
+          }
+        ]
+      }
+    }
+  ]
+}

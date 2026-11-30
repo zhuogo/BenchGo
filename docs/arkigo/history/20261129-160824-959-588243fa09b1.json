@@ -1,0 +1,41 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T16:08:24.959Z",
+  "by": "codex",
+  "reason": "回写技能库改版、分批加载和工程技能中文修复",
+  "base": "e2ab2d08cefa",
+  "result": "588243fa09b1",
+  "changes": [
+    {
+      "op": "update",
+      "id": "models.skills.library",
+      "fields": [
+        "implementation",
+        "sources"
+      ],
+      "before": {
+        "id": "models.skills.library",
+        "type": "screen",
+        "title": "工具 · 技能库",
+        "summary": "紧凑浏览技能，已返回的目录条目可先打开。",
+        "parent": "models.skills",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "purpose": "浏览生效技能、管理自建记录和查看工程技能。",
+          "route": "工具 → 技能"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/04-模型与工具/统一技能管理.md"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求 Linear 风格，紧凑留白、8–12px 圆角、细边框与轻微辉光，并反馈目录加载慢。"
+          }
+        ]
+      }
+    }
+  ]
+}

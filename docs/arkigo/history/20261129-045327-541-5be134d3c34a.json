@@ -1,0 +1,50 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T04:53:27.541Z",
+  "by": "codex",
+  "reason": "记录用户确认新建工作区时一并创建缺失目录",
+  "base": "fdcbe9454e11",
+  "result": "5be134d3c34a",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.workspace.folder",
+      "fields": [
+        "body.chosen",
+        "body.decidedAt",
+        "body.decidedBy",
+        "body.rationale",
+        "origin",
+        "status"
+      ],
+      "before": {
+        "id": "assistant.workspace.folder",
+        "type": "decision",
+        "title": "目标目录不存在时是否创建",
+        "summary": "选择显式新建工作区时如何处理磁盘上的缺失目录。",
+        "parent": "assistant.workspace",
+        "status": "proposed",
+        "origin": "ai",
+        "body": {
+          "options": [
+            {
+              "detail": "显式新建请求一次完成建目录和登记。只说「在这个路径执行」且目录不存在时，先说明并确认。",
+              "title": "一并创建目录（建议）"
+            },
+            {
+              "detail": "目录不存在时报出目标设备和路径，由用户决定如何创建目录。",
+              "title": "只登记已有目录"
+            }
+          ],
+          "question": "明确说「在指定路径新建工作区」时，如果目标目录还不存在，是否顺手创建目录？"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户确认 Router 应复用已有工作区直接委派，缺工作区时若一次调用约一秒则由 Router 先创建再委派，并支持本机与跨设备创建、删除。"
+          }
+        ]
+      }
+    }
+  ]
+}

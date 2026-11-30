@@ -1,17 +1,19 @@
 import { mediaToolDefinitions } from '../../media/src/generation-tools.mjs';
+import { includeMediaTools } from '../../media/src/available-tools.mjs';
 import { MEDIA_PRESENTATION, mediaResultFile, mediaResultItems } from '../../media/shared/generation-result.mjs';
 
-const generation = new Set(['generate_image', 'generate_video', 'generate_audio']);
-const reports = new Set([...generation, 'media_video_status']);
+const generationTools = new Set(['generate_image', 'generate_video', 'generate_audio']);
+const reports = new Set([...generationTools, 'media_video_status']);
 
 export function installWorkerMedia(scope, ctx, agent, source, instruction) {
-  if (!scope.tools?.register) return;
-  const definitions = mediaToolDefinitions({ generation: () => ctx.get?.('mediaGeneration'), attachments: () => ctx.get?.('attachments') });
-  for (const { when, execute, ...definition } of definitions) scope.tools.register({
+  const generation = ctx.get?.('mediaGeneration');
+  if (!generation) return;
+  const definitions = mediaToolDefinitions({ generation, attachments: () => ctx.get?.('attachments') });
+  const tools = definitions.map(({ execute, ...definition }) => ({
     ...definition,
     async execute(args, exec) {
       if (exec.agent !== agent) throw new Error('媒体工具仅供此工单的 Worker 使用');
-      if (!generation.has(definition.name)) return execute(args, exec);
+      if (!generationTools.has(definition.name)) return execute(args, exec);
       let sourceEvents = [], userMessage;
       if (source?.channel === 'desktop' && source.sessionId && source.messageId) {
         const parent = ctx.sessions?.get?.(source.sessionId);
@@ -25,8 +27,9 @@ export function installWorkerMedia(scope, ctx, agent, source, instruction) {
       exec.signal?.throwIfAborted();
       return execute(args, exec, { worker: true, userMessage, userText: instruction, sourceEvents });
     },
-  }, { when: context => context.agent === agent && when(context) });
+  }));
   scope.systemPrompt?.section?.({ name: 'benchgo-worker-media', order: -98, interpolate: false, text: 'For requested media, use the enabled media tools here. Use one batch per media kind for multiple items. The host includes delivered files from the tool receipts in the original conversation. Report real errors and pending items individually, preserving request IDs and diagnostic codes when present. A file list in the working directory cannot establish media generation status. Never resubmit an unconfirmed media request. For video with a known request ID, use media_video_status to check the original request.' });
+  return includeMediaTools(scope, generation, tools, agent);
 }
 
 export function workerMediaReport(events = []) {

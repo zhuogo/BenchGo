@@ -1,0 +1,75 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T05:11:38.506Z",
+  "by": "codex",
+  "reason": "回写远端工作台连接复用的实现与定向测试",
+  "base": "156a6fb9654b",
+  "result": "b7712f499d41",
+  "changes": [
+    {
+      "op": "update",
+      "id": "link.connect.workbench-keepalive",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "link.connect.workbench-keepalive",
+        "type": "rule",
+        "title": "复用远端工作台的 HTTPS 连接",
+        "summary": "减少后续工作台请求重新握手。",
+        "parent": "link.connect",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "constraint": "每个远端工作台代理最多保留六条空闲 HTTPS 连接，新一批工作台请求优先复用可用连接。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/自建中继.md"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.connect.workbench-keepalive-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "link.connect.workbench-keepalive-check",
+        "type": "acceptance",
+        "title": "验证新聊天请求复用工作台连接",
+        "summary": "两批并行工作台请求验证新聊天和状态读取可用同一批 TLS 连接。",
+        "parent": "link.connect",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "given": [
+            "本机代理已连接带证书指纹验证的远端工作台"
+          ],
+          "then": [
+            "第二批复用第一批的 HTTPS 连接",
+            "创建请求只进入目标一次"
+          ],
+          "when": "发送两批并发工作台请求，第二批含新聊天"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/自建中继.md"
+          }
+        ]
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "link.connect.workbench-keepalive-check",
+        "to": "link.connect.workbench-keepalive",
+        "type": "verifies"
+      }
+    }
+  ]
+}

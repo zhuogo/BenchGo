@@ -14,7 +14,7 @@ const fixtureURL = new URL('../config/routergo-deepseek.example.yml', import.met
 const envRef = 'DOWORK_ROUTERGO_REASONING_TEST_KEY';
 const modelId = 'deepseek-v4.1-flash';
 
-async function harness(t, { withoutReasoning = false, high = 'high', thinkingLevels, responses = false } = {}) {
+async function harness(t, { withoutReasoning = false, high = 'high', thinkingLevels, responses = false, model = responses ? 'gpt-6.2-sol' : modelId } = {}) {
   const [entry] = parse(await readFile(fixtureURL, 'utf8'));
   const profile = entry.config.providers.routergo;
   assert.equal(profile.apiKeyEnv, 'ROUTERGO_API_KEY');
@@ -25,7 +25,6 @@ async function harness(t, { withoutReasoning = false, high = 'high', thinkingLev
   if (withoutReasoning) delete profile.models[0].reasoningEfforts;
   else if (thinkingLevels) Object.assign(profile.models[0], modelProfilePatch({ thinking_levels: thinkingLevels }, { reasoning: true }));
   else profile.models[0].reasoningEfforts.high = high;
-  const model = responses ? 'gpt-6.2-sol' : modelId;
   if (responses) {
     profile.api = 'openai-responses';
     profile.models[0] = { id: model, reasoningEfforts: profile.models[0].reasoningEfforts };
@@ -130,6 +129,26 @@ test('Responses omits reasoning with the provider default when the model does no
   assert.equal(requests[0].model, 'gpt-6.2-sol');
   assert.equal(Object.hasOwn(requests[0], 'reasoning'), false);
   assert.equal(requests[1].reasoning.effort, 'high');
+});
+
+test('Responses sends the published DeepSeek none value when off is selected', async t => {
+  const model = 'deepseek-v4-flash';
+  const { ctx, requests, send } = await harness(t, { responses: true, model, thinkingLevels: ['none', 'low', 'high', 'max'] });
+  const info = await ctx.llm.resolveModelInfo('routergo', model);
+  assert.deepEqual(info.reasoning.efforts.map(effort => effort.id), ['off', 'low', 'high', 'max']);
+  await send('off');
+  assert.equal(requests[0].model, model);
+  assert.equal(requests[0].reasoning.effort, 'none');
+});
+
+test('a none-only Gemini profile loads with no adjustable reasoning levels', async t => {
+  const model = 'gemini-2.5-flash';
+  const { ctx, requests, send } = await harness(t, { responses: true, model, thinkingLevels: ['none'] });
+  const info = await ctx.llm.resolveModelInfo('routergo', model);
+  assert.equal(info.reasoning, undefined);
+  await send();
+  assert.equal(requests[0].model, model);
+  assert.equal(Object.hasOwn(requests[0], 'reasoning'), false);
 });
 
 test('a removed effort is dropped before requesting the same opaque model', async t => {

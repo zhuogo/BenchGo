@@ -1,0 +1,48 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T04:47:51.032Z",
+  "by": "codex",
+  "reason": "核实现有本机和远端项目操作并补齐 Router 工作区开发清单",
+  "base": "bbe485b8cc47",
+  "result": "ca60c9e0a502",
+  "changes": [
+    {
+      "op": "add",
+      "id": "assistant.workspace"
+    },
+    {
+      "op": "add",
+      "id": "assistant.workspace.check"
+    },
+    {
+      "op": "add",
+      "id": "assistant.workspace.folder"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.workspace",
+        "to": "link.resources",
+        "type": "depends_on",
+        "label": "定位所属设备"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.workspace",
+        "to": "assistant.dispatch",
+        "type": "relates",
+        "label": "绑定工单工作区"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.workspace.check",
+        "to": "assistant.workspace",
+        "type": "verifies"
+      }
+    }
+  ]
+}

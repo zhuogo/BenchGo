@@ -24,7 +24,7 @@ test('official AgentLoop disposal preserves a cold Worker in the catalog before 
   await ctx.plugin(await load('@deepseek-ai/dsh-session-persistence-jsonl'), { root: join(directory, 'sessions'), compression: 'none' });
   await ctx.plugin((await import('../../../deepseek-harness/packages/session-query/session-query/lib/index.js')).default);
   await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default, { agents: [] });
-  await ctx.plugin(await load('@deepseek-ai/dsh-tool-executor-native'));
+  await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'));
   class Adapter extends LlmAdapter {
     async resolveModel(provider, model) { return { provider, id: model, name: model, context: { contextWindow: 131072 } }; }
     async *stream() {

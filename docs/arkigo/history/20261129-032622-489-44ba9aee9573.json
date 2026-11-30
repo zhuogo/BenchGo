@@ -1,0 +1,63 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T03:26:22.489Z",
+  "by": "codex",
+  "reason": "回写底部面板隔离的实现及浏览器验证结果",
+  "base": "ce8556b88c40",
+  "result": "44ba9aee9573",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.session.bottom-panel-isolation",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "workbench.session.bottom-panel-isolation",
+        "type": "rule",
+        "title": "隔离本机与远端的底部面板",
+        "summary": "进入远端内容时隐藏本机底部面板及其入口，返回后恢复本机面板状态。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "面板和入口属于其工作台。远端内容展示期间，本机浮动按钮和底部面板不占位、不接收输入，返回本机时保留原本的展开状态。配对工作台仍按目标设备现有能力和授权显示界面。",
+          "when": "切换到远端工作台，或从聚合侧栏打开远端资源。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求隔离本机和远端工作台的底部面板。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.session.bottom-panel-isolation-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "workbench.session.bottom-panel-isolation-check",
+        "type": "acceptance",
+        "title": "验证跨设备底部面板隔离",
+        "summary": "验证两种远端入口都隐藏本机面板，退出后恢复本机状态。",
+        "parent": "workbench.session.bottom-panel-isolation",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "本机底部面板已展开"
+          ],
+          "then": [
+            "远端内容展示期间，本机底部入口、面板及占位隐藏",
+            "右侧工作区和远端内容继续操作",
+            "返回时原本机面板状态恢复"
+          ],
+          "when": "通过设备切换器或聚合侧栏打开远端工作台内容，再返回本机。"
+        }
+      }
+    }
+  ]
+}

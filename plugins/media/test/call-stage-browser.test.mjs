@@ -35,7 +35,7 @@ async function fixture() {
     };
   ` }, bundle: true, write: false, outdir: join(root, 'artifacts/unused-call-stage'), format: 'iife', jsx: 'automatic',
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
-    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/index.ts') },
+    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' }, define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const script = result.outputFiles.find(file => file.path.endsWith('.js')).text;
   const css = (await readFile(new URL('../client/style.css', import.meta.url), 'utf8')) + result.outputFiles.filter(file=>file.path.endsWith('.css')).map(file=>file.text).join('\n');

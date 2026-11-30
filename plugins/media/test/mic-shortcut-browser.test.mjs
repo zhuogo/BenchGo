@@ -28,7 +28,7 @@ async function fixture() {
     window.fixedRows=()=>registry.fixedCatalog.getSnapshot().map(row=>[row.id,row.keys.join('+')]);
   ` }, bundle: true, write: false, format: 'iife', logLevel: 'silent',
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
-    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/index.ts') },
+    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
     outdir: join(root, 'artifacts/unused-mic-shortcut'), jsx: 'automatic', loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' }, define: { 'process.env.NODE_ENV': '"production"' } });
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"></head><body>
     <main data-conversation-session="s"><p id="page" tabindex="0">对话内容</p><button id="other">其他按钮</button>

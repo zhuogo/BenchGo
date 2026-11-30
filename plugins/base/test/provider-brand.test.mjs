@@ -41,8 +41,10 @@ test('registered providers resolve local brand marks while custom routes retain 
   assert.equal(providerInitial('RouterGo'), 'R');
   assert.equal(providerInitial('我的供应商'), '我');
   assert.equal(providerInitial('🚀 API'), '🚀');
+  assert.match(catalog.xiaomi, /^data:image\/png;base64,iVBORw0KGgo/);
   const vendorOnly = new Set(['bailing', 'cohere', 'inception', 'liquid', 'perplexity', 'poolside', 'tencent']);
   for (const brand of Object.keys(catalog)) {
+    if (brand === 'xiaomi') continue; // The company mark is used by the model vendor filter.
     assert.equal(providerBrand(brand), vendorOnly.has(brand) ? null : brand);
     if (brand === 'bailing') {
       assert.match(catalog[brand], /^data:image\/png;base64,iVBORw0KGgo/);

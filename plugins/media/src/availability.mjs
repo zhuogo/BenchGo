@@ -26,11 +26,20 @@ export async function resolveVoiceProvider(store, kind, providers, { allowUnmatc
   return value;
 }
 
+export async function voiceConversationAvailability(llm, route, signal) {
+  try {
+    await prepareConversationCall(llm, route, AbortSignal.any([AbortSignal.timeout(12000), ...(signal ? [signal] : [])]));
+    return { configured: true };
+  } catch (error) {
+    signal?.throwIfAborted();
+    return { configured: false, unavailableReason: error instanceof VoiceError ? error.message : '通话交互模型不可用，请检查所选供应商、模型与凭据' };
+  }
+}
+
 /** Public config and assistant capabilities use the same request route resolver. */
-export async function voiceSnapshot(store, providers, llm, getAssistant) {
+export async function voiceSnapshot(store, providers, llm, getAssistant, { deferConversationCheck = false } = {}) {
   const config = store.snapshot();
-  config.listening = await listeningSnapshot(store.value.listening, getAssistant);
-  await Promise.all(['asr', 'tts'].map(async kind => {
+  const resolveEndpoint = async kind => {
     try {
       const resolved = await resolveVoiceProvider(store, kind, providers);
       config[kind].baseURL = resolved.baseURL;
@@ -40,11 +49,15 @@ export async function voiceSnapshot(store, providers, llm, getAssistant) {
       config[kind].configured = false;
       if (config[kind].providerId) config[kind].baseURL = '';
     }
-  }));
-  if (config.conversation?.configured && llm) {
-    try { await prepareConversationCall(llm, config.conversation, AbortSignal.timeout(12000)); }
-    catch (error) { config.conversation.configured = false; config.conversation.unavailableReason = error instanceof VoiceError ? error.message : '通话交互模型不可用，请检查所选供应商、模型与凭据'; }
-  }
+  };
+  const checkConversation = async () => {
+    if (!config.conversation?.configured || !llm) return;
+    Object.assign(config.conversation, deferConversationCheck ? { configured: false, checkPending: true }
+      : await voiceConversationAvailability(llm, config.conversation));
+  };
+  [config.listening] = await Promise.all([
+    listeningSnapshot(store.value.listening, getAssistant), resolveEndpoint('asr'), resolveEndpoint('tts'), checkConversation(),
+  ]);
   return config;
 }
 

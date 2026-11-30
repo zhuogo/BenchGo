@@ -1,3 +1,5 @@
+import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline';
+
 function directMessage(ctx, agent) {
   const agents = ctx.get?.('agents') ?? ctx.agents;
   if (!agent || agents?.get(agent.id) !== agent || agent.status !== 'running'
@@ -64,16 +66,24 @@ export function registerOrdinaryServerSshTool(ctx, link) {
     const authorize = async agent => {
       if (!await ordinary(agent)) throw new Error('此会话须通过所属角色使用 SSH 运维');
     };
-    const dispose = scope.tools.register(serverSshTool(scope, () => link, authorize, shutdown.signal), {
-      async when({ agent, signal }) {
-        if (agent.session.header.origin === 'subagent' || agent.session.header.parentSession) return false;
-        try { return await ordinary(agent); }
-        catch {
-          signal?.throwIfAborted();
-          return false;
-        }
-      },
+    const registry = new AgentToolRegistry();
+    const tool = serverSshTool(scope, () => link, authorize, shutdown.signal);
+    registry.register(tool);
+    scope.tools.include(registry);
+    const checks = new WeakMap();
+    const refresh = async agent => {
+      const check = {};
+      checks.set(agent, check);
+      const eligible = !agent.session.header.parentSession && agent.session.header.origin !== 'subagent';
+      const available = eligible && await ordinary(agent).catch(() => false);
+      if (!shutdown.signal.aborted && checks.get(agent) === check) registry.set(agent, available ? [tool.name] : []);
+    };
+    scope.on('agent/created', ({ agent }) => refresh(agent));
+    scope.on('agent-preset/selected', sessionId => {
+      const agent = scope.agents.get(sessionId);
+      if (agent) void refresh(agent);
     });
-    scope.effect(() => () => { shutdown.abort(); dispose(); });
+    for (const agent of scope.agents.list()) void refresh(agent);
+    scope.effect(() => () => shutdown.abort());
   });
 }

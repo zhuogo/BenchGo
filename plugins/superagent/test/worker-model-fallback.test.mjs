@@ -16,7 +16,7 @@ const { Context } = await load('@deepseek-ai/cordis');
 const { default: LlmRuntime, LlmAdapter } = await load('@deepseek-ai/dsh-llm');
 const modules = await Promise.all(['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(load));
 const loadPackage = (directory, name) => import(pathToFileURL(createRequire(new URL(`../../../deepseek-harness/packages/${directory}/package.json`, import.meta.url)).resolve(name)).href);
-const NativeToolExecutor = await loadPackage('core/tool-executor-native', '@deepseek-ai/dsh-tool-executor-native');
+const NativeToolRegistry = await loadPackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native');
 const text = value => [{ type: 'block-start', index: 0, blockType: 'text' }, { type: 'text-delta', index: 0, text: value }, { type: 'block-end', index: 0, block: { type: 'text', text: value } }, { type: 'finish', reason: { kind: 'stop' } }];
 const failure = (code = 'SERVER', status = 503) => [{ type: 'finish', reason: { kind: 'error', failure: { code, status, message: 'Synthetic provider failure' } } }];
 const tool = (id, name) => [{ type: 'block-start', index: 0, blockType: 'tool-call' }, { type: 'block-end', index: 0, block: { type: 'tool-call', id, name, arguments: '{}' } }, { type: 'finish', reason: { kind: 'tool-calls' } }];
@@ -30,7 +30,7 @@ async function fixture(t, script, { install, models = [primary, backup], persist
   t.after(async () => { await ctx.fiber.dispose(); database.close(); await rm(directory, { recursive: true, force: true }); });
   await ctx.plugin(LlmRuntime);
   for (let i = 0; i < modules.length; i++) await ctx.plugin(modules[i].default, i === modules.length - 1 ? { agents: [] } : undefined);
-  await ctx.plugin(NativeToolExecutor);
+  await ctx.plugin(NativeToolRegistry);
   await installRoleHost(ctx);
   if (persistent) await ctx.plugin(await loadPackage('session/session-persistence-jsonl', '@deepseek-ai/dsh-session-persistence-jsonl'), { root: join(directory, 'sessions'), compression: 'none' });
   const requests = [], selections = [], logs = new Map();

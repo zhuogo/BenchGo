@@ -37,6 +37,10 @@ test('reviewed catalog is exactly 27 fixed-version skills and dependency closure
   assert.equal(skillInstallPlan('ask-matt').length, 27);
   assert.throws(() => skillInstallPlan('../outside'), { status: 404 });
   assert(manifest.skills.every(row => row.files.every(file => /^[a-f0-9]{40}$/.test(file.sha))));
+  for (const { name, description } of manifest.skills) {
+    assert.match(description, /\p{Script=Han}/u, `${name} requires a readable Chinese description`);
+    assert.doesNotMatch(description, /\?{2,}|\uFFFD/u, `${name} contains damaged text`);
+  }
 });
 
 test('preview checks fixed source hashes and keeps original invocation boundary and license', async t => {

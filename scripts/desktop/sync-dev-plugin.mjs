@@ -1,13 +1,16 @@
-import { cp, mkdir, readFile, readdir, stat, writeFile, realpath, lstat, rm, unlink } from 'node:fs/promises';
+import { access, cp, mkdir, readFile, readdir, stat, writeFile, realpath, lstat, rm, unlink } from 'node:fs/promises';
 import { isAbsolute, join, dirname, relative, resolve, sep } from 'node:path';
 import { releaseBundleName } from '../../plugins/base/shared/plugin-install.mjs';
 import { createRequire } from 'node:module';
 
-async function findPackage(name, from) {
+async function findPackage(name, from, { optional = false } = {}) {
   for (let current = from; ; current = dirname(current)) {
     const candidate = join(current, 'node_modules', name);
     if (await stat(join(candidate, 'package.json')).catch(() => null)) return realpath(candidate);
-    if (dirname(current) === current) throw new Error(`官方运行时缺少共享依赖：${name}`);
+    if (dirname(current) === current) {
+      if (optional) return undefined;
+      throw new Error(`官方运行时缺少共享依赖：${name}`);
+    }
   }
 }
 
@@ -87,9 +90,19 @@ export async function syncDevelopmentPlugin({ root, enrollment }) {
       if (metadata.name !== name || !semver.satisfies(metadata.version, range, { includePrerelease: true })) throw new Error(`运行依赖版本不兼容：${name}@${metadata.version}，需要 ${range}`);
     };
     async function browserPlatformPeer(name, range) {
-      // Official web/src/seed.ts owns this browser singleton; no Node package is shipped.
       if (!['@deepseek-ai/dsh-client-store', '@deepseek-ai/dsh-client-ui-slots', '@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-client-ui-dockkit'].includes(name)) return false;
       await runtimeAnchor();
+      const directory = await findPackage(name, anchor, { optional: true });
+      if (directory) {
+        const metadata = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
+        const entry = metadata.exports?.['./client'];
+        const file = typeof entry === 'string' ? entry : entry?.default;
+        if (metadata.dsh?.client?.platform === 'web' && file?.startsWith('./')) {
+          await assertVersion(metadata, name, range);
+          await access(join(directory, file));
+          return true;
+        }
+      }
       const frontend = await findPackage('@deepseek-ai/dsh-web-frontend', anchor);
       const metadata = JSON.parse(await readFile(join(frontend, 'package.json'), 'utf8'));
       await assertVersion({ ...metadata, name }, name, range);

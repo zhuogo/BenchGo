@@ -122,7 +122,7 @@ test('official tool execution archives the full frozen DeepSeek scope, including
   const { Context } = await load('@deepseek-ai/cordis');
   const ctx = new Context(); t.after(() => ctx.fiber.dispose());
   for (const name of ['session', 'session-projection', 'system-prompt', 'tools', 'agent']) await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default);
-  await ctx.plugin(await loadRolePackage('core/tool-executor-native', '@deepseek-ai/dsh-tool-executor-native'));
+  await ctx.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   const f = await sessionArchiveFixture(t);
   for (let index = 0; index < 32; index++) f.items.push({ sessionId: `extra-${index}`, updatedAt: index + 100 });
   for (const operation of ['preview', 'apply', 'official']) {
@@ -224,7 +224,7 @@ test('Workbench archive uses the native tool executor and persists recoverable o
   for (const name of ['session', 'session-projection', 'system-prompt', 'tools', 'agent']) {
     await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default);
   }
-  await ctx.plugin(await loadRolePackage('core/tool-executor-native', '@deepseek-ai/dsh-tool-executor-native'));
+  await ctx.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   const f = await sessionArchiveFixture(t);
   const loadWorkspace = name => loadRolePackage('workspace/workspace', `@deepseek-ai/dsh-${name}`);
   const { SESSION_FORMAT_VERSION } = await loadWorkspace('session');
@@ -519,7 +519,7 @@ test('replayed cleanup reads its durable receipt without a second confirmation',
   const ctx = new Context(); t.after(() => ctx.fiber.dispose());
   for (const name of ['session', 'session-projection', 'system-prompt', 'tools', 'agent']) await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default);
   const f = fixture();
-  await ctx.plugin(await loadRolePackage('core/tool-executor-native', '@deepseek-ai/dsh-tool-executor-native'));
+  await ctx.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   const definition = f.definitions.get('assistant_task_cleanup');
   ctx.tools.register({ name: 'history_contract', description: 'History contract', parameters: { type: 'object', properties: definition.properties, required: definition.required },
     output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },

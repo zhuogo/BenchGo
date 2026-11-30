@@ -96,11 +96,14 @@ function bitmap24(rgb, width, height) {
 
 /** Keep upstream read-only; accept the old executable only in its registered directory. */
 export async function prepareInstallerSources(root, output) {
-  const source = join(root, 'deepseek-harness/apps/desktop/installer');
+  const desktop = join(root, 'deepseek-harness/apps/desktop');
+  const source = join(desktop, 'installer');
   await mkdir(output, { recursive: true });
   for (const name of await readdir(source)) {
     if (!name.endsWith('.nsh')) continue;
     let contents = (await readFile(join(source, name), 'utf8')).replaceAll('\r\n', '\n');
+    // Keep references to official script payloads at their source location.
+    contents = contents.replaceAll('${__FILEDIR__}\\..\\scripts\\', `${join(desktop, 'scripts')}\\`);
     if (name === 'path.nsh') {
       const anchor = [
         '    ${If} $0 != $INSTDIR',

@@ -1,0 +1,63 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T08:21:07.801Z",
+  "by": "codex",
+  "reason": "记录 RouterGo 关闭档位同步实现和验证结果",
+  "base": "ddfb27e47124",
+  "result": "4dafa7f652cd",
+  "changes": [
+    {
+      "op": "update",
+      "id": "models.routergo-catalog-reasoning",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "models.routergo-catalog-reasoning",
+        "type": "rule",
+        "title": "同步 RouterGo 关闭推理档位",
+        "summary": "按公开目录同步模型的关闭推理能力。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "公开目录声明 none 和其他思考档位时，把 none 映射为「关闭」并保留供应商值。仅声明 none 时保存为关闭推理。同步更新目录托管字段并保留手工修改。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/04-模型与工具/模型与供应商.md",
+            "symbol": "公开模型参数"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.routergo-catalog-reasoning-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "models.routergo-catalog-reasoning-check",
+        "type": "acceptance",
+        "title": "验收 RouterGo 推理档位同步",
+        "summary": "验证关闭档位、仅关闭推理的模型和从极低起的模型。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "公开目录包含 DeepSeek V4 Flash、V4 Pro、Gemini 2.5 Flash、2.5 Flash-Lite 和 Gemini 3 Flash Preview。"
+          ],
+          "then": [
+            "DeepSeek 显示「关闭」及目录中的思考档位。",
+            "Gemini 2.5 Flash 和 Flash-Lite 仅启用关闭推理。",
+            "Gemini 3 Flash Preview 的最低档位是极低。"
+          ],
+          "when": "首次同步或重新同步已托管模型。"
+        }
+      }
+    }
+  ]
+}

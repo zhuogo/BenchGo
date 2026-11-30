@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Context, Service } from '@deepseek-ai/cordis';
 import LlmRuntime from '@deepseek-ai/dsh-llm';
 import { ToolRuntime } from '@deepseek-ai/dsh-tools';
+import * as NativeTools from '@deepseek-ai/dsh-tool-registry-native';
 import * as Base from '../src/plugin.mjs';
 import * as Harness from '../../harness/src/plugin.mjs';
 import * as SuperAgent from '../../superagent/src/plugin.mjs';
@@ -91,7 +92,7 @@ test('five real Cordis module lifetimes preserve base routes and follow current 
         projectionRegistrations.set(definition.key, definition);
         return () => projectionRegistrations.delete(definition.key);
       });
-      const stateOf = () => definition.init();
+      const stateOf = session => definition.init(session?.header, 0);
       return { stateOf, readerFor: session => () => stateOf(session), dispose: async () => { await dispose(); } };
     }
   }
@@ -120,7 +121,7 @@ test('five real Cordis module lifetimes preserve base routes and follow current 
       if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
     } },
   });
-  await ctx.plugin(LlmRuntime); await ctx.plugin(ToolRuntime);
+  await ctx.plugin(LlmRuntime); await ctx.plugin(ToolRuntime); await ctx.plugin(NativeTools);
   const base = ctx.plugin(Base, { dataDir: directory, usage: { enabled: false }, voice: { dataDir: join(directory, 'voice') } });
   await base;
   await pauseUntil(() => ctx.get('benchgoTooling') && routes.has('/api/commander/updates'), 'base services did not settle');
@@ -183,7 +184,7 @@ test('five real Cordis module lifetimes preserve base routes and follow current 
   assert(projectionRegistrations.has('benchgoChannelSource'));
   await checkBase();
   assert.equal(ctx.llm.listProviders().filter(row => row.id.startsWith('commander-')).length, 7);
-  assert.equal(ctx.tools.schemas().filter(row => row.name.startsWith('commander_')).length, 14);
+  assert.equal(ctx.tools.getAll().filter(row => row.name.startsWith('commander_')).length, 14);
   const oldCommander = ctx.get('commander'), oldHarness = ctx.get('benchgoHarnessWeb'), oldAssistant = ctx.get('assistant');
   const worker = { providerId: 'fixture-worker', modelId: 'Opaque/Worker:01' };
   const workerCatalog = () => ctx.get('benchgoExecution').dispatch({ action: 'execution', version: 2, operation: 'catalog' },
@@ -194,10 +195,9 @@ test('five real Cordis module lifetimes preserve base routes and follow current 
   await oldAssistant.store.updateConfig({ workerModels: [{ ...worker, options: { maxTokens: 2048 } }] });
   assert.deepEqual((await workerCatalog()).workerPreference, { config: { harness: 'official', models: [{ ...worker, params: { maxTokens: 2048 } }] } });
   const sshAvailable = async (id, header = {}) => {
-    const agent = { id, session: { header } };
-    const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'fixture', model: 'Opaque:Model/01' },
-      signal: new AbortController().signal });
-    try { return !!ctx.tools.get('assistant_server_ssh', agent, toolSet); } finally { toolSet.dispose(); }
+    const agent = { id, session: { id, header: { id, ...header }, snapshotEvents: () => [] }, model: { current: () => undefined } };
+    await ctx.serial('agent/created', { agent, source: 'startup' });
+    return Boolean(ctx.tools.get('assistant_server_ssh', agent));
   };
   await oldAssistant.store.updateState({ mainSessionId: 'cold-router' });
   assert.equal(await sshAvailable('official-session'), true);
@@ -254,7 +254,7 @@ test('five real Cordis module lifetimes preserve base routes and follow current 
   assert.deepEqual((await request('/api/commander', { action: 'state' })).body.sessions, []);
   assert.deepEqual((await request('/api/commander', { action: 'binding', harnessSessionId: 'official-session' })).body, { bound: false });
   assert.equal(ctx.llm.listProviders().filter(row => row.id.startsWith('commander-')).length, 0);
-  assert.equal(ctx.tools.schemas().filter(row => row.name.startsWith('commander_')).length, 0);
+  assert.equal(ctx.tools.getAll().filter(row => row.name.startsWith('commander_')).length, 0);
   assert.deepEqual(nativeSessions.list(), []);
   await assert.rejects(nativeSessions.dispatch({ action: 'history', id: 'native:' + direct.id }), error => error.status === 503);
   assert(!routes.has('/api/commander/assistant'));

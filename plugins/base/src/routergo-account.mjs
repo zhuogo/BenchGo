@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isRouterGo, routerGo } from '../shared/builtin-providers.mjs';
-import { routerGoAccountPath, routerGoOrigin, isRouterGoAccountReference, routerGoAccountTokenReference as tokenRef } from '../shared/routergo-account.mjs';
+import { routerGoAccountPath, routerGoOrigin, isRouterGoAccountReference, normalizeRouterGoBaseURL, routerGoBaseURLFailure, routerGoAccountTokenReference as tokenRef } from '../shared/routergo-account.mjs';
 import { assertSameOrigin, HttpError, readJson, readLimited } from '../shared/http.mjs';
 import { discoverRouterGoModels } from './model-providers.mjs';
 import { createModelCapabilitySettings } from './model-capability-settings.mjs';
@@ -13,7 +13,11 @@ const deviceGrant = 'urn:ietf:params:oauth:grant-type:device_code';
 const headers = { 'cache-control': 'no-store' };
 const validText = (value, limit) => typeof value === 'string' && value.length > 0 && value.length <= limit && !/[\u0000-\u001f\u007f]/u.test(value);
 const validSecret = value => validText(value, 4096) && !/\s/u.test(value);
-const fixedAddress = value => !value || typeof value === 'string' && value.replace(/\/$/u, '') === routerGo.baseURL;
+function accountBaseURL(value) {
+  const address = normalizeRouterGoBaseURL(value);
+  if (!address) throw new HttpError(routerGoBaseURLFailure);
+  return address;
+}
 const syncInterval = 60_000;
 
 function accountIdentity(account, secrets) {
@@ -32,8 +36,7 @@ function createConnectionAccount(ctx, providerId, { fetcher, discover, now, mode
   const lifetime = new AbortController();
   const providerPath = ['providers', providerId];
   const set = (field, value) => ({ op: 'set', path: [...providerPath, field], value });
-  const accountFields = { baseURL: routerGo.baseURL };
-  const accountFieldOps = previous => Object.entries({ ...accountFields, api: previous.api || routerGo.protocol })
+  const accountFieldOps = (previous, baseURL) => Object.entries({ baseURL, api: previous.api || routerGo.protocol })
     .filter(([field, value]) => previous[field] !== value)
     .map(([field, value]) => set(field, value));
   const document = () => ctx.settings.describe().find(row => row.ns === namespace);
@@ -88,7 +91,6 @@ function createConnectionAccount(ctx, providerId, { fetcher, discover, now, mode
   function writableDocument() {
     const doc = document();
     if (!doc || ctx.settings.writable === false) throw new HttpError('模型配置暂不可写入', 503);
-    if (!fixedAddress(profile(doc)?.baseURL)) throw new HttpError('当前 RouterGo 使用自定义 API 地址。请先在模型设置切回 RouterGo 官方地址', 409);
     return doc;
   }
 
@@ -102,17 +104,20 @@ function createConnectionAccount(ctx, providerId, { fetcher, discover, now, mode
     return { prior, result: reconcileRouterGoModels(existing, models, prior, protectedIds) };
   }
 
-  async function runSync(ref) {
+  async function runSync(ref, baseURL) {
     const key = await resolve(ref);
     if (!key) throw new HttpError('RouterGo 模型同步需要可用的账号凭据', 409);
-    const models = await discover(key, lifetime.signal).catch(() => { throw new HttpError('暂时无法同步 RouterGo 模型，已保留现有列表', 502); });
+    const models = await discover(key, lifetime.signal, baseURL).catch(() => { throw new HttpError('暂时无法同步 RouterGo 模型，已保留现有列表', 502); });
     return modelState.lock(ref, async () => {
       lifetime.signal.throwIfAborted();
       const doc = writableDocument();
-      if (profile(doc)?.apiKeyEnv !== ref || await resolve(ref) !== key) throw new HttpError('RouterGo 凭据已变更，请重新同步', 409);
+      const configured = profile(doc);
+      if (configured?.apiKeyEnv !== ref || normalizeRouterGoBaseURL(configured.baseURL) !== baseURL || await resolve(ref) !== key) {
+        throw new HttpError('RouterGo 地址或凭据已变更，请重新同步', 409);
+      }
       const { prior, result } = await modelChanges(doc, models, ref);
       lifetime.signal.throwIfAborted();
-      const ops = accountFieldOps(profile(doc));
+      const ops = accountFieldOps(configured, baseURL);
       if (Object.values(result.changes).some(Boolean)) ops.push(set('models', result.next));
       await modelState.commit(ref, prior, result, async () => {
         if (ops.length) await ctx.settings.mutate(namespace, ops, doc.revision);
@@ -122,29 +127,36 @@ function createConnectionAccount(ctx, providerId, { fetcher, discover, now, mode
   }
 
   async function sync(force = false) {
-    if (syncInFlight) return syncInFlight;
     const configured = profile(document());
     const ref = configured?.apiKeyEnv;
-    if (!isRouterGoAccountReference(ref) || !fixedAddress(configured.baseURL)) return { state: 'disconnected' };
+    if (!isRouterGoAccountReference(ref)) return { state: 'disconnected' };
+    const baseURL = accountBaseURL(configured.baseURL);
     if (current?.applying) return { state: 'busy' };
-    if (lastSync?.ref === ref && now() - lastSync.at < (force ? lastSync.error ? 0 : 2000 : syncInterval)) {
+    if (syncInFlight) {
+      if (syncInFlight.ref === ref && syncInFlight.baseURL === baseURL) return syncInFlight.promise;
+      await syncInFlight.promise.catch(() => {});
+      return sync(force);
+    }
+    if (lastSync?.ref === ref && lastSync.baseURL === baseURL && now() - lastSync.at < (force ? lastSync.error ? 0 : 2000 : syncInterval)) {
       if (lastSync.error) throw lastSync.error;
       return { ...lastSync.result, state: 'recent' };
     }
-    syncInFlight = runSync(ref).then(result => {
-      lastSync = { ref, at: now(), result };
+    const promise = runSync(ref, baseURL).then(result => {
+      lastSync = { ref, baseURL, at: now(), result };
       return result;
     }, error => {
       const reason = error instanceof HttpError ? error : new HttpError('RouterGo 模型同步失败，已保留现有列表，请重试', 409);
-      lastSync = { ref, at: now(), error: reason };
+      lastSync = { ref, baseURL, at: now(), error: reason };
       throw reason;
     });
-    try { return await syncInFlight; }
+    syncInFlight = { ref, baseURL, promise };
+    try { return await promise; }
     finally { syncInFlight = undefined; }
   }
 
-  async function start(displayName, signal) {
+  async function start(displayName, requestedBaseURL, signal) {
     const previous = profile(writableDocument());
+    const baseURL = accountBaseURL(previous ? previous.baseURL : requestedBaseURL);
     const name = displayName?.trim() || routerGo.name;
     if (!validText(name, 128)) throw new HttpError('RouterGo 显示名称无效');
     if (starting || current?.applying) throw new HttpError('正在处理 RouterGo 授权，请稍后重试', 409);
@@ -160,7 +172,7 @@ function createConnectionAccount(ctx, providerId, { fetcher, discover, now, mode
         || !Number.isInteger(expires) || expires < 1 || expires > 1800 || !Number.isInteger(interval) || interval < 1 || interval > 60) {
         throw new HttpError('RouterGo 授权信息无效', 502);
       }
-      const session = { id: randomUUID(), deviceCode, interval, nextPollAt: now() + interval * 1000, name,
+      const session = { id: randomUUID(), deviceCode, interval, nextPollAt: now() + interval * 1000, name, baseURL,
         hadProfile: !!previous, previousRef: previous?.apiKeyEnv };
       current = session;
       expire(session, expires);
@@ -211,12 +223,10 @@ function createConnectionAccount(ctx, providerId, { fetcher, discover, now, mode
     const { apiKey, token, view } = session.approved;
     session.applying = true;
     try {
-      await syncInFlight?.catch(() => {});
-      const models = await discover(apiKey, signal).catch(() => { throw new HttpError('暂时无法获取该账号的 RouterGo 模型，请重试', 502); });
-      if (!models.length) throw new HttpError('该账号暂无可通过 API 调用的模型，请检查账号权限后重试', 422);
-      requireSession(id);
+      await syncInFlight?.promise.catch(() => {});
       const doc = writableDocument(), previous = profile(doc);
-      if (!!previous !== session.hadProfile || previous?.apiKeyEnv !== session.previousRef) {
+      if (!!previous !== session.hadProfile || previous?.apiKeyEnv !== session.previousRef
+        || previous && normalizeRouterGoBaseURL(previous.baseURL) !== session.baseURL) {
         throw new HttpError('RouterGo 连接已变更，请重新登录', 409);
       }
       const oldRef = previous ? previous.apiKeyEnv || manualRef : undefined;
@@ -225,6 +235,9 @@ function createConnectionAccount(ctx, providerId, { fetcher, discover, now, mode
         view.requireSwitch = true;
         throw new HttpError('当前 RouterGo 已有凭据。确认使用账号凭据后再保存', 409, 'switch_required');
       }
+      const models = await discover(apiKey, signal, session.baseURL).catch(() => { throw new HttpError('暂时无法获取该账号的 RouterGo 模型，请重试', 502); });
+      if (!models.length) throw new HttpError('该账号暂无可通过 API 调用的模型，请检查账号权限后重试', 422);
+      requireSession(id);
       const sameKey = isRouterGoAccountReference(oldRef) && previousKey === apiKey;
       const keyRef = sameKey ? oldRef : 'BENCHGO_ROUTERGO_KEY_' + randomUUID().replaceAll('-', '');
       let changes;
@@ -234,11 +247,11 @@ function createConnectionAccount(ctx, providerId, { fetcher, discover, now, mode
           changes = result.changes;
           const changed = Object.values(changes).some(Boolean);
           const ops = previous ? [
-            ...accountFieldOps(previous),
+            ...accountFieldOps(previous, session.baseURL),
             ...(sameKey ? [] : [set('apiKeyEnv', keyRef)]),
             ...(changed ? [set('models', result.next)] : []),
           ] : [{ op: 'set', path: providerPath, value: {
-            ...accountFields, displayName: session.name, api: routerGo.protocol, apiKeyEnv: keyRef, models: result.next,
+            baseURL: session.baseURL, displayName: session.name, api: routerGo.protocol, apiKeyEnv: keyRef, models: result.next,
           } }];
           requireSession(id);
           if (!sameKey) await ctx.credentials.set(keyRef, apiKey);
@@ -255,7 +268,7 @@ function createConnectionAccount(ctx, providerId, { fetcher, discover, now, mode
         throw new HttpError('RouterGo 配置保存失败。请刷新模型设置后重试', 409);
       }
       clear();
-      lastSync = { ref: keyRef, at: now(), result: { state: 'synced', ...changes } };
+      lastSync = { ref: keyRef, baseURL: session.baseURL, at: now(), result: { state: 'synced', ...changes } };
       return { state: 'connected', account: view.account, imported: changes.added };
     } finally {
       session.applying = false;
@@ -265,7 +278,7 @@ function createConnectionAccount(ctx, providerId, { fetcher, discover, now, mode
 
   async function status(signal) {
     const previous = profile(document());
-    if (!isRouterGoAccountReference(previous?.apiKeyEnv) || !fixedAddress(previous.baseURL)) return { state: 'disconnected' };
+    if (!isRouterGoAccountReference(previous?.apiKeyEnv)) return { state: 'disconnected' };
     const [apiKey, token] = await Promise.all([resolve(previous.apiKeyEnv), resolve(tokenRef(previous.apiKeyEnv))]);
     if (!apiKey) return { state: 'disconnected' };
     if (!token) return { state: 'key-only' };
@@ -279,7 +292,7 @@ function createConnectionAccount(ctx, providerId, { fetcher, discover, now, mode
       case 'status': return status(signal);
       case 'start': {
         if (input.displayName !== undefined && typeof input.displayName !== 'string') throw new HttpError('RouterGo 显示名称无效');
-        return start(input.displayName, signal);
+        return start(input.displayName, input.baseURL, signal);
       }
       case 'poll': return poll(input.id, signal);
       case 'save': return save(input.id, input.replace, signal);

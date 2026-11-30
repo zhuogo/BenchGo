@@ -1,3 +1,4 @@
+import { ScopedToolRegistry } from './scoped-tool-registry.mjs';
 import { hostRootContext } from '../../base/shared/host-root-context.mjs';
 import { fallbackCallSignature } from './model-fallback.mjs';
 import { isChatUserMessage } from './question-reply.mjs';
@@ -6,44 +7,39 @@ import { isChatUserMessage } from './question-reply.mjs';
 // Interaction and Schedule tools remain the Router's own coordination operations.
 const coordination = new Set(['ask_user_question', 'schedule_create', 'schedule_list', 'schedule_update', 'schedule_delete']);
 const refreshingRestrictions = new WeakSet();
-const contextDescriptions = {
-  context_status: 'Read estimated current context usage and window capacity when needed to decide whether to compact. The estimate adjusts the latest provider usage for tracked history changes, or uses history alone before the first usage sample. Routine checks after every step are unnecessary.',
-  compact_now: 'Compact older conversation history when remaining capacity may not comfortably fit upcoming work, preferably at a safe task boundary. Compaction may call a model, take time, and lose details; avoid unnecessary or speculative calls. It may do nothing if there is not enough compactable history.',
-};
+const toolAvailability = new WeakMap();
+
+export function registerRouterTool(tools, definition, available) {
+  toolAvailability.set(definition, available);
+  return tools.register(definition);
+}
 const denied = name => Object.assign(new Error(`Router 不直接执行 ${name}；调查、文件和执行操作统一使用 assistant_delegate；远端资源通过 deviceId 选择执行设备，业务工单始终由本机持有，不需要额外询问是否创建任务。提问选项（ask_user_question）与定时任务可直接使用。`), { code: 'ROUTER_TASK_REQUIRED' });
 
 /** Capture definitions so a later same-name registration cannot inherit trust. */
 export function captureRouterTools(tools, agent) {
-  return new Map(tools.schemas(agent).map(({ name }) => [name, tools.get(name, agent)]));
+  return new Map(tools.getAll(agent).map(definition => [definition.name, definition]));
 }
 
 /** Keep Router coordination separate from Worker environment execution. */
-export function installRouterPermissionGate(scope, { agent, inherited, controlled, executor, toolsClosed = () => false }) {
+export function installRouterPermissionGate(scope, { agent, registry, inherited, controlled, toolsClosed = () => false, toolEnabled = () => true }) {
   const approved = new Set();
   for (const [name, definition] of controlled) {
     if (inherited.get(name) !== definition) approved.add(definition);
   }
-  const contextTools = () => scope.get?.('benchgoEfficiency')?.contextTools?.() ?? [];
-  const permits = (name, definition) => Boolean(!toolsClosed() && definition && (coordination.has(name)
+  const contextTools = () => scope.get?.('benchgoEfficiency')?.contextTools?.({ registered: true }) ?? [];
+  const permits = (name, definition) => Boolean(!toolsClosed() && definition && toolEnabled(name)
+    && (toolAvailability.get(definition)?.(agent) ?? true) && (coordination.has(name)
     || approved.has(definition)
     || contextTools().some(row => row.name === name && row.definition === definition)));
-  const permittedDefinitions = definitions => definitions.filter(definition => permits(definition.name, definition));
-  // Agent-local preset tools bypass official inherited restrictions, so apply
-  // the same boundary to model schemas and dispatch, including nested calls.
-  if (executor) scope.tools.setExecutor({
-    ...(executor.sections ? { sections: executor.sections } : {}),
-    describe: definitions => {
-      const description = executor.describe(permittedDefinitions(definitions));
-      const owned = new Set(contextTools().filter(row => definitions.includes(row.definition)).map(row => row.name));
-      return { ...description, schemas: description.schemas.map(schema => owned.has(schema.name) && contextDescriptions[schema.name]
-        ? { ...schema, description: contextDescriptions[schema.name] } : schema) };
-    },
-    execute: input => executor.execute(input),
-  });
+  // Scope-local tools bypass inherited masks. Filter the root by definition identity.
+  const permitsDefinition = definition => permits(definition.name, definition);
+  if (registry) registry.permits = permitsDefinition;
+  else scope.tools.setRoot?.(new ScopedToolRegistry(permitsDefinition));
   scope.on('system-prompt/assemble', async (_assembly, context, next) => {
     const presentation = await next();
     if (context.scope !== agent) return presentation;
-    const names = new Set(permittedDefinitions(scope.tools.definitions(agent, context.toolSet)).map(tool => tool.name));
+    const declarations = context.toolStep?.declarations ?? scope.tools.getAll(agent);
+    const names = new Set(declarations.map(tool => tool.name));
     const hasOps = [...names].some(name => name.startsWith('ops_'));
     const hasExecution = hasOps || names.has('pwsh') || names.has('bash');
     const relevant = section => {
@@ -102,7 +98,7 @@ export function installRouterPermissionGate(scope, { agent, inherited, controlle
     // Shared dispatch can deliver another agent's call here. Its own scope
     // decides its permissions; this Router must not limit a Worker or sibling.
     if (execution.agent !== agent) return next();
-    const definition = scope.tools.get(execution.name, execution.agent, execution.toolSet);
+    const { definition } = execution;
     if (!permits(execution.name, definition)) throw denied(execution.name);
     return next();
   });

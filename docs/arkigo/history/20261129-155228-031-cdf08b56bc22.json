@@ -1,0 +1,14 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T15:52:28.031Z",
+  "by": "codex",
+  "reason": "登记技能库界面改版并引用统一技能管理设计",
+  "base": "9764b4a5f1a9",
+  "result": "cdf08b56bc22",
+  "changes": [
+    {
+      "op": "add",
+      "id": "models.skills.library"
+    }
+  ]
+}

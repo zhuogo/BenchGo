@@ -4,7 +4,7 @@ import { workerTimeContext } from '../../base/shared/worker-time.mjs';
 import { mkdir } from 'node:fs/promises';
 import { resolve, relative, isAbsolute, sep } from 'node:path';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
-import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native';
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native';
 import { installWorkerSubagents } from './worker-subagents.mjs';
 import { installWorkerProgressPrompt } from './worker-progress.mjs';
 import { installWorkerMedia, workerMediaReport } from './worker-media.mjs';
@@ -93,7 +93,7 @@ export function createAssignmentExecutor({ ctx, database, workspaceRoot, readPol
       const setup = async (scope, agent) => {
         // Use the host-linked official package so worker dispatch shares the
         // host's Cordis scope registry.
-        scope.tools?.setExecutor?.(new NativeToolExecutor(scope));
+        scope.tools?.setRoot?.(new NativeToolRegistry());
         scope.on('tools/pre-execute', (execution, next) => {
           if (execution.agent === agent && taskExecutionBlocked(database.getTask(assignment.taskId)))
             return { kind: 'deny', reason: '任务已暂停、停止或结束', info: { code: 'ABORTED_BEFORE_DISPATCH' } };
@@ -155,7 +155,7 @@ export function createAssignmentExecutor({ ctx, database, workspaceRoot, readPol
         };
         installProjectRules(scope, agent);
         installWorkerProgressPrompt(scope);
-        installWorkerMedia(scope, ctx, agent, task.mandate.source, task.mandate.instruction);
+        await installWorkerMedia(scope, ctx, agent, task.mandate.source, task.mandate.instruction);
         scope.systemPrompt.section({ name: 'deployment:persona-prefix', order: -1000, interpolate: false, text: 'You are a BenchGo task worker.' });
         scope.systemPrompt.section({ name: 'deployment:persona-suffix', order: 1000, interpolate: false, text: '' });
         const inbox = installSubscriptionInbox(scope, agent, { database, assignment, run, onTaskTitleChanged });

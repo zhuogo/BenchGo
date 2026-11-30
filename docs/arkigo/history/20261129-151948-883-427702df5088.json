@@ -1,0 +1,18 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T15:19:48.883Z",
+  "by": "codex",
+  "reason": "落实用户确认的会话归属性能与隐私边界",
+  "base": "719244b38e46",
+  "result": "427702df5088",
+  "changes": [
+    {
+      "op": "add",
+      "id": "workbench.session-role"
+    },
+    {
+      "op": "add",
+      "id": "workbench.session-role-check"
+    }
+  ]
+}

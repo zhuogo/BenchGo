@@ -17,7 +17,7 @@ export async function mountCompaction(ctx, _config = {}, { load = () => import('
   if (definitions.some(row => !row.definition)) { await fiber.dispose(); throw new Error('上下文工具注册未完成'); }
   let disposed = false;
   return {
-    contextTools: () => disposed ? [] : definitions.filter(row => tools.get(row.name) === row.definition),
+    contextTools: ({ registered = false } = {}) => disposed ? [] : registered ? definitions : definitions.filter(row => tools.get(row.name) === row.definition),
     diagnose(agent) {
       const compaction = service(ctx, 'compaction') ?? service(ctx, 'agentPresets')?.serviceFor?.(agent, 'compaction');
       return {

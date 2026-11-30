@@ -67,12 +67,12 @@ test('performance diagnostics render every state in both themes and export real 
     // Use the pinned official components directly when workspace lib outputs are absent.
     build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
     build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `
-      export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/Tooltip.tsx';
-      export {Switch} from './deepseek-harness/packages/client/ui-primitives/src/Switch.tsx';
-      export {writeClipboard} from './deepseek-harness/packages/client/ui-primitives/src/clipboard.ts';
-      export {ConnectionIndicator} from './deepseek-harness/packages/client/ui-primitives/src/ConnectionIndicator.tsx';
-      export {useModalLayer} from './deepseek-harness/packages/client/ui-primitives/src/useModalLayer.ts';
-      export * from './deepseek-harness/packages/client/ui-primitives/src/icons/index.tsx';
+      export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx';
+      export {Switch} from './deepseek-harness/packages/client/ui-primitives/src/client/Switch.tsx';
+      export {writeClipboard} from './deepseek-harness/packages/client/ui-primitives/src/client/clipboard.ts';
+      export {ConnectionIndicator} from './deepseek-harness/packages/client/ui-primitives/src/client/ConnectionIndicator.tsx';
+      export {useModalLayer} from './deepseek-harness/packages/client/ui-primitives/src/client/useModalLayer.ts';
+      export * from './deepseek-harness/packages/client/ui-primitives/src/client/icons/index.tsx';
     ` }));
   } }, shellUi(), sharedUiStyles()], loader: { '.css': 'text', '.module.css': 'local-css' }, define: { 'process.env.NODE_ENV': '"production"' }, outdir: join(root, 'artifacts/unused-diagnostics-settings-test'), logLevel: 'silent' });
   const js = bundle.outputFiles.find(file => file.path.endsWith('.js')).text;

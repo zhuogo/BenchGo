@@ -98,7 +98,7 @@ export async function mountTooling(ctx, commander, providers, options = {}) {
       case 'toolConfig': return { config: await runtimeSettings.get(input.tool) };
       case 'saveToolConfig': return { config: await runtimeSettings.save(input.tool, input.config, input.changedFields) };
       case 'providers': return { providers: await providers.list() };
-      case 'models': return { models: await providers.models(input.providerId, signal) };
+      case 'models': return { models: await providers.models(input.providerId, signal, { cache: input.cache === true, refresh: input.refresh === true }) };
       case 'deepSeekModels': {
         const provider = ctx.llm.listConfigurableProviders().find(row => row.settingsNs === 'llm-deepseek' && row.provider === input.providerId);
         if (!provider) throw Object.assign(Error('DeepSeek 连接不可用'), { status: 404 });

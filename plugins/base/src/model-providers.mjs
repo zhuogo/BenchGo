@@ -4,6 +4,9 @@ import { builtinProvider, isRouterGo, routerGo } from '../shared/builtin-provide
 import { isModelCapability, normalizeModelCapabilities, structuredCapabilities } from '../shared/model-capabilities.mjs';
 
 const LIMIT = 4 * 1024 * 1024;
+const CATALOG_TTL = 30_000;
+const routeIdentityFields = ['baseURL', 'protocol', 'credentialRef', 'apiKey'];
+const sameRoute = (left, right) => routeIdentityFields.every(key => left[key] === right[key]);
 const forbidden = new Set(['__proto__', 'constructor', 'prototype']);
 class ProviderError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
 
@@ -106,6 +109,18 @@ async function discover(config, signal) {
   return rows;
 }
 
+async function waitForCatalog(pending, signal) {
+  if (!signal) return pending;
+  signal.throwIfAborted();
+  let abort;
+  try {
+    return await Promise.race([pending, new Promise((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+    })]);
+  } finally { signal.removeEventListener('abort', abort); }
+}
+
 function catalogModels(rows, publicRows, labels, apiKey) {
   const seen = new Set(), models = [];
   for (const row of rows) {
@@ -117,8 +132,8 @@ function catalogModels(rows, publicRows, labels, apiKey) {
 }
 
 /** A new account credential has no provider profile until discovery succeeds. */
-export async function discoverRouterGoModels(apiKey, signal) {
-  const [rows, publicRows] = await Promise.all([discover({ baseURL: routerGo.baseURL, apiKey }, signal), routerGoProfiles()]);
+export async function discoverRouterGoModels(apiKey, signal, baseURL = routerGo.baseURL) {
+  const [rows, publicRows] = await Promise.all([discover({ baseURL, apiKey }, signal), routerGoProfiles()]);
   const models = catalogModels(rows, publicRows, undefined, apiKey);
   if (rows.length && !models.length) throw new ProviderError('RouterGo model service returned invalid model IDs', 502);
   return models;
@@ -128,6 +143,7 @@ export function createModelProviders(ctx, { directory = ctx.get?.('benchgo')?.di
   const entries = () => ctx.llm.listConfigurableProviders();
   const overrides = createModelCapabilitySettings(directory);
   const routerGoModels = new Map();
+  const discoveredModels = new Map();
   const requireProvider = id => {
     const row = entries().find(entry => entry.provider === id);
     if (!row) throw new ProviderError('Provider is not configured', 404);
@@ -137,6 +153,7 @@ export function createModelProviders(ctx, { directory = ctx.get?.('benchgo')?.di
   const profile = entry => pathValue(document(entry.settingsNs)?.value, entry.settingsPath) || {};
   const address = (entry, value) => value.baseURL || entry.defaultBaseURL || '';
   const protocol = (entry, value) => value.api || value.protocol || entry.protocol || null;
+  const displayName = (entry, value) => value.displayName || builtinProvider(entry.provider)?.name || entry.displayName;
   const credentialRefs = (entry, value) => (value.apiKeyEnv ? [value.apiKeyEnv] : (entry.nativeAuth?.env || []).filter(ref => /api[_-]?key/iu.test(ref))).filter(ref => !/oauth/iu.test(ref));
   const credential = async (entry, value) => {
     for (const ref of credentialRefs(entry, value)) {
@@ -150,10 +167,32 @@ export function createModelProviders(ctx, { directory = ctx.get?.('benchgo')?.di
       id: entry.provider,
       authMode: configured ? 'api' : 'unconfigured',
       configured,
-      ...(isManagedRouterGo(entry.provider, address(entry, value), value.apiKeyEnv) ? { managedRouterGo: true } : {}),
+      ...(isManagedRouterGo(entry.provider, value.apiKeyEnv) ? { managedRouterGo: true } : {}),
       modelProtocol: modelProtocol(protocol(entry, value)),
     };
   };
+  function discoverCached(id, config, signal, refresh) {
+    const now = Date.now();
+    for (const [providerId, cached] of discoveredModels) {
+      if (cached.expires <= now) discoveredModels.delete(providerId);
+    }
+    let cached = discoveredModels.get(id);
+    if (!cached || !sameRoute(cached.config, config) || (refresh && cached.expires !== Infinity)) {
+      const entry = { config, expires: Infinity };
+      // The shared fetch has its own deadline. Closing one picker only stops its own wait.
+      entry.rows = discover(config).then(rows => {
+        entry.expires = Date.now() + CATALOG_TTL;
+        return rows;
+      }).catch(error => {
+        if (discoveredModels.get(id) === entry) discoveredModels.delete(id);
+        throw error;
+      });
+      discoveredModels.set(id, entry);
+      if (discoveredModels.size > 16) discoveredModels.delete(discoveredModels.keys().next().value);
+      cached = entry;
+    }
+    return waitForCatalog(cached.rows, signal);
+  }
   const service = {
     async list() {
       // describe() projects every plugin schema/config; do it once per directory read.
@@ -161,7 +200,7 @@ export function createModelProviders(ctx, { directory = ctx.get?.('benchgo')?.di
       const list = await Promise.all(entries().map(async entry => {
         const value = pathValue(documents.get(entry.settingsNs), entry.settingsPath) || {}, baseURL = address(entry, value), identity = await access(entry, value);
         if (!baseURL || !identity.configured) return null;
-        return { ...identity, name: value.displayName || builtinProvider(entry.provider)?.name || entry.displayName || entry.provider, baseURL: endpoint(baseURL), protocol: protocol(entry, value), ...(entry.declared === true && !builtinProvider(entry.provider) ? { declared: true } : {}) };
+        return { ...identity, name: displayName(entry, value) || entry.provider, baseURL: endpoint(baseURL), protocol: protocol(entry, value), ...(entry.declared === true && !builtinProvider(entry.provider) ? { declared: true } : {}) };
       }));
       return list.filter(Boolean).sort((a, b) => Number(isRouterGo(b.id)) - Number(isRouterGo(a.id)) || a.name.localeCompare(b.name));
     },
@@ -180,14 +219,14 @@ export function createModelProviders(ctx, { directory = ctx.get?.('benchgo')?.di
       if (credentials && !auth) throw new ProviderError('Provider API credential is not configured', 409);
       const wire = protocol(entry, value);
       const baseURL = endpoint(address(entry, value));
-      return { baseURL, protocol: wire, modelProtocol: modelProtocol(wire), credentialRef: auth?.ref ?? credentialRefs(entry, value).join('|'), ...(isManagedRouterGo(id, baseURL, value.apiKeyEnv) ? { managedRouterGo: true } : {}), ...(auth ? { apiKey: auth.value } : {}) };
+      return { baseURL, protocol: wire, name: displayName(entry, value), modelProtocol: modelProtocol(wire), credentialRef: auth?.ref ?? credentialRefs(entry, value).join('|'), ...(isManagedRouterGo(id, value.apiKeyEnv) ? { managedRouterGo: true } : {}), ...(auth ? { apiKey: auth.value } : {}) };
     },
     async routerGoProtocolModels(id) {
       const config = await service.describeRoute(id);
       if (!config.managedRouterGo) throw new ProviderError('RouterGo account is not connected', 409);
       let current = routerGoModels.get(id);
-      if (current?.credentialRef !== config.credentialRef || current?.apiKey !== config.apiKey || current.expires <= Date.now()) {
-        current = { credentialRef: config.credentialRef, apiKey: config.apiKey, expires: Infinity };
+      if (current?.credentialRef !== config.credentialRef || current?.apiKey !== config.apiKey || current.baseURL !== config.baseURL || current.expires <= Date.now()) {
+        current = { credentialRef: config.credentialRef, apiKey: config.apiKey, baseURL: config.baseURL, expires: Infinity };
         const pending = current;
         current.models = discover(config).then(rows => new Map(catalogModels(rows, undefined, undefined, config.apiKey).map(row => [row.id, row]))).then(models => {
           pending.expires = Date.now() + 30_000;
@@ -200,7 +239,7 @@ export function createModelProviders(ctx, { directory = ctx.get?.('benchgo')?.di
       }
       const [models, labels] = await Promise.all([current.models, overrides.list(id)]);
       const latest = await service.describeRoute(id);
-      if (!latest.managedRouterGo || latest.credentialRef !== current.credentialRef || latest.apiKey !== current.apiKey) throw new ProviderError('Provider changed; refresh the model list again', 409);
+      if (!latest.managedRouterGo || latest.credentialRef !== current.credentialRef || latest.apiKey !== current.apiKey || latest.baseURL !== current.baseURL) throw new ProviderError('Provider changed; refresh the model list again', 409);
       if (!labels.length) return models;
       const effective = new Map(models);
       for (const { modelId, capabilities } of labels) {
@@ -212,11 +251,13 @@ export function createModelProviders(ctx, { directory = ctx.get?.('benchgo')?.di
       }
       return effective;
     },
-    async models(id, signal) {
+    async models(id, signal, { cache = false, refresh = false } = {}) {
+      signal?.throwIfAborted();
       const config = await service.describeRoute(id);
+      signal?.throwIfAborted();
       const configuredModels = profile(requireProvider(id)).models;
       const configured = !config.managedRouterGo && Array.isArray(configuredModels) ? configuredModels : [];
-      const catalog = discover(config, signal).catch(error => {
+      const catalog = (cache ? discoverCached(id, config, signal, refresh) : discover(config, signal)).catch(error => {
         if (!configured.length) throw error;
         signal?.throwIfAborted();
         return [];
@@ -224,12 +265,12 @@ export function createModelProviders(ctx, { directory = ctx.get?.('benchgo')?.di
       const [rows, labels, publicRows] = await Promise.all([
         catalog,
         overrides.list(id),
-        (isRouterGo(id) && config.baseURL === routerGo.baseURL) || configured.length > 0
+        config.managedRouterGo || (isRouterGo(id) && config.baseURL === routerGo.baseURL) || configured.length > 0
           ? routerGoProfiles() : undefined,
       ]);
       signal?.throwIfAborted();
       const current = await service.describeRoute(id).catch(() => null);
-      if (!current || ['baseURL', 'protocol', 'credentialRef', 'apiKey'].some(key => current[key] !== config[key])) throw new ProviderError('Provider changed; refresh the model list again', 409);
+      if (!current || !sameRoute(current, config)) throw new ProviderError('Provider changed; refresh the model list again', 409);
       const listed = new Set(rows.map(row => row?.id));
       const manual = configured.filter(row => row && !listed.has(row.id)).map(row => ({
         id: row.id, name: row.name, input_modalities: row.input ?? row.inputModalities,

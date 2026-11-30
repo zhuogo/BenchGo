@@ -1,0 +1,26 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T08:40:38.106Z",
+  "by": "codex",
+  "reason": "记录浏览器地址栏、设备预览、截图及开发者工具",
+  "base": "989b1d6bb85c",
+  "result": "82a53686967c",
+  "changes": [
+    {
+      "op": "add",
+      "id": "workbench.session.browser-tools"
+    },
+    {
+      "op": "add",
+      "id": "workbench.session.browser-tools-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.session.browser-tools-check",
+        "to": "workbench.session.browser-tools",
+        "type": "verifies"
+      }
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T17:16:41.165Z",
+  "by": "codex",
+  "reason": "登记 Windows 安装包和 Office 冒烟验收，以及 Android 构建结果",
+  "base": "cabcd3c9c4bf",
+  "result": "6f574482a20f",
+  "changes": [
+    {
+      "op": "update",
+      "id": "release.upstream-alpha3",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "release.upstream-alpha3",
+        "type": "rule",
+        "title": "升级至官方最新引擎并适配",
+        "summary": "同步官方 master 与 Git pin，迁移并验证 BenchGo。",
+        "parent": "release",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "从官方 origin/master 获取最新提交，迁移工具、客户端和桌面打包对接，验证现有配置和会话。",
+          "when": "本次更新 DeepSeek Harness 时。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "用户确认本次 Office、引擎和 IM 的更新方向。"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T16:25:54.732Z",
+              "hash": "c43f60f066c17eb4854d3264e4df3696352daf4642fc688dab9b1dbc41581464",
+              "path": "upstream.json"
+            },
+            {
+              "checkedAt": "2026-11-29T16:25:54.732Z",
+              "hash": "14226f8fe91177efdbdfec45a959a3b500fda73d87b79850fc288000dab8c29f",
+              "path": "scripts/desktop/package-windows.mjs"
+            },
+            {
+              "checkedAt": "2026-11-29T16:25:54.732Z",
+              "hash": "494c313864f84bdc916231019bfd0db402d0581b21c6a2d32f6a36c88e2745ea",
+              "path": "scripts/desktop/package-macos.mjs"
+            },
+            {
+              "checkedAt": "2026-11-29T16:25:54.732Z",
+              "hash": "2e7ed41fbaf55a6270ca58f11b1c44a128597fa2fde40fe8ecfb3f18db8e1073",
+              "path": "plugins/base/efficiency/src/ops.mjs"
+            },
+            {
+              "checkedAt": "2026-11-29T16:25:54.732Z",
+              "hash": "4fb1239a7eae700e6e3751507d0f5b4f3ebbb5e85b75591edef46863a9239d74",
+              "path": "plugins/superagent/src/scoped-tool-registry.mjs"
+            }
+          ],
+          "note": "已同步官方 master 和子模块，迁移工具注册、客户端、模型设置、Router 会话和桌面打包。定向回归、官方构建、Windows 原生 Office 转换通过。dsh-ops 增强工具等待新版注册接口支持，继续使用官方执行工具。",
+          "status": "partial"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.office-preview",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "workbench.office-preview",
+        "type": "rule",
+        "title": "默认使用官方 Office 预览",
+        "summary": "桌面默认开启官方原生预览，网页和远端沿用官方可用的回退。",
+        "parent": "workbench",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "复用官方渲染并移除自维护的 Office 渲染器，安装后直接使用。",
+          "when": "打开受授权的 Office 文件时。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "用户确认本次 Office、引擎和 IM 的更新方向。"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T15:43:55.431Z",
+              "hash": "41958fcb932ffed50728a97730c1f008df1f7333cf61dd877990b640e4575ee6",
+              "path": "plugins/base/shared/plugin-install.mjs"
+            },
+            {
+              "checkedAt": "2026-11-29T15:43:55.431Z",
+              "hash": "962aa76324e30d5f939aa6f5136c4b4367ca17202e87ec8765963d68978997ef",
+              "path": "plugins/base/workbench/client/previews.jsx"
+            },
+            {
+              "checkedAt": "2026-11-29T15:43:55.431Z",
+              "hash": "cbcc1cc7101d1da00d52a71c75723486d234aa54aec347263f8abc3db1eacaac",
+              "path": "plugins/superagent/client/artifacts.jsx"
+            }
+          ],
+          "note": "Windows 和 macOS 桌面安装档首次配置默认开启官方 Office 组合包，保留用户关闭选择。项目文件和具备会话资源授权的产物进入官方只读预览。已验证路由、安装配置和 Windows 官方转换，图形交互与 macOS 实机待验收。",
+          "status": "implemented"
+        }
+      }
+    }
+  ]
+}

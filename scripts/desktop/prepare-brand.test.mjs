@@ -21,6 +21,7 @@ for (const newline of ['\n', '\r\n']) test('installer migration retains register
   ].join(newline);
   await writeFile(join(source, 'path.nsh'), contents);
   await writeFile(join(source, 'pages.nsh'), 'unchanged');
+  await writeFile(join(source, 'uninstall.nsh'), 'File "${__FILEDIR__}\\..\\scripts\\command-path.ps1"');
   await writeFile(join(source, 'window-frame.cpp'), 'not an include');
   await prepareInstallerSources(root, output);
   const prepared = await readFile(join(output, 'path.nsh'), 'utf8');
@@ -28,6 +29,7 @@ for (const newline of ['\n', '\r\n']) test('installer migration retains register
   assert.ok(prepared.includes('${If} $0 != $INSTDIR\n    ${OrIf} $1 != 1'));
   assert.equal(await readFile(join(source, 'path.nsh'), 'utf8'), contents);
   assert.equal(await readFile(join(output, 'pages.nsh'), 'utf8'), 'unchanged');
+  assert.equal(await readFile(join(output, 'uninstall.nsh'), 'utf8'), `File "${join(root, 'deepseek-harness/apps/desktop/scripts')}\\command-path.ps1"`);
   await assert.rejects(readFile(join(output, 'window-frame.cpp')), { code: 'ENOENT' });
   await writeFile(join(source, 'path.nsh'), 'upstream changed ownership semantics');
   await assert.rejects(prepareInstallerSources(root, output), /ownership check changed/);

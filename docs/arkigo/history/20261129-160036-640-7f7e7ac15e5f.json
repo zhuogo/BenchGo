@@ -1,0 +1,119 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T16:00:36.640Z",
+  "by": "codex",
+  "reason": "修复会话归属设计的文字编码并记录浏览器性能实测",
+  "base": "bdd99a99ab2c",
+  "result": "7f7e7ac15e5f",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.session-role",
+      "fields": [
+        "body.constraint",
+        "body.when",
+        "implementation.evidence",
+        "summary",
+        "title"
+      ],
+      "before": {
+        "id": "workbench.session-role",
+        "type": "rule",
+        "title": "???????",
+        "summary": "???????????????????????????????????",
+        "parent": "workbench",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "????? ID ?????????????????????????????????????????????????????????????????",
+          "when": "???????????"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/02-工作台与Agent/统一选择器.md"
+          },
+          {
+            "kind": "conversation",
+            "ref": "用户确认优化会话归属查询并移除旧查询路径。"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T15:32:26.075Z",
+              "hash": "be0e83e808e35d439cd89dbc4035b2251d0230e395c367f674b31eb3017051d1",
+              "path": "plugins/superagent/src/execution-session.mjs",
+              "symbol": "readSessionOwnership"
+            },
+            {
+              "checkedAt": "2026-11-29T15:32:26.075Z",
+              "hash": "fe218df92d274bd37029a4a1aea9f18ab8574c1b55b5a41264d240da915db6dc",
+              "path": "plugins/superagent/client/session-role-controls.mjs",
+              "symbol": "createSessionRoleDirectory"
+            },
+            {
+              "checkedAt": "2026-11-29T15:32:26.075Z",
+              "hash": "6b0e479ca9f62b37fad396e82c23439b679f1bcf270505be1b664e1d0fea940c",
+              "path": "plugins/superagent/client/session-role-controls.jsx",
+              "symbol": "mountSessionRoleControls"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.session-role-check",
+      "fields": [
+        "body.then",
+        "body.when",
+        "summary",
+        "title",
+        "verification.checkedAt",
+        "verification.note"
+      ],
+      "before": {
+        "id": "workbench.session-role-check",
+        "type": "acceptance",
+        "title": "?????????",
+        "summary": "??????????????????? Router ?????????????",
+        "parent": "workbench",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "then": [
+            "?????????????",
+            "???????????????????",
+            "?????????????????????????????"
+          ],
+          "when": "?????????????????? Router?Worker ???????"
+        },
+        "verification": {
+          "checkedAt": "2026-11-29T15:32:26.075Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/superagent/test/private-router-sessions.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/superagent/test/assistant-fetch-route.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/superagent/test/session-role-controls.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/superagent/test/session-role-controls-layout.test.mjs"
+            }
+          ],
+          "note": "定向运行 56 项通过，覆盖 500 与 5,000 条会话的查询次数、正式 Fetch 路由和浏览器角色保护。桌面实机 P95 待测。",
+          "status": "passed"
+        }
+      }
+    }
+  ]
+}

@@ -71,6 +71,35 @@ test('catalog failures do not expose service payloads or credential-bearing erro
   globalThis.fetch = async () => new Response('x'.repeat(4 * 1024 * 1024 + 1)); await assert.rejects(service.models('routergo'), /4 MiB/);
   globalThis.fetch = async () => new Response('fixture-secret-value'); await assert.rejects(service.models('routergo'), /invalid JSON/);
 });
+
+test('media catalog shares discovery across callers and refreshes after explicit reload or credential changes', async t => {
+  const { service, refs } = fixture();
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const auth = [];
+  const started = Promise.withResolvers();
+  const first = Promise.withResolvers();
+  globalThis.fetch = async (_url, { headers }) => {
+    const count = auth.push(headers.authorization);
+    if (count === 1) { started.resolve(); await first.promise; }
+    return Response.json({ data: [{ id: 'Image/@Opaque', name: 'Image ' + count, capabilities: ['image-generation'] }] });
+  };
+  const read = (signal, refresh = false) => service.models('routergo', signal, { cache: true, refresh });
+  const controller = new AbortController();
+  const cancelled = assert.rejects(read(controller.signal), { name: 'AbortError' });
+  await started.promise;
+  const otherPanel = read();
+  const mention = read();
+  controller.abort();
+  await cancelled;
+  first.resolve();
+  assert.deepEqual((await Promise.all([otherPanel, mention])).map(rows => rows[0].name), ['Image 1', 'Image 1']);
+  assert.equal((await read())[0].name, 'Image 1');
+  assert.equal((await read(undefined, true))[0].name, 'Image 2');
+  refs.set('ROUTER_KEY', 'rotated-fixture-value');
+  assert.equal((await read())[0].name, 'Image 3');
+  assert.deepEqual(auth, ['Bearer fixture-secret-value', 'Bearer fixture-secret-value', 'Bearer rotated-fixture-value']);
+});
 test('voice discovery preserves custom chat model parameters and omits unknown capabilities', async t => {
   const { service, doc } = fixture(), original = globalThis.fetch; t.after(() => { globalThis.fetch = original; });
   doc.value.providers.routergo.models = [{ id: 'chat-custom', contextWindow: 12000, maxTokens: 2000, reasoningEfforts: false, input: ['text', 'image'] }];
@@ -190,7 +219,7 @@ test('RouterGo protocol directory coalesces discovery and rechecks account crede
   refs.set(ref, 'account-test-key');
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(url, 'https://routergo.cn/api/v1/models');
+    assert.equal(url, doc.value.providers.routergo.baseURL + '/models');
     assert.equal(options.headers.authorization, 'Bearer ' + refs.get(ref));
     calls++;
     return Response.json({ data: [{ id: 'Exact/ID', capabilities: ['chat', 'responses'] }] });
@@ -215,8 +244,8 @@ test('RouterGo protocol directory coalesces discovery and rechecks account crede
   await service.routerGoProtocolModels('routergo');
   assert.equal(calls, 2);
   doc.value.providers.routergo.baseURL = 'https://other.example/v1';
-  await assert.rejects(service.routerGoProtocolModels('routergo'), /account is not connected/);
-  assert.equal(calls, 2);
+  assert((await service.routerGoProtocolModels('routergo')).has(modelId));
+  assert.equal(calls, 3);
 });
 
 test('OAuth-only references are not API model providers', async () => {

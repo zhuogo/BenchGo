@@ -127,6 +127,7 @@ async function installExecutionRoleHost(t, ctx) {
   t.after(() => host.fiber.dispose());
   for (const name of ['session', 'session-projection', 'system-prompt', 'tools', 'agent'])
     await host.plugin((await loadHost(`@deepseek-ai/dsh-${name}`)).default);
+  await host.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   await installRoleHost(host);
   for (const name of ['agentPresets', 'permissionPresets', 'sandboxPolicy', 'approval']) ctx[name] = host[name];
   ctx.on ??= (...args) => host.on(...args);
@@ -140,7 +141,7 @@ async function installExecutionRoleHost(t, ctx) {
     agent.session = host.sessions.create(agent.id, { meta: input.meta });
     if (snapshotEvents) agent.session.snapshotEvents = snapshotEvents;
     agent.model ??= { current: () => null, select() {} };
-    fixture.tools.schemas = value => host.get('tools').schemas(value);
+    fixture.tools.getAll = value => host.get('tools').getAll(value);
     agent.ctx = scope.ctx.extend({ ...fixture, get: name => fixture.get?.(name) ?? scope.ctx.get(name) });
     await input.setup(agent.ctx, agent);
   } });

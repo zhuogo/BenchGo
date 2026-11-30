@@ -161,7 +161,7 @@ export async function activateRelease(options) {
   return atomic.withFileLock(join(resolve(options.profile), 'package.json'), () => activateLocked(options, atomic));
 }
 
-async function activateLocked({ profile, release, enabled, appVersion, migrateLegacy = false }, atomic) {
+async function activateLocked({ profile, release, enabled, appVersion, migrateLegacy = false, enableOfficePreview = false }, atomic) {
   profile = resolve(profile);
   const checked = await describeRelease(resolve(release.directory), release.version);
   const manifestPath = join(profile, 'package.json'), manifest = await json(manifestPath);
@@ -181,7 +181,13 @@ async function activateLocked({ profile, release, enabled, appVersion, migrateLe
   manifest.dependencies[checked.bundleName] = `link:${checked.bundlePath.replaceAll('\\', '/')}`;
   manifest.dsh.profile.bundles = selected.filter(name => !isManagedName(name));
   if (wasEnabled) manifest.dsh.profile.bundles.push(checked.bundleName);
-  manifest.dsh.plusInstall = { schemaVersion: 1, version: checked.version, directory: checked.directory, bundleName: checked.bundleName, root: checked.root, appVersion: appVersion ?? before.appVersion ?? null };
+  const officeBundle = '@deepseek-ai/dsh-office-frame-forwarding-bundle';
+  const officePreviewEnrolled = manifest.dsh.plusInstall?.officePreviewEnrolled === true;
+  if (enableOfficePreview && !officePreviewEnrolled && !selected.includes(officeBundle)) {
+    manifest.dsh.profile.bundles.push(officeBundle);
+  }
+  manifest.dsh.plusInstall = { schemaVersion: 1, version: checked.version, directory: checked.directory, bundleName: checked.bundleName, root: checked.root, appVersion: appVersion ?? before.appVersion ?? null,
+    ...(enableOfficePreview || officePreviewEnrolled ? { officePreviewEnrolled: true } : {}) };
   // Native lookup inside the profile wins over the selected bundle's fallback.
   // Only the offline installer may move an old package a running Host can import.
   const shadows = [LEGACY_PLUGIN_PACKAGE, PLUS_PACKAGE].filter((name, index, names) => names.indexOf(name) === index).map(name => ({ name, path: join(profile, 'node_modules', name) }));

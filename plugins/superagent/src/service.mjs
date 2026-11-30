@@ -32,7 +32,7 @@ import { createFeishuAdapter } from './channels/feishu/index.mjs';
 import { createUnifiedChannelIngress } from './channel-ingress.mjs';
 import { createWorkbenchChannelIngress } from './workbench-channel-ingress.mjs';
 import { createChannelSessionHost, registerChannelSessionProjection } from './channel-session.mjs';
-import { readOwnedSessionRole, superagentSessionInventory } from './execution-session.mjs';
+import { readSessionOwnership, superagentSessionInventory } from './execution-session.mjs';
 import { registerAssistantFetchRoute } from './assistant-fetch-route.mjs';
 import { mountIntegrationApi } from './integration-api.mjs';
 import { createExternalActionStore } from './external-action-store.mjs';
@@ -418,9 +418,18 @@ export async function mountAssistant(ctx, commander, providers) {
   watchdogRetryTimer.unref?.();
   const state = async () => ({ config: await store.getConfig(), petExpression: pet.event(), media: await voiceMedia.availability(), profile: await store.getProfile(), memories: await store.listMemories(), state: { ...await store.getState(), notifications: database.notifications().events } });
   const systemFiles = createAssistantSystemFiles({ directory: store.paths.directory, desktop: () => ctx.get?.('sessionController') });
+  const readSessionHeader = async (id, signal) => {
+    const live = ctx.sessions.get(id);
+    if (live) return live.header;
+    const saved = await ctx.sessionPersistence.stat(id, { signal });
+    return ctx.sessions.get(id)?.header ?? saved?.header;
+  };
+  const sessionOwnership = (sessionId, signal = shutdown.signal) => readSessionOwnership({
+    store, sessionId, signal, readHeader: readSessionHeader,
+  });
   const dispatch = createAssistantDispatch({ ctx, store, shutdown, historySearch, readLedger, channelCredentials, database, goals, engine, feishu, feishuStream, channels, personalChannelSources, orchestrationRuntime,
     executionSummaries, projectSchedules, pet, restartFeishu, evaluations, taskChanges, taskManagement, projectTasks, capabilities, management, state,
-    artifacts, auxiliary, systemFiles, skillProvider, workerArchive });
+    artifacts, auxiliary, systemFiles, skillProvider, workerArchive, sessionOwnership });
   ctx.effect(() => registerAssistantFetchRoute({ connection: ctx.connection, dispatch }));
   mountIntegrationApi(ctx, () => !shutdown.signal.aborted && store.connections.read('api').config.enabled);
   for (const [name, handler] of Object.entries(voiceMedia.handlers)) {
@@ -438,7 +447,7 @@ export async function mountAssistant(ctx, commander, providers) {
   ctx.effect(() => ctx.connection.fetch.register({ path: '/api/commander/assistant/artifact', methods: ['GET'], requestBody: 'buffered', fetch: request => artifacts.fetch(request) }));
   ctx.effect(() => ctx.connection.fetch.register({ path: '/api/commander/assistant/system-file', methods: ['GET'], requestBody: 'buffered', fetch: request => systemFiles.fetch(request) }));
   return { store, engine, database, dispatch, dispose,
-    readSessionRole: sessionId => readOwnedSessionRole({ store, sessionId, listSessions: () => ctx.sessionQuery.listSessions() }),
+    readSessionRole: async sessionId => (await sessionOwnership(sessionId)).role,
     async readWorkerModels() {
       const { workerHarness, workerModels } = await store.getConfig();
       return { harness: workerHarness, models: workerModels.map(({ providerId, modelId, options }) => ({

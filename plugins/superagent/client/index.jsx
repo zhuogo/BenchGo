@@ -33,6 +33,8 @@ import { mountSessionRoleControls } from './session-role-controls.jsx';
 import { ApprovalReview, reviewApprovalChildren, mountApprovalReview } from './approval-review.jsx';
 import { AssistantDocuments } from './documents.jsx';
 import { Artifacts } from './artifacts.jsx';
+import { createReplyFileOpener } from './reply-file-navigation.mjs';
+import { activateWorkbenchSessionSurface } from '../../base/workbench/client/session-surface.jsx';
 import { SystemFiles } from './system-files.jsx';
 import { ResourceIcon } from '../../shared/client/resource-icon.jsx';
 import { CustomSelect } from '../../shared/client/custom-select.jsx';
@@ -229,7 +231,7 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
       </div>}
     </div>;
   };
-  return <section className="ba-assistant-section" data-collapsed={!showArchived && !assistantExpanded} aria-label={'\u4e2a\u4eba\u52a9\u7406'}>{!showArchived && <div className="ba-card-row"><div className="ba-assistant-heading"><Hint label={mainLabel}><span className="ba-sidebar-main"><AssistantCard avatarSize={32} pet={config?.pet} name={name} action={mainAction} expression={petExpressionForAction(config?.pet, mainAction)} ariaLabel={mainLabel} current={panel.activePanelId === PANEL && selected === 'main' && selectedTab === 'chat'} onOpen={() => { setMenu(null); openAssistantThread(ctx, 'main'); }} /></span></Hint><Hint label="资源"><Button variant="ghost" type="button" className="ba-assistant-resources" aria-label="打开资源" aria-current={panel.activePanelId === PANEL && selectedTab === 'resources' ? 'page' : undefined} onClick={() => { setMenu(null); openAssistantTab(ctx, 'resources'); }}><UIIcon name="cube" size={16} /></Button></Hint><Hint label={assistantExpanded ? '\u6536\u8d77\u52a9\u624b' : '\u5c55\u5f00\u52a9\u624b'}><Button variant="ghost" type="button" className="ba-assistant-toggle" aria-label={assistantExpanded ? '\u6536\u8d77\u52a9\u624b' : '\u5c55\u5f00\u52a9\u624b'} aria-expanded={assistantExpanded} aria-controls={assistantBodyId} onClick={toggleAssistant}><UIIcon name="chevronDown" size={16} /></Button></Hint></div></div>}<div id={assistantBodyId} className="ba-assistant-body" hidden={!showArchived && !assistantExpanded}><div className="cmd-section-title ba-sidebar-toolbar">{!showArchived && <div className="ba-sidebar-tabs"><SegmentedControl options={[{ value: 'side', label: '旁聊' }, { value: 'im', label: 'IM' }]} value={sidebarList} onChange={selectList} label="会话列表" tabIdPrefix={sidebarTabsId} panelId={sidebarTabsId + '-panel'} /></div>}{!showArchived && !imList && <Hint label="新旁聊"><Button variant="ghost" type="button" className="ba-section-add" aria-label="新建旁聊" disabled={creating} onClick={createThread}><UIIcon name="plus" size={16} /></Button></Hint>}<Button variant="ghost" type="button" className="cmd-section-toggle" aria-label={showArchived ? `${expanded ? '收起' : '展开'}已归档旁聊` : `${expanded ? '收起' : '展开'}${listLabel}`} aria-expanded={expanded} aria-controls={sidebarBodyId} onClick={() => { setExpanded(!expanded); setMenu(null); }}>{showArchived && <span>已归档旁聊</span>}<UIIcon name="chevronDown" size={14} /></Button></div><div id={sidebarTabsId + '-panel'} role={showArchived ? undefined : 'tabpanel'} aria-labelledby={showArchived ? undefined : `${sidebarTabsId}-${sidebarList}`}><div id={sidebarBodyId} className="cmd-section-body ba-sidebar-body" data-open={expanded} inert={!expanded ? '' : undefined}><div className="cmd-section-inner" aria-busy={(listLoading && !listError) || refreshing}>
+  return <section className="ba-assistant-section" data-collapsed={!showArchived && !assistantExpanded} aria-label={'\u4e2a\u4eba\u52a9\u7406'}>{!showArchived && <div className="ba-card-row"><div className="ba-assistant-heading"><Hint label={mainLabel}><span className="ba-sidebar-main"><AssistantCard avatarSize={32} pet={config?.pet} name={name} action={mainAction} expression={petExpressionForAction(config?.pet, mainAction)} ariaLabel={mainLabel} current={panel.activePanelId === PANEL && selected === 'main' && selectedTab === 'chat'} onOpen={() => { setMenu(null); openAssistantThread(ctx, 'main'); }} /></span></Hint><Hint label="资源"><Button variant="ghost" type="button" className="ba-assistant-resources" aria-label="打开资源" aria-current={panel.activePanelId === PANEL && selectedTab === 'resources' ? 'page' : undefined} onClick={() => { setMenu(null); openAssistantTab(ctx, 'resources'); }}><UIIcon name="cube" size={16} /></Button></Hint><Hint label={assistantExpanded ? '\u6536\u8d77\u52a9\u624b' : '\u5c55\u5f00\u52a9\u624b'}><Button variant="ghost" type="button" className="ba-assistant-toggle" aria-label={assistantExpanded ? '\u6536\u8d77\u52a9\u624b' : '\u5c55\u5f00\u52a9\u624b'} aria-expanded={assistantExpanded} aria-controls={assistantBodyId} onClick={toggleAssistant}><UIIcon name="chevronDown" size={16} /></Button></Hint></div></div>}<div id={assistantBodyId} className="ba-assistant-body" hidden={!showArchived && !assistantExpanded}><div className="cmd-section-title ba-sidebar-toolbar">{!showArchived && <div className="ba-sidebar-tabs"><SegmentedControl options={[{ value: 'side', label: '旁聊' }, { value: 'im', label: 'IM' }]} value={sidebarList} onChange={selectList} label="会话列表" tabIdPrefix={sidebarTabsId} panelId={sidebarTabsId + '-panel'} /></div>}{!showArchived && !imList && <Hint label="新旁聊"><Button variant="ghost" type="button" className="ba-section-add" aria-label="新建旁聊" disabled={creating} onClick={createThread}><UIIcon name="plus" size={16} /></Button></Hint>}<Button variant="ghost" type="button" className="cmd-section-toggle" aria-label={showArchived ? `${expanded ? '收起' : '展开'}已归档旁聊` : `${expanded ? '收起' : '展开'}${listLabel}`} aria-expanded={expanded} aria-controls={sidebarBodyId} onClick={() => { setExpanded(!expanded); setMenu(null); }}>{showArchived && <span>已归档旁聊</span>}<UIIcon name="chevronDown" size={14} /></Button></div><div id={sidebarTabsId + '-panel'} role={showArchived ? undefined : 'tabpanel'} aria-labelledby={showArchived ? undefined : `${sidebarTabsId}-${sidebarList}`}><div id={sidebarBodyId} className="cmd-section-body ba-sidebar-body" data-open={expanded} inert={!expanded}><div className="cmd-section-inner" aria-busy={(listLoading && !listError) || refreshing}>
       {visible.map(row)}
       {listLoading && !visible.length && !listError && <Loading label={`正在加载${listLabel}`} compact />}
       {!listLoading && !visible.length && !listError && !error && <div className="ba-sidebar-state" data-kind="empty">{showArchived ? <ResourceState icon="archive" title="暂无归档旁聊" description="归档后的旁聊会保留在这里。" /> : imList ? <ResourceState icon="devices" title={hasConnectedChannels ? '暂无 IM 会话' : '尚未连接渠道'} description={hasConnectedChannels ? '已连接渠道收到消息后，会显示在这里。' : '连接渠道后接收消息，即可在这里查看。'}><Button variant="ghost" type="button" onClick={() => openAssistantTab(ctx, 'connections')}>连接渠道</Button></ResourceState> : <p className="ba-sidebar-quote">“或许你不需要我”</p>}</div>}
@@ -255,6 +257,35 @@ function Studio({ snapshot, ctx, refresh, threadId, SessionProvider, renderSlot,
   const [confirm, confirmation] = useConfirmation();
   const [section, setSection] = useState(documentTabs[requestedTab] ? 'documents' : initialIdentityTab === 'models' ? 'models' : initialSection), [dirtySections, setDirtySections] = useState([]), [taskTab, setTaskTab] = useState('tasks');
   const [systemPreview, setSystemPreview] = useState(false);
+  const artifactSession = useRef(null);
+  useEffect(() => () => {
+    artifactSession.current?.controller.abort();
+    artifactSession.current = null;
+  }, [ctx, section, active]);
+  const openOffice = ctx.sessions?.retain && ctx.sidebarRight?.openResource ? async path => {
+    const existing = artifactSession.current;
+    if (existing?.open) return existing.open(path);
+    existing?.controller.abort();
+    const controller = new AbortController(), { signal } = controller;
+    const entry = { controller };
+    artifactSession.current = entry;
+    try {
+      const { sessionId } = await api('ensure', { threadId: 'main' }, signal, { announce: false });
+      const reference = await retainAssistantSession(ctx.sessions, sessionId, signal);
+      if (signal.aborted) { reference.release(); signal.throwIfAborted(); }
+      signal.addEventListener('abort', () => reference.release(), { once: true });
+      await reference.ready;
+      signal.throwIfAborted();
+      const release = activateWorkbenchSessionSurface(ctx, sessionId);
+      signal.addEventListener('abort', release, { once: true });
+      entry.open = createReplyFileOpener(ctx, sessionId);
+      await entry.open(path);
+    } catch (error) {
+      controller.abort();
+      if (artifactSession.current === entry) artifactSession.current = null;
+      throw error;
+    }
+  } : undefined;
   const [taskDetailOpen, setTaskDetailOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(initialSection === 'system-files');
   const body = useRef(null), scrollPositions = useRef(new Map()), restoringScroll = useRef(false);
@@ -356,7 +387,7 @@ function Studio({ snapshot, ctx, refresh, threadId, SessionProvider, renderSlot,
     <div hidden={section !== 'tasks'} style={section !== 'tasks' ? { display: 'none' } : undefined}>{(section === 'tasks' || dirtySections.includes('tasks')) && <section className="ba-group"><div id={taskTabsId + '-panel'} role="tabpanel" aria-labelledby={taskTab === 'tasks' && taskDetailOpen ? undefined : taskTabsId + '-' + taskTab} aria-label={taskTab === 'tasks' && taskDetailOpen ? '任务详情' : undefined}>{taskTab === 'tasks' ? <Tasks api={api} onDetailChange={setTaskDetailOpen} onOpenExecution={execution => openExecutionSession(ctx, execution)} onSchedule={() => ctx.layout.selectPanel('schedules')} requestedTask={requestedTask} onDirtyChange={dirtyEditor('tasks')} /> : (visible ? <ApprovalReview ctx={ctx} api={api} SessionProvider={SessionProvider} renderSlot={renderSlot} onOpenReminder={id => openAssistantThread(ctx, id)} /> : null)}</div></section>}</div>
     <div hidden={section !== 'goals'} style={section !== 'goals' ? { display: 'none' } : undefined}>{(section === 'goals' || dirtySections.includes('goals')) && <Goals api={api} onDirtyChange={dirtyEditor('goals')} />}</div>
     <div hidden={section !== 'memory'} style={section !== 'memory' ? { display: 'none' } : undefined}>{(section === 'memory' || dirtySections.includes('memory')) && <MemoryPage api={api} refresh={refresh} onDirtyChange={dirtyEditor('memory')} entries={snapshot.memories || []} threadId={threadId} />}</div>
-    <div hidden={section !== 'artifacts'} style={section !== 'artifacts' ? { display: 'none' } : undefined}>{(section === 'artifacts' || dirtySections.includes('artifacts')) && <Artifacts api={api} />}</div>
+    <div hidden={section !== 'artifacts'} style={section !== 'artifacts' ? { display: 'none' } : undefined}>{(section === 'artifacts' || dirtySections.includes('artifacts')) && <Artifacts api={api} onOpenOffice={openOffice} />}</div>
     <div hidden={section !== 'connections'} style={section !== 'connections' ? { display: 'none' } : undefined}>{(section === 'connections' || dirtySections.includes('connections')) && <Connections api={api} active={visible && section === 'connections'} onDirtyChange={dirtyEditor('connections')} />}</div>
     <div hidden={section !== 'vault'} style={section !== 'vault' ? { display: 'none' } : undefined}>{(section === 'vault' || dirtySections.includes('vault')) && <VaultSettingsSection onDirtyChange={dirtyEditor('vault')} />}</div>
     <div hidden={section !== 'system-files'} style={section !== 'system-files' ? { display: 'none' } : undefined}>{(section === 'system-files' || dirtySections.includes('system-files')) && <SystemFiles api={api} onPreviewChange={setSystemPreview} />}</div>
@@ -423,7 +454,7 @@ async function request(action, args, signal) {
   finally { done(); }
 }
 // Frequent reads leave the state snapshot valid; every other action may change it.
-const STATE_PRESERVING = new Set(['history', 'ensure', 'tasks', 'approvalOrigins', 'executionSessions', 'nativeWorkerSession', 'executionSummaryActivity', 'petCatalog', 'goalList', 'connectionCatalog', 'connectionStatus', 'replyFileSource', 'artifacts', 'integrationToken']);
+const STATE_PRESERVING = new Set(['history', 'ensure', 'tasks', 'sessionRole', 'approvalOrigins', 'executionSessions', 'nativeWorkerSession', 'executionSummaryActivity', 'petCatalog', 'goalList', 'connectionCatalog', 'connectionStatus', 'replyFileSource', 'artifacts', 'integrationToken']);
 const ensuredSessions = new Map();
 let stateEpoch = 0, stateRead = null;
 /** A reader arriving after this point never shares a state read that began before it. */

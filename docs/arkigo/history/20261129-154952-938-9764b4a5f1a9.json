@@ -1,0 +1,26 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T15:49:52.938Z",
+  "by": "codex",
+  "reason": "记录 RouterGo 连接可设置专属 API 地址的设计",
+  "base": "1d5172a50e24",
+  "result": "9764b4a5f1a9",
+  "changes": [
+    {
+      "op": "add",
+      "id": "models.routergo-api-address"
+    },
+    {
+      "op": "add",
+      "id": "models.routergo-api-address-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.routergo-api-address-check",
+        "to": "models.routergo-api-address",
+        "type": "verifies"
+      }
+    }
+  ]
+}

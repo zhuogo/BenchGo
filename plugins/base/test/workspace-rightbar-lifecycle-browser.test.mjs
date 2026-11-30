@@ -139,7 +139,7 @@ test('official rightbar and corner share session lifetimes across selection, she
       '@deepseek-ai/dsh-client-store': join(root, 'deepseek-harness/packages/client/store/src/index.ts'),
       '@deepseek-ai/dsh-client-ui-slots': join(root, 'deepseek-harness/packages/client/ui-slots/src/index.ts'),
       '@deepseek-ai/dsh-client-ui-dockkit': join(root, 'deepseek-harness/packages/client/ui-dockkit/src/index.ts'),
-      '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/index.ts'),
+      '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
       '@deepseek-ai/dsh-client-ui-conversation/client': join(root, 'deepseek-harness/packages/client/ui-conversation/src/client/index.ts'),
       '@deepseek-ai/dsh-client-ui-chat/client': join(root, 'deepseek-harness/packages/client/ui-chat/src/client/index.ts'),
       '@deepseek-ai/dsh-api-gateway/client': join(root, 'deepseek-harness/packages/api/gateway/src/client/index.ts'),

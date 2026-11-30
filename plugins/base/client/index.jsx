@@ -38,6 +38,8 @@ import { mountConversationImages } from './conversation-images.jsx';
 import { mountWorkbenchClient } from '../workbench/client/index.jsx';
 import { mountWorkbenchRightbarLifecycle } from '../workbench/client/rightbar-lifecycle.jsx';
 import { mountWorkbenchSessionSurface } from '../workbench/client/session-surface.jsx';
+import { mountBrowserPicker } from '../workbench/client/browser-picker.jsx';
+import { mountRightbarHints } from '../workbench/client/rightbar-hints.mjs';
 import { mountSessionMascot } from './session-mascot.jsx';
 import { mountChatFeedback } from './chat-feedback.jsx';
 import { preservePanelOnSessionArchive } from './workspace-navigation.mjs';
@@ -170,6 +172,8 @@ function mountBaseUi(ctx, onFirstProjects) {
   mountInteractiveClient(ctx);
   mountConversationImages(ctx);
   mountWorkbenchClient(ctx);
+  mountBrowserPicker(ctx);
+  ctx.effect(mountRightbarHints);
   const lifetime = new AbortController();
   const style = document.createElement('style'); style.textContent = css + chatTypographyCss; document.head.append(style); ctx.effect(() => () => style.remove());
   let ensuringRecent;
@@ -566,7 +570,7 @@ function Projects({ host, open, newSession, ensureRecent, expandSidebar, renderS
     <div className="cmd-section-title"><button type="button" className="cmd-section-toggle" aria-expanded={sections.projects} aria-controls="cmd-project-section" onClick={() => toggleSection('projects')}><span>{showArchived ? '已归档项目' : '项目'}</span><UIIcon name="chevronDown" size={12} /></button>{!showArchived && <Hint label="添加项目"><button aria-label="添加项目目录" onClick={() => setAddingProject(true)}><UIIcon name="plus" size={16} /></button></Hint>}</div>
 
     <ErrorLine message={d.error || error || sidebarCapabilityWarning(d.capabilities)} />
-    <div id="cmd-project-section" className="cmd-section-body" data-open={sections.projects} inert={!sections.projects ? '' : undefined}><div className="cmd-section-inner">
+    <div id="cmd-project-section" className="cmd-section-body" data-open={sections.projects} inert={!sections.projects}><div className="cmd-section-inner">
     {navigation.scope.mode==='selected'&&!navigation.selected.length&&<p className="cmd-sidebar-empty">请选择设备</p>}
     {localProjects && (modules.link && navigation.scope.mode !== 'current' ? <ResourceProjectGroup
       name={currentDevice?.name || '当前设备'} status="当前工作台" expanded={localProjectsExpanded}
@@ -575,7 +579,7 @@ function Projects({ host, open, newSession, ensureRecent, expandSidebar, renderS
     <RemoteProjects navigation={navigation} filter={filter} onOpen={openRemote} onDelete={project => { setError(''); setProjectDeleteAccess(null); setConfirmProjectDelete(project); }} archived={showArchived} onToggle={() => setActionSession(null)} renderSession={row} renderHeader={props => <ProjectHeader {...props}/>}/>
     </div></div>
     <div className="cmd-section-title cmd-recent-title"><button type="button" className="cmd-section-toggle" aria-expanded={sections.recent} aria-controls="cmd-recent-section" onClick={() => toggleSection('recent')}><span className="cmd-section-label">{showArchived ? '已归档最近' : '最近'}{!showArchived && recentActivity && <Activity status={recentActivity} />}</span><UIIcon name="chevronDown" size={12} /></button>{!showArchived && <Hint label="新聊天"><button type="button" className="cmd-recent-new-chat" aria-label="最近新聊天" onClick={() => void newLocalSession()}><UIIcon name="plus" size={16} /></button></Hint>}</div>
-    <div id="cmd-recent-section" className="cmd-section-body" data-open={sections.recent} inert={!sections.recent ? '' : undefined}><div className="cmd-section-inner"><div className="cmd-recents" data-transition={archivePhase}>{recents.map(row)}{navigation.remote.map(device=><ResourceDeviceState key={device.id} navigation={navigation} device={device} kind="recent" hideEmpty/>)}{recentLoaded && !recents.length && <p className="cmd-sidebar-empty">{filter ? '没有找到对话' : showArchived ? '暂无归档对话' : '暂无最近对话'}</p>}</div></div></div>
+    <div id="cmd-recent-section" className="cmd-section-body" data-open={sections.recent} inert={!sections.recent}><div className="cmd-section-inner"><div className="cmd-recents" data-transition={archivePhase}>{recents.map(row)}{navigation.remote.map(device=><ResourceDeviceState key={device.id} navigation={navigation} device={device} kind="recent" hideEmpty/>)}{recentLoaded && !recents.length && <p className="cmd-sidebar-empty">{filter ? '没有找到对话' : showArchived ? '暂无归档对话' : '暂无最近对话'}</p>}</div></div></div>
     </div>}
     <SessionDevicePicker directory={parentSessionDevices || (remoteTarget ? null : sessionDevices)} onSelect={selectSessionDevice} />
     <ResourceStage target={remoteTarget} onClose={() => setRemoteTarget(null)} sessionDevices={sessionDevices} onSessionDevice={selectSessionDevice} />

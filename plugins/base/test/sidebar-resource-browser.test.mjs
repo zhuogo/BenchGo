@@ -79,12 +79,12 @@ test('cross-device sidebar persists scope and renders device states while retain
       });
       build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
       build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `
-        export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/Tooltip.tsx';
-        export {Modal} from './deepseek-harness/packages/client/ui-primitives/src/Modal.tsx';
-        export {Menu} from './deepseek-harness/packages/client/ui-primitives/src/Menu.tsx';
-        export {FishLogo, FISH_LOGO_PATH, FISH_LOGO_VIEWBOX} from './deepseek-harness/packages/client/ui-primitives/src/FishLogo.tsx';
-        export {LinkIconMedium} from './deepseek-harness/packages/client/ui-primitives/src/LinkIcon.tsx';
-        export * from './deepseek-harness/packages/client/ui-primitives/src/icons/index.tsx';
+        export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx';
+        export {Modal} from './deepseek-harness/packages/client/ui-primitives/src/client/Modal.tsx';
+        export {Menu} from './deepseek-harness/packages/client/ui-primitives/src/client/Menu.tsx';
+        export {FishLogo, FISH_LOGO_PATH, FISH_LOGO_VIEWBOX} from './deepseek-harness/packages/client/ui-primitives/src/client/FishLogo.tsx';
+        export {LinkIconMedium} from './deepseek-harness/packages/client/ui-primitives/src/client/LinkIcon.tsx';
+        export * from './deepseek-harness/packages/client/ui-primitives/src/client/icons/index.tsx';
       ` }));
     } }, sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const browser=await chromium.launch({headless:true,executablePath});

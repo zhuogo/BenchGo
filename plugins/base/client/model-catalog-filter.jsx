@@ -44,12 +44,24 @@ export function useCatalogModelProfiles(models, publicRows) {
   return React.useMemo(() => new Map(models.map(({ id }) => [id, byId.get(id)])), [models, byId]);
 }
 
-export function filterModelRows(rows, filter, profiles, catalog, defaults = new Map(), defaultInput) {
+export function useModelVendors(models, vendorRows, filter, setFilter) {
+  const profiles = useCatalogModelProfiles(models, vendorRows);
+  const vendors = React.useMemo(() => new Set(Array.from(profiles.values(), vendorOf).filter(Boolean)), [profiles]);
+  const selected = vendors.has(filter.vendor) ? filter.vendor : '';
+  React.useEffect(() => {
+    if (filter.vendor && !selected) {
+      setFilter(current => current.vendor === filter.vendor ? { ...current, vendor: '' } : current);
+    }
+  }, [filter.vendor, selected, setFilter]);
+  return { profiles, vendors, selected };
+}
+
+export function filterModelRows(rows, filter, profiles, catalog, defaults = new Map(), defaultInput, vendorProfiles = profiles) {
   const tokens = normalized(filter.query).trim().split(/\s+/u).filter(Boolean);
   if (!tokens.length && !filter.category && !filter.vendor) return rows;
   return rows.filter(({ model }) => {
     const profile = profiles.get(model.id);
-    if (filter.vendor && vendorOf(profile) !== filter.vendor) return false;
+    if (filter.vendor && vendorOf(vendorProfiles.get(model.id)) !== filter.vendor) return false;
     if (!tokens.length && !filter.category) return true;
     if (!model.id) return true;
     const remote = catalog?.models.get(model.id);
@@ -84,12 +96,16 @@ export function ModelCatalogFilter({ filter, onChange }) {
   </div>;
 }
 
-export function ModelVendorFilter({ profiles, filter, onChange }) {
-  const vendors = React.useMemo(() => [...new Set([filter.vendor, ...Array.from(profiles.values(), vendorOf)].filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b, 'zh-CN')), [profiles, filter.vendor]);
-  if (!vendors.length) return null;
+export function ModelVendorFilter({ vendors, status, filter, onChange }) {
+  const sorted = React.useMemo(() => [...vendors].sort((a, b) => a.localeCompare(b, 'zh-CN')), [vendors]);
+  if (!sorted.length) {
+    if (status === 'ready') return null;
+    return <span className="cmd-model-vendor-status" role="status">
+      {status === 'loading' ? '正在加载厂商…' : '厂商分类暂不可用'}
+    </span>;
+  }
   return <div className="cmd-model-vendor-buttons" role="group" aria-label="模型厂商">
-    {vendors.map(vendor => <Tooltip key={vendor} label={vendor}>
+    {sorted.map(vendor => <Tooltip key={vendor} label={vendor}>
       <Button variant="ghost" size="icon" aria-label={vendor} aria-pressed={filter.vendor === vendor}
         onClick={() => onChange({ ...filter, vendor: filter.vendor === vendor ? '' : vendor })}>
         <ModelVendorIcon name={vendor} />

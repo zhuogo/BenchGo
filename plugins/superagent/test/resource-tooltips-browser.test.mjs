@@ -20,7 +20,7 @@ test('execution summaries and timestamps use keyboard-accessible bubbles without
     createRoot(document.getElementById('root')).render(<TaskExecution taskStatus='running' execution={{observed:true,updatedAt:'2026-11-09T03:00:00Z',worker:{id:'worker',label:'核对项目来源与构建状态',status:'running',activity:summary,updatedAt:'2026-11-09T03:00:00Z'}}}/>);
   ` }, bundle: true, write: false, outdir: join(root, 'artifacts', 'unused-resource-tooltip-test'), format: 'iife', jsx: 'automatic',
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
-    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/index.ts') },
+    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text', '.woff2': 'dataurl', '.woff': 'dataurl', '.ttf': 'dataurl' }, plugins: [sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const browser = await chromium.launch({ headless: true, executablePath });
   try {

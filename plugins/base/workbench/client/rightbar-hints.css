@@ -1,0 +1,13 @@
+.bg-rightbar-hint {
+  position: fixed;
+  z-index: 1000;
+  max-width: calc(100vw - 16px);
+  padding: 3px 7px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-tooltip-label, white);
+  background: var(--dsw-alias-tooltip-bg, #252525);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}

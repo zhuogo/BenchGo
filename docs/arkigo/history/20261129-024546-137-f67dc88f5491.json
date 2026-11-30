@@ -1,0 +1,18 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T02:45:46.137Z",
+  "by": "用户",
+  "reason": "按用户要求统一设备组授权、远端管理和成员目录",
+  "base": "ed47cbbf171f",
+  "result": "f67dc88f5491",
+  "changes": [
+    {
+      "op": "add",
+      "id": "link.group-center"
+    },
+    {
+      "op": "add",
+      "id": "link.group-center-check"
+    }
+  ]
+}

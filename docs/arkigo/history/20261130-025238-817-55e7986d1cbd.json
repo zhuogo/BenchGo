@@ -1,0 +1,165 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T02:52:38.817Z",
+  "by": "codex",
+  "reason": "回写媒体候选、目录复用和设置保存的实现与验收",
+  "base": "59c3cdb3fc2e",
+  "result": "55e7986d1cbd",
+  "changes": [
+    {
+      "op": "update",
+      "id": "models.generate.catalog-latency",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "models.generate.catalog-latency",
+        "type": "rule",
+        "title": "???????????",
+        "summary": "????????????????????????????????",
+        "parent": "models.generate",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "???????????????????????????????????????????????????????????????????? ID ?????"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 ????"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.generate.catalog-latency-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "models.generate.catalog-latency-check",
+        "type": "acceptance",
+        "title": "?????????????",
+        "summary": "????????????????????????????",
+        "parent": "models.generate",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "?????????????",
+            "????????????"
+          ],
+          "then": [
+            "????????????",
+            "???????????????????",
+            "????????????? ID????????"
+          ],
+          "when": "?? @????????????????"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 ????"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.generate.chat-reference",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "models.generate.chat-reference",
+        "type": "rule",
+        "title": "聊天引用媒体模型",
+        "summary": "输入 @ 可以选择当前工作台支持的媒体生成模型。",
+        "parent": "models.generate",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "???????????????????????????????????????????????????????????????????????????????"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T06:38:11.360Z",
+              "hash": "d5acae2b5cd350a9e1146eb19866fbe8f32a3c5ef912d4d58f4bff76ae23f9c4",
+              "path": "plugins/media/client/model-references.jsx",
+              "symbol": "mountMediaModelReferences"
+            },
+            {
+              "checkedAt": "2026-11-29T06:38:11.360Z",
+              "hash": "788cedffec6d00bf699c17b389df3049868ba168baefca5c1da7e2b0f8bf365c",
+              "path": "plugins/media/src/model-reference-stream.mjs",
+              "symbol": "mountMediaReferenceStream"
+            },
+            {
+              "checkedAt": "2026-11-29T06:38:11.360Z",
+              "hash": "7d336e0e86b8161f64d0b91afb67bdf5e3152e0022526ac28d12ba3df9e3e742",
+              "path": "plugins/media/src/generation.mjs",
+              "symbol": "listModels"
+            },
+            {
+              "checkedAt": "2026-11-29T06:38:11.360Z",
+              "hash": "0ee85b59206e28f9cd8b7383996f269f45dabcd10a776e9bacc6fb0c19bc332b",
+              "path": "plugins/media/src/generation-tools.mjs",
+              "symbol": "mediaToolDefinitions"
+            }
+          ],
+          "note": "一条生成消息选一个模型。发送后走现有工具权限与回执链，按精确 ID 路由。已验证模拟供应商，真实账号调用待核验。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.generate.chat-reference-check",
+      "fields": [
+        "verification.checkedAt",
+        "verification.evidence",
+        "verification.note"
+      ],
+      "before": {
+        "id": "models.generate.chat-reference-check",
+        "type": "acceptance",
+        "title": "验证媒体模型引用的精确路由",
+        "summary": "生成工具收到原始供应商和模型 ID。",
+        "parent": "models.generate",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "生成消息含显式选中的媒体模型。"
+          ],
+          "then": [
+            "生成工具收到原始供应商和模型 ID。",
+            "引用位于网页引文中时，仍作为上下文。",
+            "接收工具回执后无需再次生成。"
+          ],
+          "when": "发送带内联标签的生成请求。"
+        },
+        "verification": {
+          "checkedAt": "2026-11-29T06:38:11.360Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/media/test/generation-integration.test.mjs"
+            }
+          ],
+          "note": "generation-integration 测试验证显式模型生成、回执后不复发、引用在引文内不触发。",
+          "status": "passed"
+        }
+      }
+    }
+  ]
+}

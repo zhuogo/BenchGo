@@ -1,0 +1,18 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T08:11:57.353Z",
+  "by": "codex",
+  "reason": "记录模型页无供应商时的 RouterGo 直接登录入口",
+  "base": "245b5bfc8a46",
+  "result": "3be54e0f6dc3",
+  "changes": [
+    {
+      "op": "add",
+      "id": "models.routergo-first-login"
+    },
+    {
+      "op": "add",
+      "id": "models.routergo-first-login-check"
+    }
+  ]
+}

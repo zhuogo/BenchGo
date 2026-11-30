@@ -13,7 +13,7 @@ const result = await build({
   entryPoints: [fileURLToPath(new URL('../../shared/client/ui/index.jsx', import.meta.url))],
   bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic',
   external: ['react', 'react-dom', 'react/jsx-runtime'],
-  alias: { '@deepseek-ai/dsh-client-ui-primitives': fileURLToPath(new URL('../../../deepseek-harness/packages/client/ui-primitives/src/Tooltip.tsx', import.meta.url)) },
+  alias: { '@deepseek-ai/dsh-client-ui-primitives': fileURLToPath(new URL('../../../deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx', import.meta.url)) },
   nodePaths: [fileURLToPath(new URL('../node_modules', import.meta.url))],
   plugins: [sharedUiStyles()], loader: { '.css': 'text', '.module.css': 'text' }, metafile: true,
 });

@@ -10,10 +10,11 @@ test('bound Worker generates a batch using the original explicit selection and r
   const source = { channel: 'desktop', sessionId: 'router', messageId: 'request' };
   const userMessage = { id: 'request', source: { kind: 'user' }, content: [{ type: 'text', text: '用 model-exact 生成两张图' }] };
   const agent = { id: 'worker', session: { header: { origin: 'subagent' }, snapshotEvents: () => [] } };
-  const registrations = new Map();
+  let registry;
   const sections = [];
   const scope = {
-    tools: { register: (definition, { when }) => registrations.set(definition.name, { ...definition, when }) },
+    tools: { include: value => { registry = value; } },
+    effect() {},
     systemPrompt: { section: section => sections.push(section) },
   };
   const generation = {
@@ -28,15 +29,15 @@ test('bound Worker generates a batch using the original explicit selection and r
       ] };
     },
   };
-  installWorkerMedia(scope, { get: name => name === 'mediaGeneration' ? generation : undefined, sessionQuery: { readSession: async id => {
+  await installWorkerMedia(scope, { get: name => name === 'mediaGeneration' ? generation : undefined, sessionQuery: { readSession: async id => {
     assert.equal(id, source.sessionId);
     return { events: [{ type: 'user/message', data: userMessage }] };
   } } }, agent, source);
   assert.deepEqual(sections.map(({ name }) => name), ['benchgo-worker-media']);
   assert.ok(Number.isFinite(sections[0].order));
-  const tool = registrations.get('generate_image');
-  assert.equal(await tool.when({ agent }), true);
-  assert.equal(await tool.when({ agent: {} }), false);
+  const tool = registry.get('generate_image', agent);
+  assert.ok(tool);
+  assert.equal(registry.get('generate_image', {}), undefined);
   const args = { model: 'model-exact', count: 2, prompt: 'dog' };
   await assert.rejects(tool.execute(args, { agent: { ...agent }, callId: 'call' }), /仅供此工单/u);
   const value = await tool.execute(args, { agent, callId: 'call' });

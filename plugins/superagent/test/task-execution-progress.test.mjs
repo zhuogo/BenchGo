@@ -22,7 +22,7 @@ const load = name => import(pathToFileURL(requireOfficial.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
 const llm = await load('@deepseek-ai/dsh-llm');
 const modules = await Promise.all(['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt',
-  '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-tool-executor-native', '@deepseek-ai/dsh-agent',
+  '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-tool-registry-native', '@deepseek-ai/dsh-agent',
   '@deepseek-ai/dsh-session-persistence-jsonl', '@deepseek-ai/dsh-agent-loop'].map(load));
 const Query = await import(pathToFileURL(requireQuery.resolve('@deepseek-ai/dsh-session-query-sqlite')).href);
 const { createTaskExecutionProgress } = await import('../src/task-execution-progress.mjs');

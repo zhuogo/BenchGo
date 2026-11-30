@@ -1,4 +1,4 @@
-import { readFile, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, readFile, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { tmpdir, hostname } from 'node:os';
 import { join } from 'node:path';
@@ -34,6 +34,12 @@ try {
   const profile = join(temporary, 'profiles/desktop');
   const state = await getInstallState(profile);
   if (!state.managed || !state.enabled || !manifest.dependencies?.[state.bundleName]?.startsWith('link:')) throw new Error('Installed profile did not activate managed Plus');
+  const officeBundle = '@deepseek-ai/dsh-office-frame-forwarding-bundle';
+  if (!manifest.dsh.profile.bundles.includes(officeBundle)) throw new Error('Installed Desktop profile did not enable Office preview');
+  const unpacked = join(resources, 'app.asar.unpacked');
+  await access(join(unpacked, 'dsh/node_modules', officeBundle, 'package.json'));
+  await access(join(unpacked, 'dsh/node_modules/@deepseek-ai/libreoffice-kit-win32-x64/prebuilds.json'));
+  await access(join(unpacked, 'lib/native/win32-x64/frame-forwarding.node'));
   await readFile(join(profile, 'node_modules', state.bundleName, 'package.json'));
   const inventory = JSON.parse(await readFile(join(resources, 'app.asar.unpacked/dsh/desktop-runtime.json')));
   if (inventory.sharedPackages.some(item => item.name === 'benchgo' || item.name === '@dowork/benchgo-desktop')) throw new Error('Plugin is still locked inside the sealed engine');
@@ -56,7 +62,12 @@ try {
     const browserUrl = new URL(ready.url).searchParams.get('token') ? ready.url : undefined;
     if (status.kind !== 'desktop' || status.url !== browserUrl) throw new Error('Packaged desktop readiness status did not match the Host authentication mode');
   };
-  const makeHost = () => new DesktopHostProcess(executable, join(resources, 'app.asar', 'dsh'), profile, undefined, environment, undefined, join(resources, 'runtime/primary-runtime'), { pnpm: join(resources, 'runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs'), nodeBin: join(resources, 'runtime/bin') });
+  const makeHost = () => new DesktopHostProcess(executable, join(resources, 'app.asar', 'dsh'), profile, {
+    environment,
+    primaryRuntime: join(resources, 'runtime/primary-runtime'),
+    packageManager: { pnpm: join(resources, 'runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs'), nodeBin: join(resources, 'runtime/bin') },
+    frameReceiverPath: join(unpacked, 'lib/native/win32-x64/frame-forwarding.node'),
+  });
   host = makeHost();
   let deadline;
   let ready;

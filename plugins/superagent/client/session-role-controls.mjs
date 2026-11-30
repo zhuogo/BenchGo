@@ -1,6 +1,7 @@
 const LOADING = Object.freeze({ phase: 'loading', role: null, error: '' });
 const ORDINARY = Object.freeze({ phase: 'ready', role: null, error: '' });
-const ordinarySource = { getSnapshot: () => ORDINARY, subscribe: () => () => {}, refresh: () => {} };
+const CACHE_LIMIT = 64;
+const unsubscribe = () => {};
 
 function roleResponse(value, sessionId) {
   if (!value || !Object.hasOwn(value, 'role')) throw new Error('角色查询未返回会话归属');
@@ -12,32 +13,37 @@ function roleResponse(value, sessionId) {
 }
 
 /** A read-only view of server ownership. No inferred roles or selector writes. */
-export function createSessionRoleDirectory(read, { timeoutMs = 15000 } = {}) {
+export function createSessionRoleDirectory(read, { timeoutMs = 15000, getRevision = () => undefined, connected = true } = {}) {
   const sources = new Map();
   let disposed = false;
   function sourceFor(sessionId) {
-    if (!sessionId) return ordinarySource; // Unbound official new-session staging stays official.
     if (sources.has(sessionId)) return sources.get(sessionId);
-    let state = LOADING, pending, controller, timer, generation = 0, queued = false;
+    let state = LOADING, pending, controller, timer, generation = 0, queued = false, cacheable = false, revision;
     const listeners = new Set();
     const publish = value => { state = value; for (const listener of listeners) listener(); };
     const cancel = () => { generation++; controller?.abort(); clearTimeout(timer); pending = undefined; queued = false; };
-    const refresh = ({ reset = false, defer = false } = {}) => {
-      if (disposed || !listeners.size) return;
-      if (reset) { cancel(); publish(LOADING); }
-      if (defer) return;
+    const reset = () => { cancel(); cacheable = false; publish(LOADING); };
+    const refresh = () => {
+      if (disposed || !connected || !listeners.size) return;
       if (pending) { queued = true; return pending; }
+      revision = getRevision(sessionId);
       controller = new AbortController();
       const signal = controller.signal, token = ++generation;
       if (state.phase === 'error') publish(LOADING);
       timer = setTimeout(() => {
         if (disposed || generation !== token) return;
-        cancel(); publish({ phase: 'error', role: state.role, error: '角色查询超时，请重试' });
+        cancel(); cacheable = false;
+        publish({ phase: 'error', role: state.role, error: '角色查询超时，请重试' });
       }, timeoutMs);
       pending = Promise.resolve().then(() => read(sessionId, signal)).then(value => {
-        if (!disposed && !signal.aborted && generation === token) publish({ phase: 'ready', role: roleResponse(value, sessionId), error: '' });
+        if (disposed || signal.aborted || generation !== token) return;
+        const role = roleResponse(value, sessionId);
+        cacheable = role === null && value.cacheable === true;
+        publish({ phase: 'ready', role, error: '' });
       }).catch(error => {
-        if (!disposed && !signal.aborted && generation === token) publish({ phase: 'error', role: state.role, error: error?.message || '无法读取会话角色' });
+        if (disposed || signal.aborted || generation !== token) return;
+        cacheable = false;
+        publish({ phase: 'error', role: state.role, error: error?.message || '无法读取会话角色' });
       }).finally(() => {
         if (generation !== token) return;
         clearTimeout(timer);
@@ -46,15 +52,34 @@ export function createSessionRoleDirectory(read, { timeoutMs = 15000 } = {}) {
       });
       return pending;
     };
+    const reusable = () => connected && cacheable && !pending && revision === getRevision(sessionId);
     const source = {
-      sessionId, getSnapshot: () => state, refresh,
+      getSnapshot: () => !listeners.size && state.phase === 'ready' && !reusable() ? LOADING : state,
+      refresh, reset,
+      refreshChanged() {
+        if (revision === getRevision(sessionId)) return;
+        if (cacheable || pending && state.phase === 'loading') reset();
+        void refresh();
+      },
       subscribe(listener) {
         listeners.add(listener);
-        if (listeners.size === 1) void refresh();
+        if (listeners.size === 1 && !reusable()) {
+          if (cacheable) reset();
+          if (!pending) void refresh();
+        }
         return () => {
           listeners.delete(listener);
           // React can resubscribe in the same commit; do not restart that request.
-          queueMicrotask(() => { if (!listeners.size) { cancel(); state = LOADING; } });
+          queueMicrotask(() => {
+            if (listeners.size || disposed) return;
+            if (!reusable()) { reset(); sources.delete(sessionId); return; }
+            sources.delete(sessionId);
+            sources.set(sessionId, source);
+            let inactive = 0;
+            for (const [id, entry] of [...sources].reverse()) {
+              if (!entry.active() && ++inactive > CACHE_LIMIT) sources.delete(id);
+            }
+          });
         };
       },
       active: () => listeners.size > 0,
@@ -64,9 +89,18 @@ export function createSessionRoleDirectory(read, { timeoutMs = 15000 } = {}) {
     return source;
   }
   return {
-    sourceFor,
-    active: () => [...sources.values()].filter(source => source.active()),
-    refresh: options => { for (const source of sources.values()) if (source.active()) void source.refresh(options); },
+    getSnapshot: sessionId => sessionId ? sources.get(sessionId)?.getSnapshot() ?? LOADING : ORDINARY,
+    subscribe: (sessionId, listener) => sessionId ? sourceFor(sessionId).subscribe(listener) : unsubscribe,
+    retry: sessionId => sources.get(sessionId)?.refresh(),
+    refreshChanged: () => { for (const source of sources.values()) if (source.active()) source.refreshChanged(); },
+    setConnected(value) {
+      connected = value;
+      for (const [id, source] of sources) {
+        source.reset();
+        if (source.active()) void source.refresh();
+        else sources.delete(id);
+      }
+    },
     dispose() { disposed = true; for (const source of sources.values()) source.dispose(); sources.clear(); },
   };
 }

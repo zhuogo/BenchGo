@@ -94,6 +94,12 @@ test('managed RouterGo shares a credential and uses each native tool URL', async
   const launch = await routes.launch({ tool: 'claude', route: claude, sessionId: randomUUID() });
   assert.equal(launch.env.ANTHROPIC_BASE_URL, claude.baseURL);
   assert.equal(launch.env.ANTHROPIC_API_KEY, 'fixture-key');
+  entries.routergo.baseURL = 'https://customer.example/gateway/v1';
+  const customCodex = await routes.capture({ tool: 'codex', providerId: 'routergo', model: 'Vendor/Exact:Model' });
+  const customClaude = await routes.capture({ tool: 'claude', providerId: 'routergo', model: 'Vendor/Exact:Model' });
+  assert.equal(customCodex.baseURL + '/responses', 'https://customer.example/gateway/v1/responses');
+  assert.equal(customClaude.baseURL + '/v1/messages', 'https://customer.example/gateway/v1/messages');
+  await assert.rejects(routes.launch({ tool: 'claude', route: claude, sessionId: randomUUID() }), /地址、协议或凭据引用已更改/);
   entries.routergo = { ...entries.routergo, managedRouterGo: false, baseURL: 'https://other.example' };
   await assert.rejects(routes.launch({ tool: 'claude', route: claude, sessionId: randomUUID() }), /Messages/);
 });

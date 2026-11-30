@@ -1,0 +1,62 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T03:47:02.014Z",
+  "by": "codex",
+  "reason": "回写移动设备入口修复与触屏验收",
+  "base": "de5518d8cec5",
+  "result": "f56d8c51a7d8",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.base.mobile-device-entry",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "workbench.base.mobile-device-entry",
+        "type": "rule",
+        "title": "移动侧栏展开时可打开设备中心",
+        "summary": "移动工作台展开侧栏后，顶部设备入口仍可点按和聚焦。",
+        "parent": "workbench.base",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "设备入口保持可用，沿当前工作台载体的设备导航打开设备中心。侧栏继续隔离底层正文。",
+          "when": "在 APK 或移动网页工作台展开侧栏。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求修复 APK 侧栏展开后无法点击设备中心入口。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.base.mobile-device-entry-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "workbench.base.mobile-device-entry-check",
+        "type": "acceptance",
+        "title": "验证移动侧栏的设备入口",
+        "summary": "验证会话和全局页面的展开侧栏可触发设备导航。",
+        "parent": "workbench.base.mobile-device-entry",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "移动工作台已挂载设备入口"
+          ],
+          "then": [
+            "设备入口收到点按，APK 工作台向原生桥发出打开设备中心请求",
+            "设备入口可通过键盘访问，背景正文仍隔离"
+          ],
+          "when": "展开侧栏后点按顶部设备图标。"
+        }
+      }
+    }
+  ]
+}

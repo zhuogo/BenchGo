@@ -1,0 +1,146 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T09:09:48.587Z",
+  "by": "codex",
+  "reason": "回写短标签、浏览器工具实现与验收结果",
+  "base": "82a53686967c",
+  "result": "9f4116f7f87c",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.session.browser-reference",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "workbench.session.browser-reference",
+        "type": "rule",
+        "title": "网页元素内联引用",
+        "summary": "点选右侧浏览器内的网页元素并将定位信息插入当前聊天草稿。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "右侧浏览器提供瞄准按钮。桌面指针位于浏览器面板时可按 Ctrl+E 开关选取，Esc 退出。支持直接选择普通网页主文档的元素，命中同源 iframe（包括 srcdoc）时继续定位其中的元素。通过所属会话的草稿服务插入紧凑的单行标签，长元素名省略，悬停可查看完整名称和定位信息。插入后聚焦草稿，光标落在标签后，可直接继续输入。引用保留页面、iframe 链和定位信息。使用 SelfGo /fde/info 验证。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T08:31:29.008Z",
+              "hash": "5eb0a8a24f8644f017af6195b7dda04238e09e219a768bef1297c57f30f24e5e",
+              "path": "plugins/base/workbench/client/browser-picker.jsx",
+              "symbol": "mountBrowserPicker"
+            },
+            {
+              "checkedAt": "2026-11-29T08:31:29.008Z",
+              "hash": "ed9580101c3abb9a11a49549b7c3c9edcf82d192972a0fd768ee95704ca5121b",
+              "path": "plugins/base/workbench/client/browser-element.mjs",
+              "symbol": "browserElementAt"
+            }
+          ],
+          "note": "桌面快捷键由官方命令注册表处理，经浏览器面板指针进入和离开事件限定范围。点选使用会话作用域的 conversation 草稿服务，页面读取和草稿插入有独立提示。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.session.browser-reference-check",
+      "fields": [
+        "verification.checkedAt",
+        "verification.note"
+      ],
+      "before": {
+        "id": "workbench.session.browser-reference-check",
+        "type": "acceptance",
+        "title": "验证浏览器点选和提示",
+        "summary": "应用提示文字随图标切换。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "聊天草稿已有文本，右侧嵌入含 iframe 的页面。"
+          ],
+          "then": [
+            "快捷键仅在指针位于浏览器面板时切换选取，应用提示显示对应快捷键。",
+            "普通网页主文档和同源 iframe 内的元素均可插入当前会话并保留草稿。草稿无法编辑时显示对应提示。",
+            "SelfGo /fde/info 的公开页面或登录页支持 srcdoc 元素定位。",
+            "草稿中的网页元素以短标签显示，过长的名称省略，悬停可看完整详情。点选后直接输入，新增文字位于标签之后，原草稿的前后文得以保留。"
+          ],
+          "when": "悬停切换工具提示，在浏览器面板内使用 Ctrl+E 点选 iframe 内的控件，再用 Esc 取消一次。"
+        },
+        "verification": {
+          "checkedAt": "2026-11-29T08:31:29.008Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/base/test/browser-element-picker.test.mjs"
+            }
+          ],
+          "note": "Playwright 验证面板内外 Ctrl+E、iframe 聚焦时的原生快捷键分发、Esc、主文档和 iframe 引用、原草稿保留和草稿错误提示。访问 SelfGo /fde/info 并定位公开登录页 srcdoc 控件。桌面实际窗口和登录后的页面未实测。",
+          "status": "passed"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.session.browser-tools",
+      "fields": [
+        "body.constraint",
+        "implementation"
+      ],
+      "before": {
+        "id": "workbench.session.browser-tools",
+        "type": "rule",
+        "title": "右侧浏览器工具",
+        "summary": "从浏览器工具栏切换预览设备、截图网页元素和打开开发者工具。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "在系统浏览器中打开的入口位于地址栏最右端。设备预览可选择手机、平板、桌面并调整视口宽高，手机预览带外壳。桌面端从工具栏进入截图模式，点击普通网页或同源 iframe 内的元素后将可见区域截图复制到系统剪贴板。开发者工具默认停靠在被检查网页右侧，通过其停靠菜单可切换到独立窗口。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.session.browser-tools-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "workbench.session.browser-tools-check",
+        "type": "acceptance",
+        "title": "验证地址栏、设备预览和桌面工具",
+        "summary": "核对预览视口、剪贴板图片与开发者工具停靠。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "右侧浏览器加载带普通元素与同源 iframe 的页面。"
+          ],
+          "then": [
+            "外部打开按钮在地址栏内。手机样式可辨认，网页使用设置的视口宽高。",
+            "截图已复制到剪贴板并对应选中元素。开发者工具检查当前网页，可停靠右侧或在独立窗口显示。"
+          ],
+          "when": "切换手机视口和宽高，点选元素截图，打开开发者工具并将其移至独立窗口。"
+        }
+      }
+    }
+  ]
+}

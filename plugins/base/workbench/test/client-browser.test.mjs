@@ -21,11 +21,11 @@ const executablePath = [process.env.CHROMIUM_EXECUTABLE_PATH, chromium.executabl
 async function fixture() {
   const primitivesSource = { name: 'workbench-official-primitives-source', setup(build) {
     build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'workbench-primitives', namespace: 'official-source' }));
-    build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/Tooltip.tsx';export * from './deepseek-harness/packages/client/ui-primitives/src/icons/index.tsx';export {FileTypeIcon,classifyFileType} from './deepseek-harness/packages/client/ui-primitives/src/FileTypeIcon.tsx';` }));
+    build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx';export * from './deepseek-harness/packages/client/ui-primitives/src/client/icons/index.tsx';export {FileTypeIcon,classifyFileType} from './deepseek-harness/packages/client/ui-primitives/src/client/FileTypeIcon.tsx';` }));
   } };
   // The real product supplies these through its ModuleLoader. Share exactly
   // one React instance with the published CJS vendor factories in this fixture.
-  const runtime = await build({ stdin: { resolveDir: root, loader: 'jsx', contents: `import * as React from 'react';import * as DOM from 'react-dom';import * as Client from 'react-dom/client';import * as JSX from 'react/jsx-runtime';import * as Primitives from '@deepseek-ai/dsh-client-ui-primitives';const modules={'react':React,'react-dom':DOM,'react-dom/client':Client,'react/jsx-runtime':JSX,'@deepseek-ai/dsh-client-ui-primitives':Primitives};globalThis.require=name=>{if(!modules[name])throw Error('Unknown fixture module '+name);return modules[name];};` }, bundle: true, write: false, outdir: join(root, 'artifacts', 'unused-workbench-runtime'), format: 'iife', jsx: 'automatic', nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')], alias: { react: dirname(webRequire.resolve('react/package.json')), 'react-dom': dirname(webRequire.resolve('react-dom/package.json')) }, loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' }, plugins: [primitivesSource], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
+  const runtime = await build({ stdin: { resolveDir: root, loader: 'jsx', contents: `import * as React from 'react';import * as DOM from 'react-dom';import * as Client from 'react-dom/client';import * as JSX from 'react/jsx-runtime';import * as Primitives from '@deepseek-ai/dsh-client-ui-primitives';const modules={'react':React,'react-dom':DOM,'react-dom/client':Client,'react/jsx-runtime':JSX,'@deepseek-ai/dsh-client-ui-primitives':Primitives,'@deepseek-ai/dsh-client-ui-primitives/client':Primitives};globalThis.require=name=>{if(!modules[name])throw Error('Unknown fixture module '+name);return modules[name];};` }, bundle: true, write: false, outdir: join(root, 'artifacts', 'unused-workbench-runtime'), format: 'iife', jsx: 'automatic', nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')], alias: { react: dirname(webRequire.resolve('react/package.json')), 'react-dom': dirname(webRequire.resolve('react-dom/package.json')) }, loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' }, plugins: [primitivesSource], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const ssh = await build({ entryPoints: ['benchgo-workbench-vendor:ssh'], bundle: true, write: false, minify: true,
     format: 'cjs', platform: 'browser', external: ['react', 'react/jsx-runtime'], plugins: [workbenchClientAdapters()] });
   const result = await build({ stdin: { resolveDir: root, loader: 'jsx', contents: `
@@ -133,7 +133,7 @@ async function fixture() {
     plugins: [workbenchClientAdapters(), sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
     *{box-sizing:border-box}body{margin:0;font:14px/1.6 Arial,sans-serif;--dsw-alias-bg-base:#fff;--dsw-alias-label-primary:#202124;--dsw-alias-label-secondary:#6b6b70;--dsw-alias-state-business-primary:#315be8;--ba-line:#ddd;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}body[data-ds-dark-theme]{--dsw-alias-bg-base:#19191b;--dsw-alias-label-primary:#ededee;--dsw-alias-label-secondary:#a3a3a8;--ba-line:#3b3b40;color-scheme:dark}.fixture-shell{display:grid;grid-template-columns:160px minmax(0,1fr);min-height:100vh}.fixture-shell>aside{padding:24px 16px;border-right:1px solid #8883}.fixture-shell>main{min-width:0;padding:20px;overflow:hidden}.fixture-shell nav,.fixture-shell footer{font-size:12px;color:var(--dsw-alias-label-secondary);padding:12px 0}.fixture-shell nav{border-bottom:1px solid #8883}.fixture-shell footer{border-top:1px solid #8883;margin-top:20px}.fixture-preview{height:650px;min-width:0;overflow:auto;margin-top:20px}.fixture-preview>.dsh-audio{height:100%}button,input,select{font:inherit}.cmd-search-toggle{border:0;background:none;color:inherit;padding:8px}@media(max-width:650px){.fixture-shell{grid-template-columns:minmax(0,1fr)}.fixture-shell>aside{display:none}.fixture-shell>main{padding:12px}.fixture-preview{height:720px}}
-  </style><style>${[...runtime.outputFiles, ...result.outputFiles].filter(file => file.path.endsWith('.css')).map(file => file.text).join('\n')}</style></head><body><div id="root"></div><script>${runtime.outputFiles[0].text.replaceAll('</script', '<\\/script')}</script><script>${result.outputFiles[0].text.replaceAll('</script', '<\\/script')}</script></body></html>`;
+  </style><style>${[...runtime.outputFiles, ...result.outputFiles].filter(file => file.path.endsWith('.css')).map(file => file.text).join('\n')}</style></head><body><div id="root"></div><script>${runtime.outputFiles.find(file => file.path.endsWith('.js')).text.replaceAll('</script', '<\\/script')}</script><script>${result.outputFiles.find(file => file.path.endsWith('.js')).text.replaceAll('</script', '<\\/script')}</script></body></html>`;
 }
 
 function wav() {
@@ -143,16 +143,6 @@ function wav() {
   return bytes;
 }
 
-async function docx() {
-  const JSZip = require('jszip'), zip = new JSZip();
-  zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
-  zip.file('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
-  zip.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:rPr><w:b/><w:sz w:val="36"/></w:rPr><w:t>BenchGo 项目文档</w:t></w:r></w:p><w:p><w:r><w:t>工作台内置文档预览，无需额外安装。</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="720" w:bottom="720" w:left="720" w:right="720"/></w:sectPr></w:body></w:document>');
-  return zip.generateAsync({ type: 'nodebuffer' });
-}
-
-// A tiny VP8 WebM container from a real browser-encoded WebP keyframe. This
-// also works on headless machines whose canvas captureStream produces no frames.
 function videoFromWebp(webp) {
   let frame;
   for (let offset = 12; offset + 8 < webp.length;) { const size = webp.readUInt32LE(offset + 4); if (webp.toString('ascii', offset, offset + 4) === 'VP8 ') { frame = webp.subarray(offset + 8, offset + 8 + size); break; } offset += 8 + size + (size & 1); }
@@ -321,15 +311,14 @@ test('remote rightbar actions and native file drag work through the project file
   assert.deepEqual(errors, []);
 });
 
-test('built-in workbench renders four states and real audio/video/Office previews', { skip: !executablePath && 'Chromium/Edge is required', timeout: 120000 }, async () => {
+test('built-in workbench renders four states and real audio and video previews', { skip: !executablePath && 'Chromium/Edge is required', timeout: 120000 }, async () => {
   const browser = await chromium.launch({ headless: true, executablePath });
   let server;
   const screenshots = process.env.BENCHGO_WORKBENCH_SCREENSHOTS;
   if (screenshots) await mkdir(screenshots, { recursive: true });
   try {
-    const html = await fixture(), xlsx = require('xlsx'), workbook = xlsx.utils.book_new();
-    xlsx.utils.book_append_sheet(workbook, xlsx.utils.aoa_to_sheet([['项目', '状态', '数量'], ['内置预览', '完成', 3], ['媒体回放', '可用', 2]]), '项目资料');
-    const files = new Map([['wav', { bytes: wav(), mime: 'audio/wav' }], ['docx', { bytes: await docx(), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }], ['xlsx', { bytes: xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' }), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }]]);
+    const html = await fixture();
+    const files = new Map([['wav', { bytes: wav(), mime: 'audio/wav' }]]);
     let mode = 'data', mediaMode = 'data'; const pending = [];
     const errors = [], requests = [];
     server = createServer(async (req, res) => {
@@ -371,7 +360,8 @@ test('built-in workbench renders four states and real audio/video/Office preview
     files.set('webm', { bytes: videoFromWebp(Buffer.from(webp)), mime: 'video/webm' });
     const inventory = await page.evaluate(() => window.viewerInventory);
     assert(inventory, `fixture did not initialize: ${errors.join('; ')}`);
-    for (const id of ['dsh-audio-preview:audio', 'video', 'benchgo-document', 'benchgo-spreadsheet', 'benchgo-presentation']) assert(inventory.some(item => item.id === id), `${id} must register`);
+    for (const id of ['dsh-audio-preview:audio', 'video', 'benchgo-pdf']) assert(inventory.some(item => item.id === id), `${id} must register`);
+    assert(!inventory.some(item => ['benchgo-document', 'benchgo-spreadsheet', 'benchgo-presentation'].includes(item.id)));
     await page.evaluate(() => window.renderWorkbench()); await page.getByText('server.example:22', { exact: true }).waitFor();
     assert.equal(requests.some(url => url.includes('/preview-assets/') || url.includes('/workbench/media')), false, 'opening the populated workbench must not fetch media or parsers');
     await page.evaluate(() => window.renderWorkbenchWithSsh());
@@ -400,12 +390,10 @@ test('built-in workbench renders four states and real audio/video/Office preview
         if (state === 'error') { mode = 'data'; await page.getByRole('button', { name: '重试', exact: true }).click(); await page.getByText('server.example:22', { exact: true }).waitFor(); }
       }
       await page.getByRole('button', { name: '文件', exact: true }).click(); assert.equal(await page.evaluate(() => window.openedTab[0].type), 'editor');
-      for (const [id, ext] of [['dsh-audio-preview:audio', 'wav'], ['video', 'webm'], ['benchgo-document', 'docx'], ['benchgo-spreadsheet', 'xlsx']]) {
+      for (const [id, ext] of [['dsh-audio-preview:audio', 'wav'], ['video', 'webm']]) {
         mediaMode = 'data'; await page.evaluate(({ id, ext }) => window.renderViewer(id, `/project/BenchGo-项目资料.${ext}`), { id, ext });
         if (ext === 'wav') { await page.locator('.dsh-audio__meta').filter({ hasText: '分析 16.0 kHz' }).waitFor(); assert(await page.locator('.dsh-audio__lane>canvas').first().evaluate(canvas => canvas.width > 50 && canvas.height > 50)); await page.waitForFunction(() => window.rulerLabels?.length > 1); const labels = await page.evaluate(() => window.rulerLabels); for (let index = 1; index < labels.length; index++) assert(labels[index].x >= labels[index-1].x + labels[index-1].width + 7, 'painted time labels must not overlap'); }
         if (ext === 'webm') { await page.waitForFunction(() => { const video = document.querySelector('video'); return video?.readyState >= 1 && video.videoWidth === 240; }).catch(async error => { throw new Error(`${error.message}\n${await page.locator('body').innerText()}\n${JSON.stringify(await page.locator('video').evaluateAll(nodes=>nodes.map(v=>({src:v.src,state:v.readyState,error:v.error?.message,width:v.videoWidth}))))}\n${requests.slice(-8).join('; ')}\n${errors.join('; ')}`); }); assert.equal(await page.locator('.bg-preview-media').getAttribute('aria-busy'), 'false'); }
-        if (ext === 'docx') await page.frameLocator('.bg-preview-frame').getByText('BenchGo 项目文档', { exact: true }).waitFor();
-        if (ext === 'xlsx') await page.getByRole('button', { name: '内置预览', exact: true }).waitFor();
         assert.equal(await page.getByRole('button', { name: '← 返回', exact: true }).count(), 0); await shot(`preview-${ext}-${theme}`);
       }
     }
@@ -439,13 +427,6 @@ test('built-in workbench renders four states and real audio/video/Office preview
     await page.evaluate(() => window.renderWorkbench()); await page.getByText('server.example:22', { exact: true }).waitFor();
     await page.waitForFunction(() => window.playbackContexts.length > 0 && window.playbackContexts.every(context => context.state === 'closed'));
     await idleFrames();
-    for (const [id, ext] of [['benchgo-document', 'doc'], ['benchgo-presentation', 'ppt']]) {
-      const before = requests.length;
-      await page.evaluate(({ id, ext }) => window.renderViewer(id, `/project/legacy.${ext}`), { id, ext });
-      await page.getByText('此旧版文档格式需下载后打开，或另存为 DOCX、XLSX、PPTX 后预览', { exact: true }).waitFor();
-      assert.equal(requests.slice(before).some(url => url.includes('preview=pdf') || url.includes('/workbench/media')), false, 'legacy Office hints must not start conversion or file parsing');
-      await shot(`preview-legacy-${ext}`);
-    }
     mediaMode = 'loading'; await page.evaluate(() => window.renderViewer('video', '/project/loading.webm')); await page.getByText('正在打开文件…', { exact: true }).waitFor(); await shot('video-loading');
     mediaMode = 'error'; await page.evaluate(() => window.renderViewer('video', '/project/error.webm')); await page.getByText('暂时无法预览', { exact: true }).waitFor(); await shot('video-error');
     mediaMode = 'data'; await page.getByRole('button', { name: '重试', exact: true }).click(); await page.waitForFunction(() => document.querySelector('video')?.readyState >= 1); await shot('video-recovered');

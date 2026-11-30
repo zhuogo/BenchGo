@@ -1,23 +1,24 @@
 import { SuperAgentSurfaceContext } from './conversation.jsx';
 import { ResourceState } from './resource-state.jsx';
-import React, { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createSessionRoleDirectory, shadowSessionControl } from './session-role-controls.mjs';
 
 function useRole(directory, sessionId) {
-  const source = directory.sourceFor(sessionId);
-  return useSyncExternalStore(source.subscribe, source.getSnapshot);
+  const subscribe = useCallback(listener => directory.subscribe(sessionId, listener), [directory, sessionId]);
+  const getSnapshot = useCallback(() => directory.getSnapshot(sessionId), [directory, sessionId]);
+  return useSyncExternalStore(subscribe, getSnapshot);
 }
 
 /** All controls stay inside the official SessionProvider, with the incumbent's bound props. */
 export function mountSessionRoleControls(ctx, api, onOpenOwned) {
-  const fingerprints = new Map();
+  const connection = ctx.connection?.generation;
+  let generation = connection?.getSnapshot()?.id;
   const fingerprint = sessionId => {
     const row = ctx.sessions?.list.getSnapshot().byId[sessionId], values = row?.projectionValues;
     return JSON.stringify([row?.running, row?.blank, values?.agentPreset, values?.permissions, values?.modelSelection]);
   };
-  const directory = createSessionRoleDirectory((sessionId, signal) => {
-    fingerprints.set(sessionId, fingerprint(sessionId));
-    return api('sessionRole', { sessionId }, signal);
+  const directory = createSessionRoleDirectory((sessionId, signal) => api('sessionRole', { sessionId }, signal), {
+    getRevision: fingerprint, connected: !connection || generation !== undefined,
   });
   const cleanup = [];
   const wrap = child => function RoleGuard(props) {
@@ -47,34 +48,32 @@ export function mountSessionRoleControls(ctx, api, onOpenOwned) {
       return () => observer.disconnect();
     }, [internal]);
     const state = useRole(directory, internal ? undefined : identity.sessionId);
+    const loading = !internal && (!identity.ready || state.phase === 'loading');
+    const [loadingFor, setLoadingFor] = useState(null);
+    useEffect(() => {
+      if (!loading) { setLoadingFor(null); return; }
+      const timer = setTimeout(() => setLoadingFor(identity), 150);
+      return () => clearTimeout(timer);
+    }, [loading, identity]);
     const open = async () => {
       setOpening(true); setError('');
       try { await onOpenOwned(state.role); } catch (cause) { setError(cause.message || '请稍后重试'); } finally { setOpening(false); }
     };
     let content;
     if (internal || identity.ready && state.phase === 'ready' && state.role?.role !== 'router') content = children;
-    else if (!identity.ready || state.phase === 'loading') content = <ResourceState kind="loading" title="正在读取会话归属" />;
-    else if (state.phase === 'error') content = <ResourceState kind="error" title="会话归属暂不可用" description={state.error} actionLabel="重试" onAction={() => directory.sourceFor(identity.sessionId).refresh()} />;
+    else if (loading) content = loadingFor === identity ? <ResourceState kind="loading" title="正在读取会话归属" /> : null;
+    else if (state.phase === 'error') content = <ResourceState kind="error" title="会话归属暂不可用" description={state.error} actionLabel="重试" onAction={() => directory.retry(identity.sessionId)} />;
     else content = <ResourceState kind={error ? 'error' : 'empty'} title="此会话由 SuperAgent 管理" description={error || '请在 SuperAgent 内查看消息与执行记录。'} actionLabel={opening ? '正在打开…' : '在 SuperAgent 中打开'} onAction={opening ? undefined : open} />;
     return <div ref={host} style={{ display: 'contents' }}>{content}</div>;
   })));
   // Re-read only relevant session lifecycle/projection changes, never each tool/text frame.
-  if (ctx.sessions?.list) cleanup.push(ctx.sessions.list.subscribe(() => {
-    for (const source of directory.active()) {
-      const next = fingerprint(source.sessionId);
-      const prior = fingerprints.get(source.sessionId);
-      fingerprints.set(source.sessionId, next);
-      if (prior !== undefined && next !== prior) void source.refresh();
-    }
-  }));
-  const connection = ctx.connection?.generation;
+  if (ctx.sessions?.list) cleanup.push(ctx.sessions.list.subscribe(directory.refreshChanged));
   if (connection) {
-    let generation = connection.getSnapshot()?.id;
     cleanup.push(connection.subscribe(() => {
       const next = connection.getSnapshot()?.id;
       if (next === generation) return;
       generation = next;
-      directory.refresh({ reset: true, defer: next === undefined });
+      directory.setConnected(next !== undefined);
     }));
   }
   let stopped = false;

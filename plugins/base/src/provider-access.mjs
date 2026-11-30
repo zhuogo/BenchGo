@@ -1,5 +1,5 @@
 import { isRouterGo, routerGo } from '../shared/builtin-providers.mjs';
-import { isRouterGoAccountReference, routerGoOrigin } from '../shared/routergo-account.mjs';
+import { isRouterGoAccountReference } from '../shared/routergo-account.mjs';
 import { hasTextCapability } from '../shared/model-capabilities.mjs';
 
 const protocols = {
@@ -16,17 +16,16 @@ export const modelProtocol = value => Object.hasOwn(protocols, value) ? protocol
 export const protocolForTool = tool => tool === 'codex' ? 'responses' : tool === 'claude' ? 'anthropic' : null;
 export const supportsNativeImages = tool => ['codex', 'claude', 'pi', 'opencode'].includes(tool);
 
-export const isManagedRouterGo = (providerId, baseURL, credentialRef) => isRouterGo(providerId)
-  && typeof baseURL === 'string' && baseURL.replace(/\/$/u, '') === routerGo.baseURL
-  && isRouterGoAccountReference(credentialRef);
+export const isManagedRouterGo = (providerId, credentialRef) => isRouterGo(providerId) && isRouterGoAccountReference(credentialRef);
 
 export function nativeProviderRoute(tool, provider) {
   const configured = provider.modelProtocol ?? modelProtocol(provider.protocol);
   const protocol = protocolForTool(tool) ?? (['pi', 'opencode'].includes(tool) ? configured : null);
   if (!protocol) return null;
   if (provider.managedRouterGo) {
-    if (protocol === 'anthropic') return { protocol, sourceProtocol: 'anthropic-messages', baseURL: routerGoOrigin + '/api' };
-    return { protocol, sourceProtocol: protocol === 'responses' ? 'openai-responses' : 'openai-completions', baseURL: routerGo.baseURL };
+    const baseURL = provider.baseURL ?? routerGo.baseURL;
+    if (protocol === 'anthropic') return { protocol, sourceProtocol: 'anthropic-messages', baseURL: baseURL.replace(/\/v1$/u, '') };
+    return { protocol, sourceProtocol: protocol === 'responses' ? 'openai-responses' : 'openai-completions', baseURL };
   }
   if (configured !== protocol) return null;
   return { protocol, sourceProtocol: provider.protocol, baseURL: provider.baseURL };

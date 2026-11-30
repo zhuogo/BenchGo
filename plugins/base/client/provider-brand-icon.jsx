@@ -9,7 +9,7 @@ const vendorBrands = new Map(Object.entries({
   nvidia: 'nvidia', cohere: 'cohere', openai: 'openai', anthropic: 'anthropic',
   'mistral ai': 'mistral', google: 'google', deepseek: 'deepseek', 火山方舟: 'volcengine',
   '智谱 glm': 'zhipu', xai: 'xai', 腾讯: 'tencent', 'moonshot ai': 'kimi',
-  蚂蚁百灵: 'bailing', xiaomi: 'xiaomimimo', minimax: 'minimax', meta: 'meta',
+  蚂蚁百灵: 'bailing', xiaomi: 'xiaomi', minimax: 'minimax', meta: 'meta',
   amazon: 'amazon-bedrock', 阿里云百炼: 'qwen', perplexity: 'perplexity', 阶跃星辰: 'stepfun',
   poolside: 'poolside', inception: 'inception', 'liquid ai': 'liquid',
 }));

@@ -98,15 +98,17 @@ export function superagentSessionInventory({ state, database, records = [] }) {
       assignmentId: assignment.id, runId: run.id, role, parentSessionId, status: task.status, runState: run.state,
       placement: task.mandate?.project ? 'project' : 'ungrouped', promptable });
   }
-  return { privateSessionIds: [...privateIds], ownedSessionIds: [...owned], sessions: [...sessions, ...remoteSessions], executions, roles, projections, headers };
+  return { privateSessionIds: [...privateIds], ownedSessionIds: [...owned], sessions: [...sessions, ...remoteSessions] };
 }
 
 /** Cold owned sessions stay owned even before their first assembly audit. */
-export async function readOwnedSessionRole({ store, sessionId, listSessions }) {
-  if (typeof sessionId !== 'string' || !sessionId) return null;
+export async function readSessionOwnership({ store, sessionId, readHeader, signal }) {
+  signal?.throwIfAborted();
+  if (typeof sessionId !== 'string' || !sessionId) return { role: null };
   const database = store.orchestration, saved = database.getSessionRole(sessionId);
-  if (saved) return saved;
+  if (saved) return { role: saved };
   const state = await store.getState();
+  signal?.throwIfAborted();
   const threadOf = id => state.mainSessionId === id ? 'main' : state.threads?.find(row => row.sessionId === id)?.id
     ?? Object.entries(state.sessionLineage || {}).find(([, ids]) => ids.includes(id))?.[0];
   const pending = identity => ({ sessionId, ...identity, expected: { ...SUPERAGENT_ROLE_PROFILE }, actual: null,
@@ -114,54 +116,78 @@ export async function readOwnedSessionRole({ store, sessionId, listSessions }) {
   const blocked = (identity, message) => ({ ...pending(identity), status: 'blocked',
     reason: { code: 'OWNED_SESSION_UNAVAILABLE', message } });
   const thread = threadOf(sessionId);
-  if (thread) return pending({ role: 'router', threadId: thread });
-  const records = listSessions ? await listSessions() : [];
-  const inventory = superagentSessionInventory({ state, database, records });
-  if (!inventory.ownedSessionIds.includes(sessionId)) return null;
-  const execution = inventory.executions.get(sessionId);
+  if (thread) return { role: pending({ role: 'router', threadId: thread }) };
+  const chain = [];
+  const visited = new Set();
+  let cacheable = false;
+  for (let id = sessionId; !visited.has(id);) {
+    signal?.throwIfAborted();
+    visited.add(id);
+    const role = id === sessionId ? saved : database.getSessionRole(id);
+    const run = findExecutionSessionOwner(database, id);
+    const router = role?.role === 'router' || Boolean(threadOf(id));
+    const worker = run && (!role || role.role === 'worker' && sameExecution(role, run)) ? run : null;
+    const projection = worker ? null : database.getExecutionProjection(id);
+    const header = router || worker ? undefined : await readHeader(id, signal);
+    signal?.throwIfAborted();
+    if (header && header.id !== id) throw new Error('会话头与请求的会话不匹配');
+    const parentSessionId = header?.origin === 'subagent' ? header.parentSession : undefined;
+    // Local managed roots reserve a new ID before creating the official session.
+    // An existing independent session cannot later become a managed root.
+    if (id === sessionId && header?.id === sessionId && header.origin !== 'subagent') cacheable = true;
+    chain.push({ role, run, worker, projection, router, parentSessionId });
+    if (!parentSessionId) break;
+    id = parentSessionId;
+  }
+  let execution = null;
+  for (const { role, worker, projection, parentSessionId } of chain.toReversed()) {
+    if (worker) {
+      execution = { ...worker, role: 'worker' };
+    } else if (execution && parentSessionId &&
+      (!role || role.role === 'child-worker' && role.parentSessionId === parentSessionId && sameExecution(role, execution)) &&
+      (!projection || projection.parentSessionId === parentSessionId && sameExecution(projection, execution))) {
+      execution = { ...execution, role: 'child-worker', parentSessionId };
+    } else {
+      execution = null;
+    }
+  }
   if (execution) {
     const { role, parentSessionId, task, assignment, run } = execution;
     const identity = { role, taskId: task.id, assignmentId: assignment.id, runId: run.id,
       ...(parentSessionId ? { parentSessionId } : {}) };
     const result = pending(identity);
     if (role === 'child-worker') Object.assign(result, { expected: null, actual: null, status: 'ready', reason: null });
-    return result;
+    return { role: result };
   }
-  const projection = inventory.projections.get(sessionId);
+  const { projection, parentSessionId } = chain[0];
   if (projection) {
-    const root = inventory.executions.get(projection.rootSessionId);
-    if (root && root.run.id === projection.runId && root.task.id === projection.taskId && root.assignment.id === projection.assignmentId)
-      return blocked({ role: sessionId === root.run.sessionId ? 'worker' : 'child-worker', taskId: root.task.id,
+    const root = findExecutionSessionOwner(database, projection.rootSessionId);
+    const rootRole = root && database.getSessionRole(projection.rootSessionId);
+    if (root && sameExecution(projection, root) && (!rootRole || rootRole.role === 'worker' && sameExecution(rootRole, root)))
+      return { role: blocked({ role: sessionId === root.run.sessionId ? 'worker' : 'child-worker', taskId: root.task.id,
         assignmentId: root.assignment.id, runId: root.run.id, ...(projection.parentSessionId ? { parentSessionId: projection.parentSessionId } : {}) },
-      '该历史执行会话缺少可核验的原生会话目录记录，请从所属任务查看执行记录。');
+      '该历史执行会话缺少可核验的原生会话目录记录，请从所属任务查看执行记录。') };
   }
-  // Follow only official subagent edges, retaining native child-session behavior.
-  const visited = new Set();
-  let id = sessionId;
-  while (!visited.has(id)) {
-    visited.add(id);
-    const ancestorThread = threadOf(id), ancestorRole = inventory.roles.get(id);
-    if (id === sessionId && ancestorRole?.role === 'router') return blocked({ role: 'router', threadId: ancestorRole.threadId }, '请在 SuperAgent 原对话继续。');
-    if (ancestorThread || ancestorRole?.role === 'router') return { sessionId, role: 'child-worker',
-      parentSessionId: inventory.headers.get(sessionId)?.parentSession, expected: null, actual: null, status: 'ready', reason: null };
-    const header = inventory.headers.get(id);
-    if (header?.origin !== 'subagent' || !header.parentSession) break;
-    id = header.parentSession;
+  if (chain.slice(1).some(entry => entry.router)) return { role: { sessionId, role: 'child-worker',
+    parentSessionId, expected: null, actual: null, status: 'ready', reason: null } };
+  if (!chain.some(entry => entry.role || entry.run || entry.projection)) {
+    const current = database.getSessionRole(sessionId);
+    return current ? { role: current } : { role: null, cacheable };
   }
-  return blocked({ role: 'child-worker' }, '该 SuperAgent 历史会话归属尚无法完整核验，请从 SuperAgent 查看原任务。');
+  return { role: blocked({ role: 'child-worker' }, '该 SuperAgent 历史会话归属尚无法完整核验，请从 SuperAgent 查看原任务。') };
+}
+
+function sameExecution(record, { task, assignment, run }) {
+  return record.taskId === task.id && record.assignmentId === assignment.id && record.runId === run.id;
 }
 
 /** Resolve only persisted Task/Assignment/Run ownership, never UI input. */
 export function findExecutionSessionOwner(database, sessionId) {
   if (typeof sessionId !== 'string' || !sessionId) return null;
-  for (let offset = 0; ; offset += 100) {
-    const tasks = database.listTasks({ limit: 100, offset });
-    for (const task of tasks) for (const assignment of database.assignments(task.id)) {
-      if (remotePlacement(database, task, assignment)) continue;
-      const run = database.runs(assignment.id).find(item => item.sessionId === sessionId);
-      if (run) return { task, assignment, run };
-    }
-    if (tasks.length < 100) break;
+  for (const run of database.runsForSession(sessionId)) {
+    const assignment = database.getAssignment(run.assignmentId);
+    const task = assignment && database.getTask(assignment.taskId);
+    if (task && !remotePlacement(database, task, assignment)) return { task, assignment, run };
   }
   return null;
 }

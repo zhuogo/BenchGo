@@ -1,0 +1,26 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T04:51:48.440Z",
+  "by": "codex",
+  "reason": "记录会话模型选择器仅显示模型名称的要求",
+  "base": "ca60c9e0a502",
+  "result": "43c3442ea0a5",
+  "changes": [
+    {
+      "op": "add",
+      "id": "models.picker-name"
+    },
+    {
+      "op": "add",
+      "id": "models.picker-name-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.picker-name-check",
+        "to": "models.picker-name",
+        "type": "verifies"
+      }
+    }
+  ]
+}

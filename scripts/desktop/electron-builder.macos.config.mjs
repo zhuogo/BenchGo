@@ -12,6 +12,7 @@ import { verifyWorkbenchLoadingBundle } from './prepare-workbench-loading.mjs';
 import { verifyBackgroundBundle } from './prepare-background.mjs';
 import { verifyBrowserStorageBundle } from './prepare-browser-storage.mjs';
 import { verifyUpdateBridgeBundle } from './prepare-update-bridge.mjs';
+import { verifyBrowserToolsBundle } from './prepare-browser-tools.mjs';
 import { assertSidebarPayload, DESKTOP_ELECTRON_LANGUAGES, inspectPluginPayload } from './payload-policy.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -102,6 +103,7 @@ export async function verifyMacOSPackage(resources, enrollment) {
   verifyUpdateBridgeBundle(bundle);
   verifyUpdateBridgeBundle(preload, true);
   verifyBrowserStorageBundle(bundle, preload);
+  verifyBrowserToolsBundle(bundle, preload);
   const artwork = startupArtwork(await readFile(join(root, 'assets/brand/benchgo-mark.svg'), 'utf8'));
   for (const name of ['welcome.html', 'splash.html']) {
     if (!extractFile(join(resources, 'app.asar'), `renderer/${name}`).toString('utf8').includes(artwork)) throw new Error(`Packaged BenchGo startup artwork mismatch: ${name}`);

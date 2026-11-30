@@ -1077,6 +1077,10 @@ export function createAssistantOrchestrationStore({ directory, filename, ownerHo
     runs(assignmentId) {
       return db.prepare('SELECT * FROM sa_runs WHERE assignment_id=? ORDER BY created_at,rowid').all(id(assignmentId)).map(runValue);
     },
+    runsForSession(sessionId) {
+      return db.prepare("SELECT * FROM sa_runs WHERE json_extract(payload,'$.sessionId')=? ORDER BY created_at,rowid")
+        .all(id(sessionId, 'sessionId')).map(runValue);
+    },
     prepareRun(assignmentId, { owner, fence, sessionId, directory, workingDirectory, now = Date.now() } = {}) {
       id(sessionId, 'run session'); id(directory, 'run directory');
       if (workingDirectory !== undefined) id(workingDirectory, 'run working directory');

@@ -158,10 +158,10 @@ async function componentHarness(filename) {
     require: id => {
       if (id === 'react') return react;
       if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
-      if (id.endsWith('model-profile.jsx')) return { usePublicModelProfiles() {}, useModelProfiles() {}, resolveModelProfiles: async models => models };
+      if (id.endsWith('model-profile.jsx')) return { usePublicModelProfiles: () => ({}), useModelProfiles() {}, resolveModelProfiles: async models => models };
       if (id.endsWith('model-capabilities.mjs')) return { hasTextCapability };
       if (id.endsWith('model-catalog-filter.jsx')) return { ModelCatalogFilter: 'ModelCatalogFilter', ModelVendorFilter: 'ModelVendorFilter',
-        useCatalogModelProfiles: () => new Map(), filterModelRows: rows => rows };
+        useCatalogModelProfiles: () => new Map(), useModelVendors: () => ({}), filterModelRows: rows => rows };
       if (id.endsWith('model-capabilities.jsx')) return { useModelCapabilities() {}, ModelCapabilityEditor: 'ModelCapabilityEditor',
         modelCatalogFacts: () => ({ capabilities: ['text'], input: [] }) };
       if (id.endsWith('ModelInputTypes.tsx')) return { ModelInputTypes: 'ModelInputTypes' };

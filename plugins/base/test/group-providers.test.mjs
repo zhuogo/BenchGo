@@ -165,7 +165,7 @@ test('a legacy connection edit and an account renewal converge across three devi
   assert.equal(b.secrets.size, 0);
 });
 
-test('an account proof is not shared for custom endpoints or external credentials', async () => {
+test('custom endpoints retain shared account proof while external credentials stay local', async () => {
   const a = host('a');
   const b = host('b');
   const customRef = a.authorize(personal, 'custom-model-key', 'local-custom-token');
@@ -173,9 +173,11 @@ test('an account proof is not shared for custom endpoints or external credential
   const externalRef = a.authorize(work, 'official-model-key');
   a.secrets.set(tokenRef(externalRef), { value: 'external-token', source: 'env' });
   const entries = await a.snapshot();
-  assert(entries.every(entry => entry.account === undefined));
+  assert.equal(entries.find(entry => entry.route === personal).account.token, 'local-custom-token');
+  assert.equal(entries.find(entry => entry.route === work).account, undefined);
   await b.exchange(entries);
-  assert.equal(b.secrets.has(tokenRef(b.rows[personal].apiKeyEnv)), false);
+  assert.equal(b.rows[personal].baseURL, 'https://custom.example/v1');
+  assert.equal(b.secrets.get(tokenRef(b.rows[personal].apiKeyEnv)).value, 'local-custom-token');
   assert.equal(b.secrets.has(tokenRef(b.rows[work].apiKeyEnv)), false);
   assert.equal(a.secrets.get(tokenRef(customRef)).value, 'local-custom-token');
 });

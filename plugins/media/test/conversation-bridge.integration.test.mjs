@@ -15,7 +15,7 @@ const { default: SystemPrompt } = await load('@deepseek-ai/dsh-system-prompt');
 const { default: Tools } = await load('@deepseek-ai/dsh-tools');
 const { default: Agents } = await load('@deepseek-ai/dsh-agent');
 const { default: AgentLoop } = await import('../../../deepseek-harness/packages/core/agent-loop/lib/index.js');
-const nativeExecutor = await import('../../../deepseek-harness/packages/core/tool-executor-native/lib/index.js');
+const nativeExecutor = await import('../../../deepseek-harness/packages/core/tool-registry-native/lib/index.js');
 const { titleProjectionDefinition } = await import('../../../deepseek-harness/packages/session/session-title/lib/index.js');
 
 test('真实官方会话摘要投影接收纯语音标题，不发送正式用户消息或启动执行（本地 LLM）', { timeout: 10000 }, async t => {

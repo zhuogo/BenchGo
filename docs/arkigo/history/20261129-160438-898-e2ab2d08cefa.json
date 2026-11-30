@@ -1,0 +1,161 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T16:04:38.898Z",
+  "by": "codex",
+  "reason": "回写 RouterGo 专属 API 地址与手机模型设置的实现和验收",
+  "base": "7f7e7ac15e5f",
+  "result": "e2ab2d08cefa",
+  "changes": [
+    {
+      "op": "update",
+      "id": "models.group-provider-account",
+      "fields": [
+        "body.constraint",
+        "implementation.evidence"
+      ],
+      "before": {
+        "id": "models.group-provider-account",
+        "type": "rule",
+        "title": "设备组共享 RouterGo 账户查询授权",
+        "summary": "任一宿主可维护共享连接，各宿主用同步到的授权读取实时账户和余额。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "供应商连接按稳定 ID 双向同步。RouterGo 官方连接的账户查询令牌随对应推理凭据加密同步，各宿主直接查询实时账户和余额。删除共享连接或离组时清理对应副本及凭据。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户确认组内共享账户查询授权及任一宿主的连接增删改查。"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T05:26:28.556Z",
+              "hash": "e9f4b49e2fe9745cd9606105fb27c1d83754f297d906140686f48ad6d5ae5616",
+              "path": "plugins/base/src/group-providers.mjs",
+              "symbol": "createGroupProviders"
+            },
+            {
+              "checkedAt": "2026-11-29T05:26:28.556Z",
+              "hash": "b988518096657bede92cf3e16e96df4765030547d4dc6d82e00a9b3b3dc72a93",
+              "path": "plugins/base/src/routergo-account.mjs",
+              "symbol": "status"
+            },
+            {
+              "checkedAt": "2026-11-29T05:26:28.556Z",
+              "hash": "714afb2a65cbe08c1f9c4c4ea0cfd09569dcac34317e0b4a463f3271c1a8f876",
+              "path": "plugins/link/src/index.mjs",
+              "symbol": "syncGroup"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.mobile-provider-layout",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "models.mobile-provider-layout",
+        "type": "rule",
+        "title": "窄屏模型设置布局",
+        "summary": "RouterGo 连接字段优先展示，窄屏模型搜索留足宽度。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "账号模式先显示连接字段再显示模型目录。窄屏账号摘要合并展示身份、余额和充值，模型分类、搜索和保存有独立布局，触屏输入保持 16px。",
+          "when": "在手机上查看或编辑模型供应商。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "用户要求同时优化移动端。依当前任务调整模型设置页。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.mobile-provider-layout-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "models.mobile-provider-layout-check",
+        "type": "acceptance",
+        "title": "验收模型设置窄屏布局",
+        "summary": "检查触屏下的连接字段、搜索、保存和账号摘要。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "then": [
+            "连接字段位于目录前且名称与地址并排。",
+            "分类按钮可点击，搜索与保存并排，页面无横向溢出。"
+          ],
+          "when": "在窄屏查看 RouterGo 已登录连接及模型目录。"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.routergo-api-address",
+      "fields": [
+        "implementation.evidence",
+        "implementation.status"
+      ],
+      "before": {
+        "id": "models.routergo-api-address",
+        "type": "rule",
+        "title": "RouterGo 连接可设置 API 地址",
+        "summary": "账号模式在显示名称右侧提供 API 地址，每条连接独立保存。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "账号和密钥模式均可填写 API 地址，默认 https://routergo.cn/api/v1。模型调用和账号模型同步使用连接地址，登录授权和账户查询走官网。",
+          "when": "新增或编辑 RouterGo 连接。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "用户要求两种凭据模式均可使用客户专属地址，登录模式将该字段放在显示名称右侧。"
+          }
+        ],
+        "implementation": {
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.routergo-api-address-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "models.routergo-api-address-check",
+        "type": "acceptance",
+        "title": "验收 RouterGo 专属 API 地址",
+        "summary": "核对地址编辑、保存、重载、目录和模型路由。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "then": [
+            "地址可编辑并保存在当前连接。",
+            "模型目录和模型路由采用保存的专属地址，账号与模型配置仍可使用。"
+          ],
+          "when": "在账号或密钥模式下保存专属地址并重新加载模型设置。"
+        }
+      }
+    }
+  ]
+}

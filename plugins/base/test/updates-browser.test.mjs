@@ -94,10 +94,10 @@ async function fixture() {
       plugins: [{ name: 'official-update-primitives', setup(build) {
         build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
         build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `
-          export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/Tooltip.tsx';
-          export {Modal} from './deepseek-harness/packages/client/ui-primitives/src/Modal.tsx';
-          export {LinkIconMedium} from './deepseek-harness/packages/client/ui-primitives/src/LinkIcon.tsx';
-          export * from './deepseek-harness/packages/client/ui-primitives/src/icons/index.tsx';
+          export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx';
+          export {Modal} from './deepseek-harness/packages/client/ui-primitives/src/client/Modal.tsx';
+          export {LinkIconMedium} from './deepseek-harness/packages/client/ui-primitives/src/client/LinkIcon.tsx';
+          export * from './deepseek-harness/packages/client/ui-primitives/src/client/icons/index.tsx';
         ` }));
       } }, sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"', 'globalThis.location': 'window.__fixtureLocation' }, logLevel: 'silent' });
     const styles = result.outputFiles.filter(file => file.path.endsWith('.css')).map(file => file.text).join('\n');

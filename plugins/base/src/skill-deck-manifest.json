@@ -10,7 +10,7 @@
   "skills": [
     {
       "name": "ask-matt",
-      "description": "???????????????????",
+      "description": "按当前任务推荐合适的技能或工作流程。",
       "originalDescription": "Ask which skill or flow fits your situation. A router over the skills in this repo.",
       "category": "engineering",
       "directory": "skills/engineering/ask-matt",
@@ -66,7 +66,7 @@
     },
     {
       "name": "code-review",
-      "description": "??????????????????",
+      "description": "从代码规范和需求符合度两方面审查改动。",
       "originalDescription": "Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (does the code follow this repo's documented coding standards?) and Spec (does the code match what the originating issue/spec asked for?). Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\".",
       "category": "engineering",
       "directory": "skills/engineering/code-review",
@@ -91,7 +91,7 @@
     },
     {
       "name": "codebase-design",
-      "description": "???????????????????",
+      "description": "梳理模块职责和接口，让代码更易理解和测试。",
       "originalDescription": "Shared vocabulary for designing deep modules. Use when the user wants to design or improve a module's interface, find deepening opportunities, decide where a seam goes, make code more testable or AI-navigable, or when another skill needs the deep-module vocabulary.",
       "category": "engineering",
       "directory": "skills/engineering/codebase-design",
@@ -126,7 +126,7 @@
     },
     {
       "name": "diagnosing-bugs",
-      "description": "?????????????????",
+      "description": "复现问题、验证假设，定位疑难故障或性能回退。",
       "originalDescription": "Diagnosis loop for hard bugs and performance regressions. Use when the user says \"diagnose\"/\"debug this\", or reports something broken/throwing/failing/slow.",
       "category": "engineering",
       "directory": "skills/engineering/diagnosing-bugs",
@@ -155,7 +155,7 @@
     },
     {
       "name": "domain-modeling",
-      "description": "???????????????????",
+      "description": "梳理领域概念和术语，维护词汇表与架构决策记录。",
       "originalDescription": "Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or editing a GLOSSARY.md, or recording or editing an ADR.",
       "category": "engineering",
       "directory": "skills/engineering/domain-modeling",
@@ -190,7 +190,7 @@
     },
     {
       "name": "grill-with-docs",
-      "description": "????????????????????",
+      "description": "通过追问完善设计，同时记录术语与架构决策。",
       "originalDescription": "A relentless interview to sharpen a plan or design, which also creates docs (ADR's and glossary) as we go.",
       "category": "engineering",
       "directory": "skills/engineering/grill-with-docs",
@@ -216,7 +216,7 @@
     },
     {
       "name": "implement-spec",
-      "description": "?????????????????",
+      "description": "按已编写的规格和工单实现代码。",
       "originalDescription": "Implement the result of /to-spec and /to-tickets in code.",
       "category": "engineering",
       "directory": "skills/engineering/implement-spec",
@@ -243,7 +243,7 @@
     },
     {
       "name": "implement",
-      "description": "????????????????????",
+      "description": "按规格或工单完成一项开发任务。",
       "originalDescription": "Implement a piece of work based on a spec or set of tickets.",
       "category": "engineering",
       "directory": "skills/engineering/implement",
@@ -269,7 +269,7 @@
     },
     {
       "name": "improve-codebase-architecture",
-      "description": "?????????????????????",
+      "description": "找出架构改进机会，生成可视化报告并讨论选中的方案。",
       "originalDescription": "Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill through whichever one you pick.",
       "category": "engineering",
       "directory": "skills/engineering/improve-codebase-architecture",
@@ -302,7 +302,7 @@
     },
     {
       "name": "pr",
-      "description": "??????????????????",
+      "description": "撰写拉取请求的正文。",
       "originalDescription": "Use when writing a PR body.",
       "category": "engineering",
       "directory": "skills/engineering/pr",
@@ -331,7 +331,7 @@
     },
     {
       "name": "prototype",
-      "description": "?????????????????",
+      "description": "用一次性原型验证界面、状态或业务逻辑。",
       "originalDescription": "Build a throwaway prototype to answer a design question. Use when the user wants to sanity-check whether a state model or logic feels right, or explore what a UI should look like.",
       "category": "engineering",
       "directory": "skills/engineering/prototype",
@@ -366,7 +366,7 @@
     },
     {
       "name": "research",
-      "description": "??????????????????",
+      "description": "查阅可信的一手资料，把结论整理成项目文档。",
       "originalDescription": "Investigate a question against high-trust primary sources and capture the findings as a Markdown file in the repo. Use when the user wants a topic researched, docs or API facts gathered, or reading legwork delegated to a background agent.",
       "category": "engineering",
       "directory": "skills/engineering/research",
@@ -389,7 +389,7 @@
     },
     {
       "name": "retro",
-      "description": "???????????????????",
+      "description": "回顾一次编程会话，梳理经验和改进点。",
       "originalDescription": "Conduct a retrospective on a coding session.",
       "category": "engineering",
       "directory": "skills/engineering/retro",
@@ -414,7 +414,7 @@
     },
     {
       "name": "setup-matt-pocock-skills",
-      "description": "?????????????????????",
+      "description": "为工程技能配置工单系统、分诊标签和领域文档位置。",
       "originalDescription": "Configure this repo for the engineering skills: set up its issue tracker, triage label vocabulary, and domain doc layout. Run once before first use of the other engineering skills.",
       "category": "engineering",
       "directory": "skills/engineering/setup-matt-pocock-skills",
@@ -467,7 +467,7 @@
     },
     {
       "name": "tdd",
-      "description": "???????????????????",
+      "description": "用测试驱动开发功能或修复缺陷。",
       "originalDescription": "Test-driven development. Use when the user wants to build features or fix bugs test-first, mentions \"red-green-refactor\", or wants integration tests.",
       "category": "engineering",
       "directory": "skills/engineering/tdd",
@@ -504,7 +504,7 @@
     },
     {
       "name": "to-spec",
-      "description": "?????????????????",
+      "description": "把当前对话整理成规格，发布到项目的工单系统。",
       "originalDescription": "Turn the current conversation into a spec and publish it to the project issue tracker: no interview, just synthesis of what you've already discussed.",
       "category": "engineering",
       "directory": "skills/engineering/to-spec",
@@ -529,7 +529,7 @@
     },
     {
       "name": "to-tickets",
-      "description": "???????????????????",
+      "description": "将规格或计划拆成可验证、带依赖关系的工单。",
       "originalDescription": "Break a plan, spec, or the current conversation into a set of tracer-bullet tickets, each declaring its blocking edges, published to the configured tracker (edges as text in one file per ticket locally, or native blocking links on a real tracker).",
       "category": "engineering",
       "directory": "skills/engineering/to-tickets",
@@ -554,7 +554,7 @@
     },
     {
       "name": "triage",
-      "description": "???????????????",
+      "description": "分诊问题和外部拉取请求，核实后编写可执行简报。",
       "originalDescription": "Move issues and external PRs through a state machine of triage roles, categorise, verify, grill if needed, and write agent-ready briefs.",
       "category": "engineering",
       "directory": "skills/engineering/triage",
@@ -593,7 +593,7 @@
     },
     {
       "name": "wayfinder",
-      "description": "??????????????????????",
+      "description": "把大型工作拆成一系列决策工单，逐项理清后续路径。",
       "originalDescription": "Plan a huge chunk of work (more than one agent session can hold) as a shared map of decision tickets on your issue tracker, and resolve them one at a time until the way to the destination is clear.",
       "category": "engineering",
       "directory": "skills/engineering/wayfinder",
@@ -622,7 +622,7 @@
     },
     {
       "name": "wizard",
-      "description": "????????????????",
+      "description": "生成交互式 Bash 向导，引导用户完成需要手动操作的步骤。",
       "originalDescription": "Generate an interactive bash wizard that walks a human through steps only they can perform. Use when provisioning infrastructure, setting up credentials or CI secrets, walking an unfamiliar third-party dashboard, or running a one-off migration or cutover. Don't invoke this for steps the agent can perform itself.",
       "category": "engineering",
       "directory": "skills/engineering/wizard",
@@ -651,7 +651,7 @@
     },
     {
       "name": "grill-me",
-      "description": "???????????",
+      "description": "通过连续追问找出计划或设计中的模糊点。",
       "originalDescription": "A relentless interview to sharpen a plan or design.",
       "category": "productivity",
       "directory": "skills/productivity/grill-me",
@@ -676,7 +676,7 @@
     },
     {
       "name": "grilling",
-      "description": "???????????????????",
+      "description": "用追问检验一个想法、方案或决定。",
       "originalDescription": "Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, or uses any 'grill' trigger phrases.",
       "category": "productivity",
       "directory": "skills/productivity/grilling",
@@ -699,7 +699,7 @@
     },
     {
       "name": "handoff",
-      "description": "???????????????????",
+      "description": "把当前对话整理成交接文档，供另一个 Agent 接手。",
       "originalDescription": "Compact the current conversation into a handoff document for another agent to pick up.",
       "category": "productivity",
       "directory": "skills/productivity/handoff",
@@ -722,7 +722,7 @@
     },
     {
       "name": "teach",
-      "description": "?????????????????",
+      "description": "结合当前工作区，引导用户学习一项技能或概念。",
       "originalDescription": "Teach the user a new skill or concept, within this workspace.",
       "category": "productivity",
       "directory": "skills/productivity/teach",
@@ -769,7 +769,7 @@
     },
     {
       "name": "to-questionnaire",
-      "description": "??????????????????",
+      "description": "把尚待确认的决定整理成可填写的问卷。",
       "originalDescription": "Turn a decision you can't fully answer into a questionnaire for someone else to fill in.",
       "category": "productivity",
       "directory": "skills/productivity/to-questionnaire",
@@ -792,7 +792,7 @@
     },
     {
       "name": "wait-what",
-      "description": "???????????????",
+      "description": "换一种说法，重新解释刚才没讲清楚的内容。",
       "originalDescription": "Stop. That last message did not land: re-pitch it.",
       "category": "productivity",
       "directory": "skills/productivity/wait-what",
@@ -815,7 +815,7 @@
     },
     {
       "name": "writing-for-agents",
-      "description": "?????????? Agent ????????",
+      "description": "编写面向 Agent 的技能与项目指引。",
       "originalDescription": "Writing documents for agents. Use when creating or editing skills, or modifying AGENTS.md or CLAUDE.md.",
       "category": "productivity",
       "directory": "skills/productivity/writing-for-agents",

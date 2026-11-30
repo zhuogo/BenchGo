@@ -10,6 +10,7 @@ import { CallEntry } from './call-entry.jsx';
 import { MIC_SHORTCUT_KEYS, createMicTargets, installMicShortcut } from './mic-shortcut.mjs';
 import { registerVoiceConversationRows } from './conversation-records.jsx';
 import { registerMediaGenerationResults } from './generation-results.jsx';
+import { mountMediaModelReferences, refreshMediaModelReferences } from './model-references.jsx';
 import { callStreamingReason } from '../src/call-streaming.mjs';
 import { mediaSettingsPayload, voiceSettingsPatch, listeningDraft } from './settings-state.mjs';
 import { moduleSource } from '../../base/client/modules.mjs';
@@ -46,6 +47,7 @@ export function apply(ctx) {
   const sessionStatus = sessionStatusSource(ctx);
   registerVoiceConversationRows(ctx);
   registerMediaGenerationResults(ctx);
+  mountMediaModelReferences(ctx);
   const controller = createVoiceController(ctx, { sessionStatus });
   const callView = createCallPresentation(controller, { title: id => ctx.sessions.list.getSnapshot().byId[id]?.title, subscribeTitle: listener => ctx.sessions.list.subscribe(listener), openSession: id => ctx.uiWorkspace.openSession(id) });
   activeController = controller;
@@ -160,6 +162,7 @@ async function modelCatalog(action, args = {}, signal) {
   const response = await fetch(new URL('api/commander/tooling', document.baseURI), { method: 'POST', credentials: 'same-origin', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...args }) });
   const data = await response.json(); if (!response.ok) throw Error(data.error || '无法读取模型服务'); return data;
 }
+const providerModels = (providerId, refresh, signal) => modelCatalog('models', { providerId, cache: true, refresh }, signal);
 function Toggle({ label, detail, checked, onChange, disabled }) {
   return <div className="voice-setting-toggle"><span><strong>{label}</strong>{detail && <small>{detail}</small>}</span>
     <Switch label={label} checked={!!checked} onChange={onChange} disabled={disabled} />
@@ -231,10 +234,10 @@ function mediaProviderOptions(catalog, providerId, { standalone, generation = fa
   if (standalone) options.push(standalone);
   return options;
 }
-function ProviderSettings({ name, draft, config, catalog, update, clearKey, toggleClear, disabled, hideTitle = false, requirement = 'any', formDraft, justSaved = false }) {
+function ProviderSettings({ name, draft, config, catalog, update, clearKey, toggleClear, disabled, visible, hideTitle = false, requirement = 'any', formDraft, justSaved = false }) {
   const { providers } = catalog;
   const [models, setModels] = useState([]), [loading, setLoading] = useState(false), [error, setError] = useState(''), [manualModel, setManualModel] = useState(false), [revision, setRevision] = useState(0);
-  const modelRoute = useRef('');
+  const modelRoute = useRef(''), lastRefresh = useRef(0);
   const selectedProvider = providers.find(item => item.id === draft.providerId);
   const providerAvailable = selectedProvider ? !!selectedProvider.configured : !!(draft.providerId && config?.providerId === draft.providerId && config?.configured);
   const check = useProtocolCheck({ name, draft, config, clearKey, disabled, requirement, providerAvailable, update, formDraft });
@@ -242,11 +245,13 @@ function ProviderSettings({ name, draft, config, catalog, update, clearKey, togg
   useEffect(() => {
     setError(''); setLoading(false); setManualModel(false);
     const route = JSON.stringify([providerId, name]); if (modelRoute.current !== route) { modelRoute.current = route; setModels([]); }
-    if (!providerId) return;
+    if (!visible || !providerId) return;
     const abort = new AbortController(); setLoading(true);
-    modelCatalog('models', { providerId }, abort.signal).then(data => { if (!abort.signal.aborted) setModels((data.models || []).filter(item => item.kinds?.includes(name))); }).catch(failure => { if (!abort.signal.aborted) setError(failure.message); }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
+    const refresh = revision !== lastRefresh.current;
+    lastRefresh.current = revision;
+    providerModels(providerId, refresh, abort.signal).then(data => { if (!abort.signal.aborted) setModels((data.models || []).filter(item => item.kinds?.includes(name))); }).catch(failure => { if (!abort.signal.aborted) setError(failure.message); }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => abort.abort();
-  }, [providerId, name, revision]);
+  }, [providerId, name, revision, visible]);
   const providerOptions = mediaProviderOptions(catalog, providerId, { standalone: { value: '', label: '独立配置', hint: '手动填写服务与密钥' } });
   const supported = !draft.protocol || !!protocolDescriptor(name, draft.protocol);
   const [advanced, setAdvanced] = useState(!providerId || !supported);
@@ -322,18 +327,31 @@ function ListeningSettings({ draft, config, update, clearKey, toggleClear, disab
     {config?.unavailableReason && draft.enabled && <p role="status" className="voice-provider-hint">当前保存的配置：{config.unavailableReason}</p>}
   </fieldset>;
 }
-function ConversationSettings({ draft, config, catalog, update, disabled }) {
+function ConversationSettings({ draft, config, catalog, update, disabled, visible }) {
   const [models, setModels] = useState([]), [loading, setLoading] = useState(false), [error, setError] = useState(''), [manual, setManual] = useState(false), [revision, setRevision] = useState(0);
   const providerId = draft.providerId;
+  const [validation, setValidation] = useState(null);
+  const lastRefresh = useRef(0);
   useEffect(() => {
     setModels([]); setError(''); setLoading(false); setManual(false);
-    if (!providerId) return;
+    if (!visible || !providerId) return;
     const abort = new AbortController(); setLoading(true);
-    modelCatalog('models', { providerId }, abort.signal).then(data => { if (!abort.signal.aborted) setModels(data.models || []); }).catch(failure => { if (!abort.signal.aborted) setError(failure.message); }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
+    const refresh = revision !== lastRefresh.current;
+    lastRefresh.current = revision;
+    providerModels(providerId, refresh, abort.signal).then(data => { if (!abort.signal.aborted) setModels(data.models || []); }).catch(failure => { if (!abort.signal.aborted) setError(failure.message); }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => abort.abort();
-  }, [providerId, revision]);
+  }, [providerId, revision, visible]);
   const options = mediaProviderOptions(catalog, providerId, { standalone: { value: '', label: '使用原会话模型' } });
   const savedRoute = providerId === config?.providerId && draft.model === config?.model;
+  useEffect(() => {
+    if (!visible || !savedRoute || !config?.checkPending) return;
+    const abort = new AbortController();
+    voiceProtocolRequest('conversation.check', { providerId, model: draft.model }, abort.signal)
+      .then(({ result }) => { if (!abort.signal.aborted) setValidation({ config, ...result }); })
+      .catch(error => { if (!abort.signal.aborted) setValidation({ config, unavailableReason: error.message }); });
+    return () => abort.abort();
+  }, [config, draft.model, providerId, savedRoute, visible]);
+  const status = config?.checkPending ? (validation?.config === config ? validation : null) : config;
   return <fieldset disabled={disabled} className="voice-provider-settings"><legend>交互模型</legend>
     <p className="voice-provider-hint">默认关闭思考。SuperAgent 沿用自己的模型。</p>
     <div className="voice-route-fields">
@@ -344,7 +362,7 @@ function ConversationSettings({ draft, config, catalog, update, disabled }) {
       </div>}
     </div>
     {providerId && error && <p role="status" className="voice-settings-error">模型列表读取失败：{error}，可手动填写。</p>}
-    <p className={'media-availability' + (savedRoute && config?.configured ? ' is-available' : '')} role="status">{!providerId ? '未配置，使用原会话模型。' : savedRoute && config?.unavailableReason ? '当前配置不可用：' + config.unavailableReason : ''}</p>
+    <p className={'media-availability' + (savedRoute && status?.configured ? ' is-available' : '')} role="status">{!providerId ? '未配置，使用原会话模型。' : savedRoute && status?.unavailableReason ? '当前配置不可用：' + status.unavailableReason : ''}</p>
   </fieldset>;
 }
 const mediaTabs = [
@@ -395,15 +413,15 @@ function MediaSettings({ openModels, controller }) {
         label="媒体设置" tabIdPrefix={id} panelId={id + '-panel'} />
     </header>
     <div id={id + '-panel'} role="tabpanel" aria-labelledby={id + '-' + tab}>
-      <div hidden={tab !== 'generation'}><GenerationSettings catalog={catalog} openModels={openModels} /></div>
+      <div hidden={tab !== 'generation'}><GenerationSettings catalog={catalog} openModels={openModels} visible={tab === 'generation'} /></div>
       <div hidden={tab !== 'voice'}>{voice
-        ? <VoiceSettings controller={voice} catalog={catalog} />
+        ? <VoiceSettings controller={voice} catalog={catalog} visible={tab === 'voice'} />
         : <div className="media-settings-state" role="status"><UIIcon name="mic" size={24} /><strong>语音设置暂不可用</strong><p>请检查「设置 → 插件」中的媒体模块状态。</p></div>}</div>
     </div>
   </section>;
 }
 
-function GenerationSettings({ catalog, openModels }) {
+function GenerationSettings({ catalog, openModels, visible }) {
   const tabsId = useId(), [tab, setTab] = useState('image');
   const [original, setOriginal] = useState(null), [draft, setDraft] = useState(null);
   const [loading, setLoading] = useState(true), [loadError, setLoadError] = useState(''), [attempt, setAttempt] = useState(0);
@@ -433,6 +451,7 @@ function GenerationSettings({ catalog, openModels }) {
     setSaved(false);
     try {
       const settings = await requestMediaSettings(undefined, { settings: mediaSettingsPayload(draft, original), revision: original.revision });
+      refreshMediaModelReferences();
       setOriginal(settings);
       setDraft(settings);
       setSaved(true);
@@ -449,7 +468,7 @@ function GenerationSettings({ catalog, openModels }) {
       {!draft ? loadError ? <div className="media-settings-state" role="alert"><UIIcon name="close" size={24} /><strong>暂时无法加载媒体设置</strong><p>{loadError}</p><Button variant="ghost" onClick={reload}>重新加载</Button></div>
           : <Loading label="正在加载媒体设置…" />
         : <form className="voice-settings-content" onSubmit={save} aria-busy={loading || busy}>
-          <GenerationRoutes key={tab} kind={active} value={draft[tab]} catalog={catalog} openModels={openModels} update={change} disabled={loading || busy} />
+          <GenerationRoutes key={tab} kind={active} value={draft[tab]} catalog={catalog} openModels={openModels} update={change} disabled={loading || busy} visible={visible} />
           {catalog.error && <p className="voice-settings-error" role="alert">供应商目录读取失败：{catalog.error} <Button variant="ghost" disabled={catalog.loading || busy} onClick={catalog.reload}>重试</Button></p>}
           {loadError && <p className="voice-settings-error" role="alert">媒体配置刷新失败：{loadError}</p>}
           {error && <p className="voice-settings-error" role="alert">{error}</p>}
@@ -462,7 +481,7 @@ function GenerationSettings({ catalog, openModels }) {
   </>;
 }
 
-function GenerationRoutes({ kind, value, catalog, openModels, update, disabled }) {
+function GenerationRoutes({ kind, value, catalog, openModels, update, disabled, visible }) {
   const { enabled, routes } = value;
   const writeRoutes = routes => update({ routes });
   const add = () => writeRoutes([...routes, { providerId: '', modelId: '' }]);
@@ -479,7 +498,7 @@ function GenerationRoutes({ kind, value, catalog, openModels, update, disabled }
     {routes.length > 0 ? <>
       <div className="media-route-heading" aria-hidden="true"><span>供应商</span><span>模型 ID</span></div>
       {routes.map((route, index) => <GenerationRoute key={index} kind={kind} route={route} position={index + 1}
-        catalog={catalog} disabled={disabled} canMoveUp={index > 0} canMoveDown={index + 1 < routes.length}
+        catalog={catalog} disabled={disabled} visible={visible} canMoveUp={index > 0} canMoveDown={index + 1 < routes.length}
         update={next => writeRoutes(routes.map((previous, row) => row === index ? next : previous))}
         remove={() => remove(index)} move={step => move(index, step)} />)}
       {routes.length < 3 && <Button variant="ghost" size="sm" className="media-add-route" onClick={add}><UIIcon name="plus" size={16} />添加备用模型</Button>}
@@ -493,7 +512,7 @@ function GenerationRoutes({ kind, value, catalog, openModels, update, disabled }
   </fieldset>;
 }
 
-function GenerationRoute({ kind, route, position, catalog, disabled, canMoveUp, canMoveDown, update, remove, move }) {
+function GenerationRoute({ kind, route, position, catalog, disabled, visible, canMoveUp, canMoveDown, update, remove, move }) {
   const id = useId();
   const { providerId, modelId } = route;
   const audio = kind.id === 'audio';
@@ -508,7 +527,7 @@ function GenerationRoute({ kind, route, position, catalog, disabled, canMoveUp, 
     <VoiceSelect label="模型供应商" hideLabel value={providerId} options={providerOptions} disabled={disabled}
       onChange={id => { if (id !== providerId) update({ providerId: id, modelId: '' }); }} />
     <GenerationModel key={providerId} kind={kind} providerId={providerId} modelId={modelId} position={position}
-      disabled={disabled} actions={actions} update={next => {
+      disabled={disabled} visible={visible} actions={actions} update={next => {
         if (next !== modelId) update({ ...route, modelId: next, ...(audio && { voices: undefined, defaultVoice: undefined }) });
       }} />
     {audio && providerId && modelId.trim() && <GenerationVoices id={id} voices={route.voices} defaultVoice={route.defaultVoice}
@@ -549,20 +568,23 @@ function GenerationVoices({ id, voices = [], defaultVoice, update }) {
   </div>;
 }
 
-function GenerationModel({ kind, providerId, modelId, position, disabled, actions, update }) {
+function GenerationModel({ kind, providerId, modelId, position, disabled, visible, actions, update }) {
   const [models, setModels] = useState([]), [loading, setLoading] = useState(!!providerId);
   const [manual, setManual] = useState(false), [error, setError] = useState(''), [attempt, setAttempt] = useState(0), [menuOpen, setMenuOpen] = useState(false);
+  const lastRefresh = useRef(0);
   useEffect(() => {
-    if (!providerId) return;
+    if (!visible || !providerId) return;
     const abort = new AbortController();
     setLoading(true);
     setError('');
-    modelCatalog('models', { providerId }, abort.signal)
+    const refresh = attempt !== lastRefresh.current;
+    lastRefresh.current = attempt;
+    providerModels(providerId, refresh, abort.signal)
       .then(data => { if (!abort.signal.aborted) setModels((data.models || []).filter(model => kind.capabilities.some(capability => model.capabilities?.includes(capability)))); })
       .catch(failure => { if (!abort.signal.aborted) setError(failure.message); })
       .finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => abort.abort();
-  }, [providerId, kind, attempt]);
+  }, [providerId, kind, attempt, visible]);
   const options = models.map(model => ({ value: model.id, label: model.name || model.id, hint: model.name !== model.id ? model.id : '' }));
   if (modelId && !models.some(item => item.id === modelId)) options.push({ value: modelId, label: modelId, hint: '目录未标记此能力，已保留原始 ID' });
   const items = [
@@ -588,7 +610,7 @@ function GenerationModel({ kind, providerId, modelId, position, disabled, action
   </>;
 }
 
-function VoiceSettings({ controller, catalog }) {
+function VoiceSettings({ controller, catalog, visible }) {
   const { error: catalogError, reload: reloadProviders } = catalog;
   const state = useVoice(controller), [draft, setDraft] = useState(null), [dirty, setDirty] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState(false), [clearKeys, setClearKeys] = useState({}), [tab, setTab] = useState('dictation');
   const original = useRef(null);
@@ -607,12 +629,12 @@ function VoiceSettings({ controller, catalog }) {
   };
   if (!draft) return <section className="voice-settings-content">{state.error ? <div className="media-settings-state" role="status"><UIIcon name="mic" size={24} /><strong>暂时无法加载语音设置</strong><p>{state.error}</p><button type="button" className="voice-text-button" onClick={() => controller.load().catch(failure => setError(failure.message))}>重新加载</button></div> : <Loading label="正在加载语音设置…" />}{error && <p role="alert" className="voice-settings-error">{error}</p>}</section>;
   const current = voiceTabs.find(item => item.id === tab);
-  const providerSettings = name => <ProviderSettings key={name} name={name} draft={draft[name]} config={state.config?.[name]} catalog={catalog} update={patch => endpoint(name, patch)} clearKey={clearKeys[name]} toggleClear={() => { setClearKeys(value => ({ ...value, [name]: !value[name] })); endpoint(name, { apiKey: '' }); }} disabled={busy} hideTitle={tab === 'call'} requirement={tab === 'call' ? 'streaming' : 'any'} formDraft={draft} justSaved={saved} />;
+  const providerSettings = name => <ProviderSettings key={name} name={name} draft={draft[name]} config={state.config?.[name]} catalog={catalog} update={patch => endpoint(name, patch)} clearKey={clearKeys[name]} toggleClear={() => { setClearKeys(value => ({ ...value, [name]: !value[name] })); endpoint(name, { apiKey: '' }); }} disabled={busy} visible={visible} hideTitle={tab === 'call'} requirement={tab === 'call' ? 'streaming' : 'any'} formDraft={draft} justSaved={saved} />;
   return <form className="voice-settings-content" onSubmit={save}>
     <SegmentedControl options={voiceTabs.map(item => ({ value: item.id, label: item.label }))} value={tab} onChange={setTab} label="语音交互方式" tabIdPrefix={tabsId} panelId={tabsId + '-panel'} />
     <div className="voice-tab-panel" key={tab} id={tabsId + '-panel'} role="tabpanel" aria-labelledby={tabsId + '-' + tab}>
       <fieldset disabled={busy} className="voice-mode-settings"><Toggle label={current.label} detail={current.detail} checked={draft[tab]} onChange={value => update(tab, value)} disabled={busy} /></fieldset>
-      {tab === 'call' ? <>{callStreamingReason(draft) && <p role="status" className="voice-settings-error">{callStreamingReason(draft)}，请调整高级设置。</p>}<SegmentedControl options={callSettingsTabs} value={callSection} onChange={setCallSection} label="通话设置" tabIdPrefix={callTabsId} panelId={callTabsId + '-panel'} /><div className="voice-call-settings-panel" id={callTabsId + '-panel'} role="tabpanel" aria-labelledby={callTabsId + '-' + callSection}>{callSection === 'conversation' ? <><ConversationSettings draft={draft.conversation} config={state.config?.conversation} catalog={catalog} update={patch => endpoint('conversation', patch)} disabled={busy} /><Disclosure title="决策（未接入通话）" className="voice-connection-settings"><ListeningSettings draft={draft.listening} config={state.config?.listening} update={patch => endpoint('listening', patch)} clearKey={clearKeys.listening} toggleClear={() => { setClearKeys(value => ({ ...value, listening: !value.listening })); endpoint('listening', { apiKey: '' }); }} disabled={busy} /></Disclosure></> : providerSettings(callSection)}</div></> : current.kinds.map(providerSettings)}
+      {tab === 'call' ? <>{callStreamingReason(draft) && <p role="status" className="voice-settings-error">{callStreamingReason(draft)}，请调整高级设置。</p>}<SegmentedControl options={callSettingsTabs} value={callSection} onChange={setCallSection} label="通话设置" tabIdPrefix={callTabsId} panelId={callTabsId + '-panel'} /><div className="voice-call-settings-panel" id={callTabsId + '-panel'} role="tabpanel" aria-labelledby={callTabsId + '-' + callSection}>{callSection === 'conversation' ? <><ConversationSettings draft={draft.conversation} config={state.config?.conversation} catalog={catalog} visible={visible} update={patch => endpoint('conversation', patch)} disabled={busy} /><Disclosure title="决策（未接入通话）" className="voice-connection-settings"><ListeningSettings draft={draft.listening} config={state.config?.listening} update={patch => endpoint('listening', patch)} clearKey={clearKeys.listening} toggleClear={() => { setClearKeys(value => ({ ...value, listening: !value.listening })); endpoint('listening', { apiKey: '' }); }} disabled={busy} /></Disclosure></> : providerSettings(callSection)}</div></> : current.kinds.map(providerSettings)}
     </div>
     {catalogError && <p role="status" className="voice-provider-hint">暂时无法读取已有供应商：{catalogError}。仍可独立配置。{reloadProviders && <Button variant="ghost" onClick={reloadProviders}>重试</Button>}</p>}
     <footer><button className="voice-save" type="submit" disabled={busy || !dirty}>{busy ? '保存中…' : '保存设置'}</button><span role="status">{saved ? '已保存' : dirty ? '有未保存的修改' : ''}</span></footer>{(error || state.error) && <p role="alert" className="voice-settings-error">{error || state.error}</p>}

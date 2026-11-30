@@ -139,7 +139,8 @@ async function normalizeInput(args) {
   }));
   const mask = args.mask === undefined ? undefined : images.pop();
   if (mask && mask.format !== 'png') throw mediaFailure('局部编辑的遮罩必须是 PNG');
-  return { kind, requestId, operation, prompt, model, providerId, size, quality, seconds, format, voice, configuredVoice, reference: images, mask };
+  return { kind, requestId, operation, prompt, model, providerId, size, quality, seconds, format, voice, configuredVoice,
+    ...(args.exactModel === true && { exactModel: true }), reference: images, mask };
 }
 
 function requestFingerprint({ reference, mask, ...inputs }) {
@@ -176,6 +177,11 @@ function endpoint(value) {
 function selectRoutes(input, routes, loadProvider) {
   const candidates = input.providerId ? routes.filter(route => route.providerId === input.providerId) : routes;
   if (!input.model) return candidates;
+  if (input.exactModel) {
+    const exact = candidates.filter(route => route.modelId === input.model);
+    if (exact.length !== 1) throw mediaFailure('所选模型已不在媒体配置中，请重新选择', 409, 'MEDIA_MODEL_NOT_CONFIGURED');
+    return exact;
+  }
   return selectExplicitRoutes(input.model, candidates, loadProvider);
 }
 
@@ -292,6 +298,32 @@ export async function createMediaGeneration({ directory, providers, credentials,
     const apiKey = route.credentialRef ? (await credentials?.resolve(route.credentialRef))?.value : resolved.apiKey;
     if (!apiKey) throw mediaFailure('供应商凭据不可用', 409, 'MEDIA_PROVIDER_UNAVAILABLE');
     return { ...resolved, baseURL: endpoint(resolved.baseURL), apiKey };
+  }
+
+  async function listModels(requestSignal) {
+    const signal = useSignal(requestSignal);
+    const settings = await getSettings();
+    signal.throwIfAborted();
+    const catalogs = new Map();
+    const routes = new Map();
+    const configured = kinds.flatMap(kind => settings[kind].enabled ? settings[kind].routes.map(route => ({ kind, route })) : []);
+    const rows = await Promise.all(configured.map(async ({ kind, route }) => {
+      try {
+        const key = JSON.stringify([route.providerId, route.credentialRef]);
+        if (!routes.has(key)) routes.set(key, resolveRoute(route, signal));
+        if (!catalogs.has(route.providerId)) catalogs.set(route.providerId, providers.models(route.providerId, signal, { cache: true }));
+        const [catalog, resolved] = await Promise.all([catalogs.get(route.providerId), routes.get(key)]);
+        const model = catalog.find(row => row.id === route.modelId);
+        const capabilities = { image: ['image-generation', 'image-edit'], video: ['video'], audio: ['tts'] }[kind];
+        if (!capabilities.some(capability => model?.capabilities?.includes(capability))) return null;
+        if (kind === 'audio' && !route.defaultVoice && !model.mediaConstraints?.tts?.voices?.length) return null;
+        return { kind, providerId: route.providerId, providerName: resolved.name, modelId: route.modelId, label: model.name || route.modelId };
+      } catch {
+        signal.throwIfAborted();
+        return null;
+      }
+    }));
+    return rows.filter(Boolean);
   }
 
   async function request(route, path, signal, method = 'GET', data) {
@@ -553,5 +585,5 @@ export async function createMediaGeneration({ directory, providers, credentials,
     }
   }
 
-  return { getSettings, updateSettings, subscribeSettings, importLegacyMedia, generate, generateBatch, imageReceipt, videoReceipt, videoStatus, artifact, dispose: () => disposeController.abort() };
+  return { getSettings, listModels, updateSettings, subscribeSettings, importLegacyMedia, generate, generateBatch, imageReceipt, videoReceipt, videoStatus, artifact, dispose: () => disposeController.abort() };
 }

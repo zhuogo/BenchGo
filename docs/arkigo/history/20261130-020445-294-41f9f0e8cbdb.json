@@ -1,0 +1,113 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T02:04:45.294Z",
+  "by": "codex",
+  "reason": "明确网页元素截图后将焦点移回同一会话的输入框",
+  "base": "6f574482a20f",
+  "result": "41f9f0e8cbdb",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.session.browser-tools",
+      "fields": [
+        "body.constraint",
+        "sources"
+      ],
+      "before": {
+        "id": "workbench.session.browser-tools",
+        "type": "rule",
+        "title": "右侧浏览器工具",
+        "summary": "从浏览器工具栏切换预览设备、截图网页元素和打开开发者工具。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "在系统浏览器中打开的入口位于地址栏最右端。设备预览可选择手机、平板、桌面并调整视口宽高，手机预览带外壳。支持截图和开发者工具的桌面版本始终在浏览器工具栏显示对应按钮，打开网页前按钮置灰。网页加载后，从工具栏或在指针位于浏览器面板时按 Alt+Q 开关截图模式。普通网页或同源 iframe 内的元素只截取视口中的可见区域，复制到系统剪贴板。开发者工具默认停靠在被检查网页右侧，可通过面板上的独立窗口按钮移动到另一个窗口。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T10:54:17.432Z",
+              "hash": "6f1d1381b6ce84bfcdea7c3ca40d88e56aaf70dac8db67a3c824059663a6b370",
+              "path": "plugins/base/workbench/client/browser-picker.jsx",
+              "symbol": "BrowserPicker"
+            },
+            {
+              "checkedAt": "2026-11-29T10:54:17.432Z",
+              "hash": "6ad1c156f4cc3844569bc50b0613f0fe1583c048b0c6602c85c054eb7d1a63e8",
+              "path": "plugins/base/workbench/client/browser-preview.jsx",
+              "symbol": "useDevicePreview"
+            },
+            {
+              "checkedAt": "2026-11-29T10:54:17.432Z",
+              "hash": "6b057efc3674cf32081338653a42da713dfae030ce77258c4c1ebaeb569bd3f1",
+              "path": "plugins/base/workbench/client/browser-devtools.jsx",
+              "symbol": "BrowserDevToolsDock"
+            },
+            {
+              "checkedAt": "2026-11-29T10:54:17.432Z",
+              "hash": "c1578c1c1e29d8f780538fa80122f7fbfc797d3168c93279ed6465a291269133",
+              "path": "scripts/desktop/prepare-browser-tools.mjs",
+              "symbol": "registerBrowserTools"
+            }
+          ],
+          "note": "插件用官方快捷键注册 Alt+Q，指针位于可用桌面浏览器面板时切换截图模式。截图继续走受控窗口与浏览器租约。区域截屏失败或为空时，按实际图像尺寸和视口比例从完整网页视口裁切，再检查页面状态后写入剪贴板。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.session.browser-tools-check",
+      "fields": [
+        "body.then"
+      ],
+      "before": {
+        "id": "workbench.session.browser-tools-check",
+        "type": "acceptance",
+        "title": "验证地址栏、设备预览和桌面工具",
+        "summary": "核对预览视口、剪贴板图片与开发者工具停靠。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "右侧浏览器加载带普通元素与同源 iframe 的页面。"
+          ],
+          "then": [
+            "外部打开按钮在地址栏内。手机样式可辨认，网页使用设置的视口宽高。",
+            "截图已复制到剪贴板并对应选中元素。开发者工具检查当前网页，可停靠右侧或在独立窗口显示。",
+            "受支持的桌面端在空白浏览器标签上显示置灰的截图和开发者工具按钮，网页加载时保持置灰，加载完成后可点击。",
+            "Alt+Q 仅在桌面浏览器面板内且网页可用时切换截图模式。区域截图失败时可以从完整网页视口裁切选中区域。"
+          ],
+          "when": "切换手机视口和宽高，点选元素截图，打开开发者工具并将其移至独立窗口。"
+        },
+        "verification": {
+          "checkedAt": "2026-11-29T10:54:17.432Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/base/test/browser-element-picker.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "scripts/desktop/prepare-browser-tools.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "scripts/desktop/prepare-tray.test.mjs"
+            }
+          ],
+          "note": "沿用当前开发版对应的官方提交 2e39e704 的独立检出，启用 BENCHGO_TEST_SELFGO 执行 browser-element-picker.test.mjs，2 项通过，覆盖 Alt+Q 面板内外和加载状态、原生 webview 快捷键转发与截图桥参数。原生截图及打包专项 7 项通过。隔离 Electron 以普通页面中的 iframe 和 SelfGo /fde/info 公共登录页强制触发回退，桌面、手机缩放及页面缩放都返回裁切图片，剪贴板接口使用替身。开发版插件热加载产物已核对，原生包已暂存待重启，尚未在当前用户窗口联测。",
+          "status": "passed"
+        }
+      }
+    }
+  ]
+}

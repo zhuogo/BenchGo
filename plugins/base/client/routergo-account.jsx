@@ -5,7 +5,7 @@ import { isRouterGoAccountReference, routerGoAccountPath, routerGoOrigin, router
 import { ProviderBrandIcon } from './provider-brand-icon.jsx';
 import { UIIcon } from './iconsax.jsx';
 import { Tooltip } from '../../shared/client/ui/tooltip.jsx';
-import { routerGo } from '../shared/builtin-providers.mjs';
+import { routerGo, routerGoConnectionId } from '../shared/builtin-providers.mjs';
 
 const balanceFormat = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 
@@ -28,7 +28,7 @@ export function RouterGoBrand({ name = routerGo.name }) {
   </a>;
 }
 
-export function RouterGoAccount({ providerId, displayName, renderHeader, renderEditor, editorOpen, refreshProviders, writable, ready, onSaved, configuredRef, available }) {
+export function RouterGoAccount({ providerId, displayName, baseURL, renderHeader, renderEditor, editorOpen, refreshProviders, writable, ready, onSaved, configuredRef, available }) {
   const [access, setAccess] = useState(), [pending, setPending] = useState();
   const [busy, setBusy] = useState(''), [notice, setNotice] = useState(), [balanceError, setBalanceError] = useState(false);
   const [readingBalance, setReadingBalance] = useState(false);
@@ -117,7 +117,7 @@ export function RouterGoAccount({ providerId, displayName, renderHeader, renderE
     const popup = desktop ? null : window.open('about:blank', '_blank');
     if (popup) popup.opener = null;
     try {
-      const next = await requestAccount('start', { displayName });
+      const next = await requestAccount('start', { displayName, baseURL });
       if (!alive.current) { popup?.close(); void requestAccount('cancel', { id: next.id }).catch(() => {}); return; }
       setPending(next);
       if (desktop) window.open(next.verificationURL, '_blank', 'noopener,noreferrer');
@@ -240,15 +240,41 @@ export function RouterGoAccount({ providerId, displayName, renderHeader, renderE
   </>;
 }
 
+export function RouterGoFirstLogin({ rowClass, headerClass, writable, ready, onSaved }) {
+  const [providerId] = useState(routerGoConnectionId);
+  return <li className={rowClass + ' cmd-routergo-row'}>
+    <RouterGoAccount providerId={providerId} displayName={routerGo.name}
+      writable={writable} ready={ready} onSaved={onSaved} renderHeader={login => (
+        <div className={headerClass + ' cmd-routergo-head'}>
+          <RouterGoBrand />
+          <span className="cmd-routergo-actions">{login}</span>
+        </div>
+      )} />
+  </li>;
+}
+
 export function RouterGoAdd({ providerId, writable, ready, onSaved, children }) {
   const [name, setName] = useState(routerGo.name);
+  const [baseURL, setBaseURL] = useState(routerGo.baseURL);
   const [manual, setManual] = useState(false);
-  return manual ? children : <RouterGoAccount providerId={providerId} displayName={name}
+  return manual ? children({ name, baseURL: baseURL.trim() || routerGo.baseURL }) : <RouterGoAccount providerId={providerId} displayName={name} baseURL={baseURL}
     writable={writable} ready={ready} onSaved={onSaved} renderHeader={(login, _connected, editable) => <>
-      <label className="cmd-provider-search">
-        <input type="text" aria-label="显示名称" placeholder="显示名称" maxLength={128}
-          disabled={!editable} value={name} onChange={event => setName(event.target.value)} />
-      </label>
+      <div className="cmd-routergo-fields">
+        <label className="cmd-routergo-add-field">
+          <span>显示名称</span>
+          <span className="cmd-provider-search">
+            <input type="text" placeholder="显示名称" maxLength={128}
+              disabled={!editable} value={name} onChange={event => setName(event.target.value)} />
+          </span>
+        </label>
+        <label className="cmd-routergo-add-field">
+          <span>API 地址</span>
+          <span className="cmd-provider-search">
+            <input type="text" inputMode="url" autoCapitalize="none" spellCheck={false} placeholder={routerGo.baseURL}
+              disabled={!editable} value={baseURL} onChange={event => setBaseURL(event.target.value)} />
+          </span>
+        </label>
+      </div>
       <div className="cmd-routergo-actions">
         {login}
         <Button variant="outline" size="sm" disabled={!writable || !ready || !editable} onClick={() => setManual(true)}>

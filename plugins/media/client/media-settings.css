@@ -108,3 +108,14 @@
 .media-settings [role=status]{line-height:1.6}
 .media-settings .bg-segments-scroll{margin-bottom:16px}
 @media(max-width:520px){.media-settings .voice-setting-toggle{padding-block:14px}.media-settings .voice-save{min-height:44px}}
+.bg-media-model-reference {
+  display: inline-flex;
+  vertical-align: baseline;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding-inline: 7px;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+  overflow-wrap: anywhere;
+}

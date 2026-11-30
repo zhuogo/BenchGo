@@ -1,0 +1,697 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T04:12:19.384Z",
+  "by": "codex",
+  "reason": "补齐设备组验收关系和移动端设备名称规则",
+  "base": "ac85574b3587",
+  "result": "bbe485b8cc47",
+  "changes": [
+    {
+      "op": "update",
+      "id": "link",
+      "fields": [
+        "implementation.evidence"
+      ],
+      "before": {
+        "id": "link",
+        "type": "module",
+        "title": "设备与远程连接",
+        "summary": "建立设备信任，选择直连或中继，并暴露目标设备真实可用的资源和操作。",
+        "parent": "benchgo",
+        "group": "产品板块",
+        "order": 1,
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "boundaries": [
+            "中继承担传输。目标主机保留工作台数据与执行环境。",
+            "首次配对、部署和秘密由设备中心办理。"
+          ],
+          "responsibilities": [
+            "设备中心管理配对、路线、中继池和已登记服务器",
+            "共享资源服务为导航和助手提供设备查询、管理和远端执行接口"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/设计.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/跨设备协作.md"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "2c3495bf629006ca2d60c1b8c3ca3bcfa62c0f40734cfa883b34fc28473a231f",
+              "path": "plugins/link/src/index.mjs",
+              "symbol": "mountLink"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "ff90caa6ef1396c258a6ede5f5cd45695da699b5f6334f7a0ba78badc29ff441",
+              "path": "plugins/base/src/link-plugin.mjs"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.connect",
+      "fields": [
+        "implementation.evidence"
+      ],
+      "before": {
+        "id": "link.connect",
+        "type": "flow",
+        "title": "配对并进入远程工作台",
+        "summary": "主机批准后核对身份，按可信路线进入目标主机的原工作台。",
+        "parent": "link",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "ends": [
+            "open"
+          ],
+          "start": "pair",
+          "steps": [
+            {
+              "action": "目标主机批准配对，为设备发放独立授权；客户端保存可信身份和候选路线。",
+              "failure": "未获批准时保留配对状态，由用户重新发起或完成批准。",
+              "id": "pair",
+              "title": "批准设备"
+            },
+            {
+              "action": "提前探测少量已授权候选路线，保留直连优先和中继配置顺序，探测不发送设备凭据。",
+              "failure": "身份、证书或授权异常立即停止。网络不可达时才转向其他已授权候选。",
+              "id": "route",
+              "title": "验证并选择路线"
+            },
+            {
+              "action": "使用选中的可信 HTTPS 入口，在一次请求内核验设备和主机身份、确认网页入口就绪、签发会话并返回最新路线。",
+              "failure": "返回失败诊断，业务写请求的发送方保留原结果状态。",
+              "id": "direct",
+              "title": "使用直连"
+            },
+            {
+              "action": "目标主机连接独立 Relay，客户端按同一工作台握手进入目标，两端复用空闲 HTTP 数据通道。",
+              "failure": "中继不可用时由选路层更新健康状态并给出恢复提示。",
+              "id": "relay",
+              "title": "使用中继"
+            },
+            {
+              "action": "官方页面、API 与会话能力从目标主机提供，用户继续使用原项目与会话。",
+              "id": "open",
+              "title": "打开目标工作台"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "pair",
+              "to": "route"
+            },
+            {
+              "from": "route",
+              "to": "direct",
+              "when": "直连验证成功"
+            },
+            {
+              "from": "route",
+              "to": "relay",
+              "when": "可回退的连通性错误且中继验证成功"
+            },
+            {
+              "from": "direct",
+              "to": "open"
+            },
+            {
+              "from": "relay",
+              "to": "open"
+            }
+          ],
+          "trigger": "用户在设备中心添加工作台，或在移动端打开配对入口。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/设计.md",
+            "symbol": "连接与信任模型"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/跨设备协作.md",
+            "symbol": "项目归属与远端执行"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/自建中继.md"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-25T15:27:15.451Z",
+              "hash": "f7898dd9470990168c555c21f19e348cc83972f5115df2ce5c2a34a486a08230",
+              "path": "plugins/link/src/devices/routes.mjs",
+              "symbol": "selectRoute / openRemoteWorkbench"
+            },
+            {
+              "checkedAt": "2026-11-25T15:27:15.451Z",
+              "hash": "431ca0bcf11fe6034130534b763e07b906a5fe72d58ad9eab9486599c91cdb25",
+              "path": "plugins/link/src/transport/server.mjs",
+              "symbol": "POST /link/api/workbench"
+            },
+            {
+              "checkedAt": "2026-11-25T15:27:15.451Z",
+              "hash": "1bdfea2b743972abffdbe9ede4fd00f153044200299a75aaab3b3894f6406a0a",
+              "path": "plugins/link/mobile/android/app/src/main/java/cn/draftgo/benchgo/link/MainActivity.kt",
+              "symbol": "connectWorkbench"
+            },
+            {
+              "checkedAt": "2026-11-25T15:27:15.451Z",
+              "hash": "c82fbfaa537ebe4af88b06566a43a7cee3530637d62e1e3903b34bd6419e2f07",
+              "path": "plugins/link/src/transport/relay-probe.mjs",
+              "symbol": "testRelayConnection"
+            },
+            {
+              "checkedAt": "2026-11-25T15:27:15.451Z",
+              "hash": "50c779b21af5aa07ca196b5cb414f5e702f077ab348b70831153fa9d97f4dbca",
+              "path": "plugins/link/src/transport/relay-host.mjs",
+              "symbol": "httpTransaction"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.connect.workbench-recovery",
+      "fields": [
+        "implementation.evidence"
+      ],
+      "before": {
+        "id": "link.connect.workbench-recovery",
+        "type": "rule",
+        "title": "工作台会话失效后恢复",
+        "summary": "配对有效时自动恢复当前工作台会话。",
+        "parent": "link.connect",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "桌面代理沿已核验路线重新签发失效会话，并合并并发续签。只读首屏请求可重试一次，写操作由用户决定是否重试。已撤销配对仍须重新配对。浏览器按 WebSocket 归属处理消息和关闭事件，旧连接的迟到事件仅影响原连接上的流。"
+        },
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T12:13:43.398Z",
+              "hash": "427a6658c5f9a46f77563c27a9eb152e49eb9046610a0ef30d4c9dd6dfa20d7c",
+              "path": "plugins/link/src/devices/proxy.mjs",
+              "symbol": "createDeviceProxy / recover"
+            },
+            {
+              "checkedAt": "2026-11-28T12:13:43.398Z",
+              "hash": "de8678ea5bb038b45f54b2c8040f11afd026a2dc2ce96ff45b41695cea07f579",
+              "path": "plugins/link/src/transport/workbench.mjs",
+              "symbol": "createWorkbench"
+            },
+            {
+              "checkedAt": "2026-11-28T12:13:43.398Z",
+              "hash": "8913509b894f63f74d59deb3a0f72673a8d23567a7f347ca4017bbac01b97e97",
+              "path": "plugins/link/client/workbench-bridge.mjs",
+              "symbol": "localConnection / localLines"
+            }
+          ],
+          "note": "HTTP 与多路复用流共享会话恢复。仅在开流前明确会话过期时恢复并重开一次，取消后停止执行，应用 401 原样保留。续签网络失败保留状态并冷却五秒。代理连接阶段有含排队在内的九十秒上限。浏览器流记录所属 WebSocket 并隔离旧连接消息与关闭事件。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.group-center",
+      "fields": [
+        "body.constraint"
+      ],
+      "before": {
+        "id": "link.group-center",
+        "type": "rule",
+        "title": "设备组统一授权与管理",
+        "summary": "批准入组后，组员可管理当前组内主机，设备中心展示完整组目录。",
+        "parent": "link",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "单次入组批准建立组内访问权限。设备中心从当前有效成员资格判断管理权限，连接信息和中继操作以当前工作台主机为目标。",
+          "when": "组员进入设备中心，或新设备通过任一组内主机入组。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求取消重复授权区、让组员权限均等并展示设备组全量成员。"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/设计.md",
+            "symbol": "设备组目录"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T04:00:31.309Z",
+              "hash": "093195b29288e008ed8e119a1914aab207b36094703b85d1c54a8c78eb5d5dd8",
+              "path": "plugins/link/src/index.mjs",
+              "symbol": "groupCenter"
+            },
+            {
+              "checkedAt": "2026-11-29T04:00:31.309Z",
+              "hash": "8606883d2f9c417e42ef9bae4de7ccad7320da2e3e0563d0d02238f4befad5af",
+              "path": "plugins/link/client/device-center.jsx",
+              "symbol": "DeviceCenter"
+            },
+            {
+              "checkedAt": "2026-11-29T04:00:31.309Z",
+              "hash": "e5e52e110322b229c442bbff9ee176cf0914efb2dca888c4de6d3ccdd831abe4",
+              "path": "plugins/link/mobile/android/app/src/main/java/cn/draftgo/benchgo/link/MainActivity.kt",
+              "symbol": "deviceAction"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.group-center-check",
+      "fields": [
+        "body.then"
+      ],
+      "before": {
+        "id": "link.group-center-check",
+        "type": "acceptance",
+        "title": "组员管理远端及入组读取完整目录",
+        "summary": "桌面切换到组内远端后可邀请设备和添加中继，手机从任意组内主机入组后可见其他成员。",
+        "parent": "link.group-center",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "Windows 和服务器为同组有效成员。"
+          ],
+          "then": [
+            "服务器设备中心展示生成连接信息及添加中继入口。",
+            "手机目录同时展示 Windows 和服务器。",
+            "撤销成员资格后，原成员失去设备组管理权限。"
+          ],
+          "when": "切换至服务器打开设备中心，再由手机通过 Windows 的连接信息入组。"
+        },
+        "verification": {
+          "checkedAt": "2026-11-29T04:00:31.309Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/cross-device-integration.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/paired-device-center-browser.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/mobile/android/app/src/test/java/cn/draftgo/benchgo/link/DeviceRoutesTest.kt"
+            }
+          ],
+          "note": "设备组跨设备、浏览器设备中心、设备导航和 Android 单元测试通过。",
+          "status": "passed"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.group-resource-relay",
+      "fields": [
+        "implementation.evidence"
+      ],
+      "before": {
+        "id": "link.group-resource-relay",
+        "type": "interface",
+        "title": "远端工作台侧栏资源入口",
+        "summary": "远端复用本机显示范围菜单，按配对和设备组授权提供目录并持久化选择。",
+        "parent": "link",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "auth": "目标主机核验配对会话。独立配对可选择所属主机，组成员可选择所属主机与组内设备。每项操作核验目标授权，保存时保留当前目录外已有的设备选择。",
+          "kind": "http",
+          "signature": "POST /link/workbench/api/group-resources"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/自建中继.md"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-11-28 用户要求远端服务器提供与本机相同的侧栏顶部显示设备范围功能"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T09:59:41.851Z",
+              "hash": "de8678ea5bb038b45f54b2c8040f11afd026a2dc2ce96ff45b41695cea07f579",
+              "path": "plugins/link/src/transport/workbench.mjs",
+              "symbol": "createWorkbench"
+            },
+            {
+              "checkedAt": "2026-11-28T09:59:41.851Z",
+              "hash": "2c3495bf629006ca2d60c1b8c3ca3bcfa62c0f40734cfa883b34fc28473a231f",
+              "path": "plugins/link/src/index.mjs",
+              "symbol": "pairedResourceNavigation"
+            },
+            {
+              "checkedAt": "2026-11-28T09:59:41.851Z",
+              "hash": "f0bfe021e7fcc8947cdc450a817709ac97aa51cec6f5ba69666a3f22a24a16f4",
+              "path": "plugins/link/src/devices/center.mjs",
+              "symbol": "groupResourceApi"
+            },
+            {
+              "checkedAt": "2026-11-28T09:59:41.851Z",
+              "hash": "8cfcb9cea6a4ca1dba25f65e6627758eb74ef64c7625d3a703c46b88c010560d",
+              "path": "plugins/link/client/resource-navigation.jsx",
+              "symbol": "useResourceNavigation"
+            },
+            {
+              "checkedAt": "2026-11-28T09:59:41.851Z",
+              "hash": "3db6cbed0431cb85568c7649231a14e48c8f5b0a85c3c10416999bf84ccd190a",
+              "path": "plugins/link/client/resource-state.mjs",
+              "symbol": "deviceRequest"
+            }
+          ],
+          "note": "普通配对与设备组工作台统一注入资源导航能力，复用现有菜单和保存接口。真实服务器部署与界面生效待核验。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.manage",
+      "fields": [
+        "implementation.evidence"
+      ],
+      "before": {
+        "id": "link.manage",
+        "type": "module",
+        "title": "共享资源与服务器管理",
+        "summary": "聚合导航与助手共用资源查询，设备中心承担首次信任和部署。",
+        "parent": "link",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "boundaries": [
+            "配对工作台保留官方资源接口。本机文件、任意终端与 SSH 以本机 owner 边界为准。"
+          ],
+          "responsibilities": [
+            "按设备分页查询项目、会话、模型和能力。离线是可报告结果。",
+            "已配对设备按开放能力使用会话菜单操作、连接与中继管理。",
+            "人工 SSH 终端与本机 AI 运维复用登记目标。添加服务器时自动读取并绑定首次 SSH 主机指纹，原连接重连继续核验已保存的指纹。",
+            "移除服务器时清除本机 SSH 登记与凭据。用户重新添加已移出的服务器时清理遗留登记，并建立独立的 SSH 连接。",
+            "服务器登记成功后立即更新设备中心和桌面设备列表。打开工作台前通过设备目录核对已登记的设备，无法找到时在添加页显示原因。"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/跨设备协作.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/SSH服务器运维.md"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "59add8afb6bd61550ee26687413b28e2744a1cdbc7455222eba2eab999b89f5e",
+              "path": "plugins/link/src/devices/resources.mjs",
+              "symbol": "createDeviceResources"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "2c3495bf629006ca2d60c1b8c3ca3bcfa62c0f40734cfa883b34fc28473a231f",
+              "path": "plugins/link/src/index.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "8665f30461abb2c2fee5d34ebc93573285defc44893cd2091c015973a9e55e9e",
+              "path": "plugins/link/src/server/manager.mjs",
+              "symbol": "createServerManager"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "f0bfe021e7fcc8947cdc450a817709ac97aa51cec6f5ba69666a3f22a24a16f4",
+              "path": "plugins/link/src/devices/center.mjs",
+              "symbol": "createDeviceCenter"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "aa6d6cf6e4a3b37ade52c7797774eec0bc442a275c44d30331ddd452a3b61d2d",
+              "path": "plugins/link/src/devices/registry.mjs",
+              "symbol": "openDeviceRegistry"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "7933b7045dbabdb85b7c7d292c582ebdccf03ac2c00c2150c6b424dd293cc706",
+              "path": "plugins/link/client/device-center.jsx",
+              "symbol": "DeviceCenter"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "d62ee79a8c43bf93c0c974bec9b2b0748b8f542b7d433ecf85fbef9bdb73f7e5",
+              "path": "plugins/link/client/device-launcher.jsx",
+              "symbol": "DeviceLauncher"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "19f72f84075f63f1c2a61138199db75fda75cbce9411451dd0800979b147f39b",
+              "path": "plugins/base/workbench/src/ssh-trust.mjs"
+            }
+          ],
+          "note": "覆盖服务器登记后的自动更新、桌面通知和打开工作台前的设备核验。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.resources",
+      "fields": [
+        "implementation.evidence"
+      ],
+      "before": {
+        "id": "link.resources",
+        "type": "interface",
+        "title": "共享设备资源与执行接口",
+        "summary": "由已配对设备调用实际开放的资源、会话、管理或执行能力。",
+        "parent": "link",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "auth": "目标设备验证配对授权与请求主体。执行使用与目标身份绑定的能力及回执。",
+          "errors": [
+            {
+              "code": "UNSUPPORTED_EXECUTION_PROTOCOL",
+              "when": "协议版本或操作不支持"
+            },
+            {
+              "code": "UNSUPPORTED",
+              "when": "目标未开放执行服务"
+            },
+            {
+              "code": "IDENTITY_CHANGED",
+              "when": "执行回执身份与授权不匹配"
+            }
+          ],
+          "kind": "http",
+          "request": [
+            {
+              "description": "执行操作包括 catalog、submit、get、input、control、ack、archive、unarchive、archives。",
+              "name": "operation",
+              "type": "string"
+            }
+          ],
+          "response": [
+            {
+              "description": "执行回执携带目标身份与配对授权，出站调用方核对冻结值",
+              "name": "hostId / authorizationId",
+              "type": "string"
+            }
+          ],
+          "signature": "POST /link/api/rpc，按 action 和目标能力目录调用。执行操作使用 action=execution、version=2。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/跨设备协作.md"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/link/src/index.mjs"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "2c3495bf629006ca2d60c1b8c3ca3bcfa62c0f40734cfa883b34fc28473a231f",
+              "path": "plugins/link/src/index.mjs",
+              "symbol": "mountLink"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "59add8afb6bd61550ee26687413b28e2744a1cdbc7455222eba2eab999b89f5e",
+              "path": "plugins/link/src/devices/resources.mjs",
+              "symbol": "createDeviceResources"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "release.activate",
+      "fields": [
+        "implementation.evidence"
+      ],
+      "before": {
+        "id": "release.activate",
+        "type": "flow",
+        "title": "主机验签并激活更新",
+        "summary": "验签并激活兼容功能包，受管 Linux 自动重启，客户端确认目标版本就绪后恢复连接。",
+        "parent": "release",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "ends": [
+            "restart"
+          ],
+          "start": "check",
+          "steps": [
+            {
+              "action": "按选择的分发源取带签名的清单，核对引擎、应用及功能包版本。",
+              "failure": "检查失败时保留此前已确认版本并报告；缺少应用版本信息时不推断。",
+              "id": "check",
+              "title": "验签并核对主机兼容"
+            },
+            {
+              "action": "校验下载包并准备不可变版本目录。受管 Linux 可在任务运行时准备，任务结束后再激活。Windows 在安装前检查任务。",
+              "failure": "不兼容或校验失败时保留当前版本。任务未结束时保留准备结果并等待。",
+              "id": "prepare",
+              "title": "准备已验证插件"
+            },
+            {
+              "action": "经官方 profile 约束切换，并记录重启所需状态。",
+              "failure": "锁冲突或校验失败应保留当前可用版本。",
+              "id": "activate",
+              "title": "锁内切换激活指针"
+            },
+            {
+              "action": "受管 Linux 在任务空闲时自动重启。校验实际加载的版本、Link、工作台及原先可用的总助手，连接恢复后返回原页面。桌面壳和 Android 沿用平台入口。",
+              "failure": "保留准备结果并展示服务启动或模块就绪失败。只有主机确认正在重启或实例已变化时才进入更新恢复；状态探测临时失败时保留当前工作台。",
+              "id": "restart",
+              "title": "按重启后版本确认"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "check",
+              "to": "prepare"
+            },
+            {
+              "from": "prepare",
+              "to": "activate"
+            },
+            {
+              "from": "activate",
+              "to": "restart"
+            }
+          ],
+          "trigger": "用户在工作台执行检查或更新。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/05-更新与发布/设计.md",
+            "symbol": "插件安装与激活"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/05-更新与发布/设计.md",
+            "symbol": "更新入口与状态"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-11-28 用户确认落实更新后自动重启、就绪核验与重连。"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T17:56:18.588Z",
+              "hash": "370a48ba5a329032654e5e8849dc47abe5c76b6b5efe632cd2abf2175b15d6dd",
+              "path": "plugins/base/src/updates.mjs",
+              "symbol": "createUpdates"
+            },
+            {
+              "checkedAt": "2026-11-28T17:56:18.588Z",
+              "hash": "efdf62ce885c160fcf97e4a420d070ede320f0ec3ae2fb672ec0bc9d20d5477a",
+              "path": "plugins/base/src/server-restart.mjs",
+              "symbol": "managedServerRestart"
+            },
+            {
+              "checkedAt": "2026-11-28T17:56:18.588Z",
+              "hash": "8665f30461abb2c2fee5d34ebc93573285defc44893cd2091c015973a9e55e9e",
+              "path": "plugins/link/src/server/manager.mjs",
+              "symbol": "waitForServer"
+            },
+            {
+              "checkedAt": "2026-11-28T17:56:18.588Z",
+              "hash": "de8678ea5bb038b45f54b2c8040f11afd026a2dc2ce96ff45b41695cea07f579",
+              "path": "plugins/link/src/transport/workbench.mjs",
+              "symbol": "createWorkbench"
+            },
+            {
+              "checkedAt": "2026-11-28T17:56:18.588Z",
+              "hash": "17548606ca19a429325a4f7fee9fcf31cff3c1c8c6d6be18cf2d929c4090d637",
+              "path": "plugins/link/client/workbench-recovery.mjs",
+              "symbol": "watchWorkbench"
+            },
+            {
+              "checkedAt": "2026-11-28T17:56:18.588Z",
+              "hash": "3839747586ae92e5f3a4d91b5263142c6c32a584f576da29c66a3cd9cbd835d7",
+              "path": "scripts/server/bootstrap.mjs"
+            }
+          ],
+          "note": "受管 Linux 重启使用服务所属 UID 的固定运行目录与用户总线，避免继承其他登录用户的总线。已通过任务等待、请求排空、持久收据和失败释放的定向回归，以及 v0.1.24 的 systemd 安装、应用内重启、已配对工作台恢复与原地更新验收。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "link.group-center-check",
+        "to": "link.group-center",
+        "type": "verifies"
+      }
+    }
+  ]
+}

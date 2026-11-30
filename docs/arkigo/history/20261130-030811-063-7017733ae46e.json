@@ -1,0 +1,59 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T03:08:11.063Z",
+  "by": "codex",
+  "reason": "按用户确认使用公开目录，采用预取与缓存改善厂商筛选",
+  "base": "2fe3e9ae7763",
+  "result": "7017733ae46e",
+  "changes": [
+    {
+      "op": "update",
+      "id": "models.vendor-filter",
+      "fields": [
+        "body.constraint",
+        "summary"
+      ],
+      "before": {
+        "id": "models.vendor-filter",
+        "type": "rule",
+        "title": "模型厂商筛选独立于目录请求",
+        "summary": "先显示随包可识别的厂商，异步采用公开目录提供的具体厂商。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "打开模型设置时立即显示厂商筛选。按原始模型 ID 精确匹配，公开目录提供具体厂商时优先，失败或只有泛称时使用随包厂商数据。已核实的 MiMo 型号显示小米 MiMo。无法确认厂商的型号显示厂商未标注。"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.vendor-filter-check",
+      "fields": [
+        "body.given",
+        "body.then",
+        "title"
+      ],
+      "before": {
+        "id": "models.vendor-filter-check",
+        "type": "acceptance",
+        "title": "验收厂商筛选首屏与 MiMo 归类",
+        "summary": "验证慢请求、失败和公开目录厂商更新。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "模型包括 MiMo-V2.5-TTS、已知厂商型号和未收录的型号。"
+          ],
+          "then": [
+            "小米图标和其他已知厂商可立即筛选，目录失败不影响可用性。",
+            "目录将 MiMo 型号标为国模时继续显示小米 MiMo，之后可补充未收录型号的具体厂商。",
+            "厂商归类使用精确 ID，保存沿用原始模型 ID。"
+          ],
+          "when": "首次打开模型设置，公开目录仍在加载、失败或返回。"
+        }
+      }
+    }
+  ]
+}

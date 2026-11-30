@@ -1,0 +1,117 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T05:07:43.981Z",
+  "by": "codex",
+  "reason": "回写 Router 工作区创建删除、委派绑定和定向验证结果",
+  "base": "7d7cadb876e2",
+  "result": "573579e034e9",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.workspace",
+      "fields": [
+        "implementation.evidence",
+        "implementation.status",
+        "notes"
+      ],
+      "before": {
+        "id": "assistant.workspace",
+        "type": "module",
+        "title": "Router 工作区管理",
+        "summary": "在本机或配对设备按路径登记工作区，使用已有或新登记的工作区委派工单，也可移除工作区登记。",
+        "parent": "assistant",
+        "group": "任务与执行",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "responsibilities": [
+            "用户可让 Router 创建或删除工作区，也可在同一句话里要求新建工作区并开始任务。",
+            "目标工作区已存在则使用原 ID 直接委派。尚未登记的路径由 Router 先登记，拿到回执后再委派，验证一次操作能否做到约一秒。"
+          ]
+        },
+        "notes": [
+          {
+            "text": "工作台已支持在本机与配对设备上登记已有目录，目录浏览器也能在目标设备新建文件夹。删除项目沿现有界面语义移除登记，保留磁盘文件和会话。Router 的 `assistant_projects` 只读，`assistant_delegate` 接收真实项目 ID。省略项目时，执行会话沿官方未分组归属进入「最近」。",
+            "title": "已核实现状",
+            "type": "text"
+          },
+          {
+            "items": [
+              "基础层复用官方 `workspaceRegistry` 做按路径查找及登记、按项目 ID 和路径移除登记。用目标系统解析绝对路径，以规范路径查重，重复或并发创建返回同一项目 ID。删除时核对当前 ID 和路径，保护「最近」的真实默认工作区身份。保留目录、文件、会话及既有工单记录。界面继续使用现有入口，能复用的校验提取到共享服务。",
+              "Link 复用现有已配对设备请求通道及目标端能力声明，增加范围限定为工作区创建与删除的服务端动作，由目标设备调用基础层。核对设备、主机与配对身份并回传实际结果。旧版本、离线和权限失败分别反馈，删除超时先查目标目录核实。目标只需基础层与 Link。",
+              "Router 新增一个工作区写工具，接入已有主人会话和真实用户指令校验。请求带目标设备及路径，删除带目标项目 ID 与原始路径。已知项目直接传现有 ID 给 `assistant_delegate`，需要创建时拿到回执中的真实 ID 再委派。指定路径或设备无法确定时澄清，操作失败时保留原目标并反馈。无显式路径或项目时沿用「最近」。",
+              "补定向用例和双机验收，覆盖 [[assistant.workspace.check]]。从调用到工作区回执分别记录本机和已连接远端耗时，将约一秒作为体验目标，并同时记录冷连接耗时。"
+            ],
+            "ordered": true,
+            "title": "开发清单（待实施）",
+            "type": "list"
+          },
+          {
+            "text": "基础层项目操作、Link 项目桥和接收器、Router 项目查询共 34 项定向测试通过。Router 写入及真实双机耗时待实现后验证。",
+            "title": "现有验证",
+            "type": "text"
+          }
+        ],
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户确认 Router 应复用已有工作区直接委派，缺工作区时若一次调用约一秒则由 Router 先创建再委派，并支持本机与跨设备创建、删除。"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/base/src/projects.mjs",
+            "symbol": "projectActions.project"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/link/client/resource-navigation.jsx",
+            "symbol": "installResourceReceiver"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/router-tools.mjs",
+            "symbol": "assistant_projects / assistant_delegate"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/desktop-delegation-service.mjs",
+            "symbol": "delegate"
+          }
+        ],
+        "implementation": {
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.workspace.check",
+      "fields": [
+        "notes"
+      ],
+      "before": {
+        "id": "assistant.workspace.check",
+        "type": "acceptance",
+        "title": "工作区操作与委派验收",
+        "summary": "覆盖本机、两台配对设备和旧版目标，验证项目绑定、删除回执及操作耗时。",
+        "parent": "assistant.workspace",
+        "status": "proposed",
+        "origin": "ai",
+        "body": {
+          "given": [
+            "本机 A、可写操作的配对设备 B 和未声明新能力的旧版目标",
+            "A、B 各有同名项目，B 有可登记的目录及默认工作区"
+          ],
+          "then": [
+            "已有路径一次委派，Worker 的工作目录对应正确设备和原项目 ID。未登记的现有目录先返回真实 ID，随后的工单只在 A 受理，Worker 在目标目录执行。",
+            "同一设备同一路径重复或并发创建复用同一 ID。目录缺失按 [[assistant.workspace.folder]] 的决定验收。",
+            "凭同名项目进行删除时明确设备与路径。成功后侧栏和项目查询按现有刷新机制反映删除。磁盘内容与会话仍可访问，默认工作区仍存在。",
+            "指定设备不支持、已换配对、离线或回执超时时报告实际状态。显式绑定失败时尚未派工，省略路径和项目仍沿用「最近」。",
+            "分别记录本机、已连接远端及远端冷连接从调用到确认的耗时。"
+          ],
+          "when": "用户在 Router 对话中要求复用、新建并开始任务或删除工作区。"
+        }
+      }
+    }
+  ]
+}

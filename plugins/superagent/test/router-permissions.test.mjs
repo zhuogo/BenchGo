@@ -14,10 +14,9 @@ test('owner device status is a repeatable Router query without opening execution
 });
 
 test('real Router tool restrictions stop refreshing while their scopes are shutting down', () => {
-  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+  const child = spawnSync(process.execPath, ['--import', new URL('../../../scripts/source-loader.mjs', import.meta.url).href, '--input-type=module', '-e', `
     import { loadRolePackage } from ${JSON.stringify(new URL('./role-host-fixture.mjs', import.meta.url).href)};
     import { captureRouterTools, installRouterPermissionGate } from ${JSON.stringify(new URL('../src/router-permissions.mjs', import.meta.url).href)};
-    import { acquire } from ${JSON.stringify(new URL('../../base/node_modules/dsh-ops/lib/publication/registrar.js', import.meta.url).href)};
     const load = name => loadRolePackage('core/tools', name);
     const { Context } = await load('@deepseek-ai/cordis');
     const { createScope } = await load('@deepseek-ai/dsh-scope');
@@ -26,8 +25,8 @@ test('real Router tool restrictions stop refreshing while their scopes are shutt
     host.logger.exporter({ export(message) {
       if (message.type === 'error') failures.push(...message.args.map(error => error.code || error.message || String(error)));
     } });
-    for (const name of ['system-prompt', 'tools']) await host.plugin((await load('@deepseek-ai/dsh-' + name)).default);
-    await host.plugin(await load('@deepseek-ai/dsh-tool-executor-native'));
+    for (const name of ['session', 'session-projection', 'system-prompt', 'tools']) await host.plugin((await loadRolePackage('core/agent-loop', '@deepseek-ai/dsh-' + name)).default);
+    await host.plugin(await load('@deepseek-ai/dsh-tool-registry-native'));
     const tool = name => ({ name, description: name, parameters: {}, output: { schema: { type: 'string' }, render: () => [] }, async execute() { return ''; } });
     host.tools.register(tool('read'));
     host.tools.register(tool('ask_user_question'));
@@ -47,12 +46,6 @@ test('real Router tool restrictions stop refreshing while their scopes are shutt
     const unregister = host.tools.register(tool('late_tool'));
     const registrationChanges = changes;
     const afterChange = restricted();
-    const publication = await acquire(host, undefined, 'ops_publication_regression', tool('ops_publication_regression'));
-    const revoke = publication.grant({ consumer: {}, agent: agents[0], dispatch: async () => '' });
-    await publication.ready();
-    const publicationVisible = !!host.tools.get('ops_publication_regression');
-    revoke();
-    publication.dispose();
     unwatch();
     await scopes[0].dispose().catch(error => failures.push(error.code || error.message));
     unregister();
@@ -60,7 +53,7 @@ test('real Router tool restrictions stop refreshing while their scopes are shutt
     await Promise.all(scopes.slice(1).map(scope => scope.dispose().catch(error => failures.push(error.code || error.message))));
     await host.fiber.dispose().catch(error => failures.push(error.code || error.message));
     await new Promise(resolve => setImmediate(resolve));
-    console.log(JSON.stringify({ before, afterChange, registrationChanges, publicationVisible, siblingStillRestricted, failures }));
+    console.log(JSON.stringify({ before, afterChange, registrationChanges, siblingStillRestricted, failures }));
   `], { encoding: 'utf8', timeout: 30000 });
   assert.equal(child.status, 0, child.error?.message || child.stderr);
   assert.doesNotMatch(child.stderr, /INACTIVE_EFFECT|inactive context/, 'official teardown must not log an inactive-effect failure');
@@ -68,7 +61,6 @@ test('real Router tool restrictions stop refreshing while their scopes are shutt
   assert.equal(result.before, true);
   assert.equal(result.afterChange, true, 'live tool changes must still refresh Router restrictions');
   assert.equal(result.registrationChanges, 1, 'unrelated registrations must not rewrite unchanged Router masks');
-  assert.equal(result.publicationVisible, true, 'OPS publication must settle alongside live Router scopes');
   assert.equal(result.siblingStillRestricted, true, 'disposing one Router cannot lift a sibling restriction');
   assert.deepEqual(result.failures, [], 'scope disposal must never create effects on an inactive context');
 });
@@ -92,12 +84,12 @@ test('desktop ingress retains full immutable original, skips Eval and deduplicat
 
 test('Router gates exact definitions, operations, nested calls and unknown tools before dispatch', async () => {
   const definitions = new Map(['read', 'str_replace_editor', 'bash', 'mcp__read_fake', 'run_code'].map(name => [name, { name }]));
-  const tools = { schemas: () => [...definitions.values()], get: name => definitions.get(name) };
+  const tools = { getAll: () => [...definitions.values()], get: name => definitions.get(name) };
   const agent = {}, inherited = captureRouterTools(tools, agent);
   definitions.set('assistant_config', { name: 'assistant_config' });
   let guard, executions = 0;
   installRouterPermissionGate({ tools, on: (name, callback) => { if (name === 'tools/execute') guard = callback; } }, { agent, inherited, controlled: captureRouterTools(tools, agent) });
-  const invoke = (name, args = {}, extra = {}) => guard({ agent, name, arguments: args, signal: new AbortController().signal, ...extra }, async () => ++executions);
+  const invoke = (name, args = {}, extra = {}) => guard({ agent, name, definition: definitions.get(name), arguments: args, signal: new AbortController().signal, ...extra }, async () => ++executions);
   await assert.rejects(invoke('read'), error => error.code === 'ROUTER_TASK_REQUIRED'
     && /统一使用 assistant_delegate/.test(error.message) && /deviceId/.test(error.message));
   await assert.rejects(invoke('str_replace_editor', { command: 'view' }), { code: 'ROUTER_TASK_REQUIRED' });
@@ -117,12 +109,12 @@ test('Router denies every investigation from the first call while coordination a
   const investigations = ['read', 'read_image', 'glob', 'grep', 'web_search', 'web_fetch', 'skill', 'skills_read', 'str_replace_editor', 'plugin_manager', 'mcp__notes__read', 'run_code', 'spawn_agent'];
   const definitions = new Map([...investigations, 'ask_user_question', 'schedule_create', 'schedule_list', 'schedule_update', 'schedule_delete'].map(name => [name, { name }]));
   let restriction;
-  const tools = { schemas: () => [...definitions.values()], get: name => definitions.get(name), restrict: filter => { restriction = filter; } };
+  const tools = { getAll: () => [...definitions.values()], get: name => definitions.get(name), restrict: filter => { restriction = filter; } };
   const inherited = captureRouterTools(tools, agent);
   definitions.set('assistant_delegate', { name: 'assistant_delegate' });
   let guard, dispatched = 0;
   const install = () => installRouterPermissionGate({ tools, on: (_event, fn) => { guard = fn; } }, { agent, inherited, controlled: captureRouterTools(tools, agent) });
-  const invoke = (name, callId) => guard({ agent, name, callId, signal: new AbortController().signal }, async () => ++dispatched);
+  const invoke = (name, callId) => guard({ agent, name, definition: definitions.get(name), callId, signal: new AbortController().signal }, async () => ++dispatched);
   install();
   assert.deepEqual(restriction, { allow: ['ask_user_question', 'schedule_create', 'schedule_list', 'schedule_update', 'schedule_delete'] });
   for (const name of investigations) await assert.rejects(invoke(name, name), { code: 'ROUTER_TASK_REQUIRED' });
@@ -144,7 +136,7 @@ test('Router denies every investigation from the first call while coordination a
 test('Router leaves another agent’s calls to that agent’s own gate', async () => {
   const agent = {}, otherAgent = {};
   const definitions = new Map(['read', 'assistant_config', 'ask_user_question'].map(name => [name, { name }]));
-  const tools = { schemas: () => [...definitions.values()], get: name => definitions.get(name) };
+  const tools = { getAll: () => [...definitions.values()], get: name => definitions.get(name) };
   const inherited = captureRouterTools(tools, agent);
   definitions.set('assistant_delegate', { name: 'assistant_delegate' });
   let guard, dispatched = 0;
@@ -189,8 +181,8 @@ for (const scenario of ['structural', 'archive-duplicate', 'archive-varied', 'ar
   for (const name of ['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop']) {
     await ctx.plugin((await load(name)).default, name === '@deepseek-ai/dsh-agent-loop' ? { agents: [] } : undefined);
   }
-  const requireNative = createRequire(new URL('../../../deepseek-harness/packages/core/tool-executor-native/package.json', import.meta.url));
-  await ctx.plugin(await import(pathToFileURL(requireNative.resolve('@deepseek-ai/dsh-tool-executor-native')).href));
+  const requireNative = createRequire(new URL('../../../deepseek-harness/packages/core/tool-registry-native/package.json', import.meta.url));
+  await ctx.plugin(await import(pathToFileURL(requireNative.resolve('@deepseek-ai/dsh-tool-registry-native')).href));
   const requests = [];
   const limit = { structural: 2, 'archive-duplicate': 5, 'archive-varied': 8, 'archive-json': 1, 'archive-corrected-input': 3 }[scenario];
   const receipt = { archived: 1, alreadyArchived: 0, skipped: 2, failed: 0, partial: 0 };

@@ -1,0 +1,26 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T03:43:02.580Z",
+  "by": "codex",
+  "reason": "记录移动工作台展开侧栏后设备中心入口的交互要求",
+  "base": "44ba9aee9573",
+  "result": "de5518d8cec5",
+  "changes": [
+    {
+      "op": "add",
+      "id": "workbench.base.mobile-device-entry"
+    },
+    {
+      "op": "add",
+      "id": "workbench.base.mobile-device-entry-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.base.mobile-device-entry-check",
+        "to": "workbench.base.mobile-device-entry",
+        "type": "verifies"
+      }
+    }
+  ]
+}

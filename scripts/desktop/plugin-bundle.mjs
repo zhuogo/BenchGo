@@ -68,19 +68,21 @@ const browserPlatformPeers = new Set([
   '@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-client-ui-dockkit',
 ]);
 
-/** These client peers come from the shell's static module table; browser DI does not make them Host services. */
+/** Validate browser peers against the official module packages or shell seed. */
 export function assertBrowserPlatformPeer(name, spec, metadata, { officialRoot = resolve(import.meta.dirname, '../../deepseek-harness') } = {}) {
   if (!browserPlatformPeers.has(name) || metadata.dsh?.client?.platform !== 'web') return false;
   const platform = readFileSync(join(officialRoot, 'packages/client/web/src/platform.ts'), 'utf8');
   const seed = readFileSync(join(officialRoot, 'packages/client/web/src/seed.ts'), 'utf8');
-  if (!platform.includes(`'${name}'`) || !seed.includes(`from '${name}'`) || !seed.includes(`'${name}':`)) {
-    throw new Error(`Plus bundle: official browser platform omits ${name}`);
-  }
   const directory = officialSourcePackages(join(officialRoot, 'apps/cli')).get(name);
   if (!directory) throw new Error(`Plus bundle: official source omits ${name}`);
-  const version = readJson(join(directory, 'package.json')).version;
+  const official = readJson(join(directory, 'package.json'));
+  const dynamic = official.dsh?.client?.platform === 'web' && official.exports?.['./client'];
+  const seeded = seed.includes(`from '${name}'`) && seed.includes(`'${name}':`);
+  if (!platform.includes(`'${name}'`) || (!dynamic && !seeded)) {
+    throw new Error(`Plus bundle: official browser platform omits ${name}`);
+  }
   const semver = createRequire(fileURLToPath(new URL('../../deepseek-harness/package.json', import.meta.url)))('semver');
-  if (!semver.satisfies(version, spec, { includePrerelease: true })) throw new Error(`Plus bundle: ${name}@${version} does not satisfy ${spec}`);
+  if (!semver.satisfies(official.version, spec, { includePrerelease: true })) throw new Error(`Plus bundle: ${name}@${official.version} does not satisfy ${spec}`);
   return true;
 }
 
@@ -237,6 +239,7 @@ export async function initializePluginProfile({ runtime, resources, profile, see
   compareVersions(application.version, application.version);
   const appVersion = application.version;
   runtime = resolve(runtime ?? [join(resources, 'app.asar.unpacked', 'dsh'), join(resources, 'app.asar', 'dsh')].find(path => existsSync(join(path, 'node_modules/@deepseek-ai/dsh-app-boot/package.json'))) ?? join(resources, 'app.asar.unpacked', 'dsh'));
+  const enableOfficePreview = existsSync(join(runtime, 'node_modules/@deepseek-ai/dsh-office-frame-forwarding-bundle/package.json'));
   if (existsSync(join(runtime, 'node_modules', 'benchgo-plugin', 'package.json'))) throw new Error('BenchGo: 此应用仍内置锁定插件，请安装新版桌面应用以迁移');
   seed = resolve(seed ?? join(resources, 'benchgo', 'seed'));
   const seedMetadata = readJson(join(seed, 'release.json'));
@@ -281,7 +284,7 @@ export async function initializePluginProfile({ runtime, resources, profile, see
     const now = await getInstallState(profile);
     if (now.managed && compareVersions(now.version, seedMetadata.version) >= 0) {
       const refreshed = await prepareRelease({ directory: seed, root: now.root, version: now.version, runtime });
-      const state = await activateRelease({ profile, runtime, release: refreshed, appVersion, migrateLegacy: true });
+      const state = await activateRelease({ profile, runtime, release: refreshed, appVersion, migrateLegacy: true, enableOfficePreview });
       return { profile, runtime, enrolled: false, reason: 'already-enrolled', ...state };
     }
     if (!existsSync(manifestPath)) {
@@ -294,7 +297,7 @@ export async function initializePluginProfile({ runtime, resources, profile, see
     const previouslyEnabled = bundles.some(name => [PLUS, ...LEGACY_NAMES, COMPOSITION].includes(name) || name.startsWith('@benchgo/desktop-'));
     const enabled = now.managed ? now.enabled : enrolled ? previouslyEnabled : true;
     const release = await prepareRelease({ directory: seed, root: join(profile, '.benchgo', 'releases'), version: seedMetadata.version, runtime });
-    const state = await activateRelease({ profile, runtime, release, enabled, appVersion, migrateLegacy: true });
+    const state = await activateRelease({ profile, runtime, release, enabled, appVersion, migrateLegacy: true, enableOfficePreview });
     writeJson(marker, { schemaVersion: 2, package: PLUS, bundle: state.bundleName, version: state.version });
     return { profile, runtime, enrolled: !enrolled, reason: enrolled ? 'migrated' : 'enabled', ...state };
   } finally {

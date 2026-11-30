@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { prepareConversationCall, conversationModelFailure } from '../src/conversation-model.mjs';
 import { voiceSnapshot } from '../src/availability.mjs';
 import { publicConfig } from '../src/config.mjs';
+import { createVoiceHandlers } from '../src/web.mjs';
 
 test('真实供应商SERVER失败保留分类、HTTP状态和请求ID，不公开响应正文', () => {
   const route = { providerId: 'routergo', model: 'deepseek-v4.1-flash' };
@@ -42,6 +43,30 @@ test('关闭思考检查拒绝适配器映射，配置状态保留明确失败�
   const unsupported = await voiceSnapshot(store, undefined, llm);
   assert.match(unsupported.conversation.unavailableReason, /不支持关闭思考/);
   assert.doesNotMatch(unsupported.conversation.unavailableReason, /private/);
+});
+
+test('语音页面加载和保存可先返回配置，交互模型按保存后的原始 ID 单独核验', async t => {
+  const previous = { providerId: 'route/@Opaque', model: 'Chat/First' };
+  const next = { ...previous, model: 'Chat/Second Ω' };
+  const store = { value: { conversation: previous, asr: {}, tts: {} }, snapshot() { return publicConfig(this.value); },
+    async configure(config) { this.value = { ...this.value, ...config }; } };
+  const requests = [];
+  const { config, dispose } = createVoiceHandlers(store, { llm: { async prepareCall(request) {
+    requests.push(request);
+    return { config: request };
+  } } });
+  t.after(dispose);
+  const post = (action, args) => config(new Request('http://localhost/api/voice', { method: 'POST',
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...args }) }));
+  const load = async () => (await (await post('config', { deferConversationCheck: true })).json()).config.conversation;
+  assert.deepEqual(await load(), { ...previous, configured: false, checkPending: true });
+  const saved = await post('configure', { config: { conversation: next }, deferConversationCheck: true });
+  assert.deepEqual((await saved.json()).config.conversation, { ...next, configured: false, checkPending: true });
+  assert.deepEqual(await load(), { ...next, configured: false, checkPending: true });
+  assert.equal((await post('conversation.check', previous)).status, 409);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(await (await post('conversation.check', next)).json(), { result: { configured: true } });
+  assert.deepEqual(requests.map(({ provider, model }) => [provider, model]), [[next.providerId, next.model]]);
 });
 
 test('真实官方运行时保留显式 off、支持 off-only 模型，并拒绝不支持关闭的模型', async t => {

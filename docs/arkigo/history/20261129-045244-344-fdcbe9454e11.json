@@ -1,0 +1,38 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T04:52:44.344Z",
+  "by": "codex",
+  "reason": "记录新会话吉祥物避让、聊天模型配置入口和连接失败居中的要求",
+  "base": "43c3442ea0a5",
+  "result": "fdcbe9454e11",
+  "changes": [
+    {
+      "op": "add",
+      "id": "assistant.chat-connection-error"
+    },
+    {
+      "op": "add",
+      "id": "assistant.chat-opening-check"
+    },
+    {
+      "op": "add",
+      "id": "models.chat-setup-dock"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.chat-opening-check",
+        "to": "assistant.chat-connection-error",
+        "type": "verifies"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.chat-opening-check",
+        "to": "models.chat-setup-dock",
+        "type": "verifies"
+      }
+    }
+  ]
+}

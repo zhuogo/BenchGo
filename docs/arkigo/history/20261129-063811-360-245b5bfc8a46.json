@@ -1,0 +1,132 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T06:38:11.360Z",
+  "by": "codex",
+  "reason": "记录网页元素点选与媒体模型引用实现及回归结果",
+  "base": "72f72f927e16",
+  "result": "245b5bfc8a46",
+  "changes": [
+    {
+      "op": "update",
+      "id": "models.generate.chat-reference",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note",
+        "implementation.status"
+      ],
+      "before": {
+        "id": "models.generate.chat-reference",
+        "type": "rule",
+        "title": "聊天引用媒体模型",
+        "summary": "输入 @ 可以选择当前工作台支持的媒体生成模型。",
+        "parent": "models.generate",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "聊天输入框使用内联标签承载模型引用。发送后按显式选中的供应商、模型标识和媒体类型调用现有生成能力。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求"
+          }
+        ],
+        "implementation": {
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "models.generate.chat-reference-check"
+    },
+    {
+      "op": "update",
+      "id": "workbench.session.browser-reference",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note",
+        "implementation.status"
+      ],
+      "before": {
+        "id": "workbench.session.browser-reference",
+        "type": "rule",
+        "title": "网页元素内联引用",
+        "summary": "点选右侧浏览器内的网页元素并将定位信息插入当前聊天草稿。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "右侧浏览器提供瞄准按钮。选中元素后生成内联标签，保留所属页面、iframe 链和元素定位信息。使用 selfgo.cn 验证 iframe。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求"
+          }
+        ],
+        "implementation": {
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "workbench.session.browser-reference-check"
+    },
+    {
+      "op": "update",
+      "id": "workbench.session.toolbar-text",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note",
+        "implementation.status"
+      ],
+      "before": {
+        "id": "workbench.session.toolbar-text",
+        "type": "rule",
+        "title": "右侧工作区工具提示",
+        "summary": "右侧工作区图标使用应用内文字提示。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "悬停与键盘聚焦显示对应的文字提示，状态切换时更新提示文案。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求"
+          }
+        ],
+        "implementation": {
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.generate.chat-reference-check",
+        "to": "models.generate.chat-reference",
+        "type": "verifies"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.session.browser-reference-check",
+        "to": "workbench.session.browser-reference",
+        "type": "verifies"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.session.browser-reference-check",
+        "to": "workbench.session.toolbar-text",
+        "type": "verifies"
+      }
+    }
+  ]
+}

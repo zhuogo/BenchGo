@@ -1,0 +1,26 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T03:23:33.815Z",
+  "by": "codex",
+  "reason": "记录用户要求的本机与远端底部面板隔离",
+  "base": "f67dc88f5491",
+  "result": "ce8556b88c40",
+  "changes": [
+    {
+      "op": "add",
+      "id": "workbench.session.bottom-panel-isolation"
+    },
+    {
+      "op": "add",
+      "id": "workbench.session.bottom-panel-isolation-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.session.bottom-panel-isolation-check",
+        "to": "workbench.session.bottom-panel-isolation",
+        "type": "verifies"
+      }
+    }
+  ]
+}

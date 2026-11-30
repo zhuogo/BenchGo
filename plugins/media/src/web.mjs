@@ -1,6 +1,6 @@
 import { HttpError, assertSameOrigin, readJson, readLimited } from '../../base/shared/http.mjs';
 import { VoiceError, defaultListening, updateConfig } from './config.mjs';
-import { resolveVoiceProvider, voiceSnapshot } from './availability.mjs';
+import { resolveVoiceProvider, voiceConversationAvailability, voiceSnapshot } from './availability.mjs';
 import { LIMITS, validateWav, transcribe } from './media.mjs';
 import { streamTranscription } from './asr.mjs';
 import { RealtimeASR } from './realtime.mjs';
@@ -63,7 +63,7 @@ export function createVoiceHandlers(store, { fetcher = fetch, shutdown = new Abo
     if (requirement === 'streaming' && !descriptor.streaming || requirement === 'http' && descriptor.transport === 'websocket') throw new VoiceError('所选协议不符合当前音频传输用途，请在语音设置中重新匹配或选择。', 409);
     return route;
   };
-  const snapshot = () => voiceSnapshot(store, providers, llm, getAssistant);
+  const snapshot = options => voiceSnapshot(store, providers, llm, getAssistant, options);
   const operationFor = (request, feature) => {
     const callId = request.headers.get('x-voice-call-id');
     if (!callId && !store.value[feature]) throw new VoiceError('Start a voice call before requesting call audio', 409);
@@ -120,8 +120,15 @@ export function createVoiceHandlers(store, { fetcher = fetch, shutdown = new Abo
         catch (error) { release(); throw error; } finally { request.signal.removeEventListener('abort', abort); }
       }
       if (input.action === 'asr.end') { realtime.get(input.id, request.headers.get('x-voice-call-id') || ''); realtime.close(input.id); return Response.json({ ok: true }, { headers }); }
-      if (input.action === 'config') return Response.json({ config: await snapshot() }, { headers });
-      if (input.action === 'configure') { await store.configure(input.config); if (!unsubscribe) invalidate(); return Response.json({ config: await snapshot(), revision }, { headers }); }
+      if (input.action === 'conversation.check') {
+        const route = store.value.conversation;
+        if (!route?.providerId || route.providerId !== input.providerId || route.model !== input.model) throw new VoiceError('通话交互模型已变更，请重新加载设置', 409);
+        const result = await voiceConversationAvailability(llm, route, AbortSignal.any([request.signal, shutdown]));
+        return Response.json({ result }, { headers });
+      }
+      const snapshotOptions = { deferConversationCheck: input.deferConversationCheck === true };
+      if (input.action === 'config') return Response.json({ config: await snapshot(snapshotOptions) }, { headers });
+      if (input.action === 'configure') { await store.configure(input.config); if (!unsubscribe) invalidate(); return Response.json({ config: await snapshot(snapshotOptions), revision }, { headers }); }
       if (input.action === 'call.start') {
         if (!store.value.call) throw new VoiceError('Voice calls are disabled', 409);
         const reason = callStreamingReason(store.value); if (reason) throw new VoiceError(reason, 409);

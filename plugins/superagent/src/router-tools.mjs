@@ -15,6 +15,7 @@ import { reactionEmojis, reactionScope } from './message-reaction.mjs';
 import { readRecentWorkspace } from '../../base/src/recent-workspace.mjs';
 import { workspaceProjectAction } from '../../base/src/projects.mjs';
 import { serverSshTool } from '../../base/shared/server-ssh-tool.mjs';
+import { registerRouterTool } from './router-permissions.mjs';
 
 const output = { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] };
 const string = { type: 'string' };
@@ -96,8 +97,7 @@ export function createRouterTools(runtime) {
       const definition = { name, description, parameters: { type: 'object', properties, required, additionalProperties: false }, output,
         async execute(args, exec) { exec.signal?.throwIfAborted(); assertRouterMemoryTool({ name, args, agent: exec.agent, ownerAgent }); return execute(args, exec); },
       };
-      const dispose = scope.tools.register(definition, { when: () => toolEnabled(name) && enabled() });
-      return dispose;
+      return registerRouterTool(scope.tools, definition, () => toolEnabled(name) && enabled());
     };
     registerConversationManagement({ ctx, scope, agent: ownerAgent, register, settings, taskManagement, threadId, store });
     if (isManualSideThread(record)) register('assistant_rename_thread', 'Rename the current BenchGo side chat when the user explicitly asks to change this conversation’s title. Use the requested title as given and call directly, without a Worker or another confirmation. Confirm the saved title only after this tool succeeds.', {

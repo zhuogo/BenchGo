@@ -1,5 +1,8 @@
 .cmd-model-list-actions { --cmd-model-action-height: 28px; display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 6px; margin-inline-start: auto; }
 .cmd-model-list-actions button { height: var(--cmd-model-action-height); padding-inline: 8px; font-size: 12px; white-space: nowrap; }
+.cmd-model-catalog { display: grid; gap: 8px; }
+.cmd-model-catalog-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cmd-model-catalog-title { font-weight: 600; }
 .cmd-model-catalog-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .cmd-model-catalog-tools > .cmd-model-list-actions { flex-wrap: wrap; max-width: 100%; }
 .cmd-model-sync-status { font-size: 12px; color: var(--dsw-alias-label-secondary); }
@@ -37,6 +40,7 @@
 .cmd-model-category-buttons > button, .cmd-model-vendor-buttons > button { width: 24px; height: 26px; padding: 0; border-radius: 6px; }
 .cmd-model-category-icon, .cmd-model-category-icon svg { display: block; width: 15px; height: 15px; }
 .cmd-model-vendor-icon { display: block; object-fit: contain; }
+.cmd-model-vendor-status { color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .cmd-model-catalog-filter input { box-sizing: border-box; flex: 1 1 56px; width: 0; min-width: 56px; height: 28px; padding: 3px 7px; border: 1px solid var(--dsw-alias-border-l3); border-radius: 6px; background: var(--dsw-alias-bg-base); color: inherit; font: inherit; font-size: 12px; }
 .cmd-model-catalog-filter [aria-pressed=true], .cmd-model-vendor-buttons [aria-pressed=true] { color: var(--dsw-alias-state-business-primary); background: var(--dsw-alias-interactive-bg-hover); box-shadow: inset 0 0 0 1px var(--dsw-alias-state-business-primary); }
 .cmd-model-row-summary { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; min-height: 30px; padding: 2px 6px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 12px; text-align: start; cursor: pointer; }
@@ -56,6 +60,17 @@
   .cmd-model-catalog-filter input { font-size: 16px; }
   [data-provider-create] .cmd-model-catalog-filter input { flex-basis: 100%; }
   .cmd-model-list-actions { --cmd-model-action-height: 44px; }
+}
+@media (max-width: 520px) {
+  .cmd-model-catalog-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .cmd-model-catalog-filter { display: contents; }
+  .cmd-model-catalog-header > :is(.cmd-model-catalog-title, [role=alert]),
+  .cmd-model-catalog-header .cmd-model-category-buttons { grid-column: 1 / -1; }
+  .cmd-model-catalog-header .cmd-model-category-buttons { gap: 4px; }
+  .cmd-model-catalog-header .cmd-model-catalog-filter input { grid-area: 3 / 1; width: 100%; min-width: 0; }
+  .cmd-model-catalog-header .cmd-model-list-actions { grid-area: 3 / 2; margin-inline-start: 0; }
+  .cmd-model-catalog .cmd-model-list-actions { --cmd-model-action-height: 44px; }
+  .cmd-model-catalog-header :is(button, input) { min-height: 44px; }
 }
 .cmd-provider-add-heading,
 .cmd-provider-add-selection {
@@ -179,12 +194,18 @@ ul.cmd-routergo-provider-list { border-top: 1px solid var(--dsw-alias-border-l2,
     transparent 58%);
 }
 .cmd-routergo-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cmd-routergo-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 8px; }
+.cmd-routergo-fields > * { min-width: 0; }
+.cmd-routergo-add-field { display: grid; gap: 4px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.cmd-routergo-add-field input { font-size: 14px; }
 .cmd-routergo-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; margin-inline-start: auto; }
 .cmd-routergo-actions .bg-ui-button { min-height: 38px; padding-inline: 7px; gap: 4px; }
 .cmd-routergo-actions .bg-ui-button > .cmd-ui-icon { display: grid; place-items: center; flex: none; }
 .cmd-routergo-brand { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; color: var(--dsw-alias-label-primary); font-size: 18px; font-weight: 600; line-height: 1.25; text-decoration: none; border-radius: 6px; }
 .cmd-routergo-brand > .cmd-ui-icon { flex: none; color: var(--dsw-alias-label-secondary); }
-.cmd-routergo-brand:hover > span:nth-child(2) { text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) {
+  .cmd-routergo-brand:hover > span:nth-child(2) { text-decoration: underline; text-underline-offset: 3px; }
+}
 .cmd-routergo-brand:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #4d6bfe); outline-offset: 3px; }
 .cmd-routergo-summary {
   display: grid;
@@ -259,9 +280,17 @@ ul.cmd-routergo-provider-list { border-top: 1px solid var(--dsw-alias-border-l2,
   .cmd-routergo-actions .bg-ui-button { padding-inline: 3px; }
   .cmd-routergo-actions button.bg-ui-button.cmd-routergo-login { min-width: 68px; gap: 4px; }
 }
-@container (max-width: 325px) {
-  .cmd-routergo-summary { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 520px) {
+  .cmd-routergo-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 2.3fr); }
+  .cmd-routergo-route { display: none; }
+  .cmd-routergo-brand { font-size: 16px; }
+  .cmd-routergo-brand > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cmd-routergo-summary { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  .cmd-routergo-summary .cmd-routergo-tools { grid-area: 1 / 2 / 3; }
+  .cmd-routergo-wallet { padding-inline-start: 6px; }
 }
 @media (pointer: coarse) {
   .cmd-routergo-row :is(button, .bg-ui-button) { min-height: 44px; touch-action: manipulation; }
+  .cmd-routergo-fields input { font-size: 16px; min-height: 44px; }
+  .cmd-routergo-add-field input { min-height: 0; font-size: 16px; }
 }

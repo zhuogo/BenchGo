@@ -18,6 +18,7 @@ import { createDesktopDelegationService, currentHumanInstruction } from '../src/
 import { createAssistantRuntimeStore } from '../src/runtime-store.mjs';
 import { createTaskManagement } from '../src/task-management.mjs';
 import { createRouterTools } from '../src/router-tools.mjs';
+import { registerRouterTool } from '../src/router-permissions.mjs';
 import { serverSshTool } from '../../base/shared/server-ssh-tool.mjs';
 import { createOrchestrationRuntime } from '../src/orchestration-runtime.mjs';
 import { taskReplySignal } from '../src/task-reply.mjs';
@@ -42,7 +43,7 @@ const modules = await Promise.all(['@deepseek-ai/dsh-session', '@deepseek-ai/dsh
 const loadPackage = (directory, name) => import(pathToFileURL(createRequire(new URL(`../../../deepseek-harness/packages/${directory}/package.json`, import.meta.url)).resolve(name)).href);
 const { default: Compaction } = await loadPackage('compaction/compaction-basic', '@deepseek-ai/dsh-compaction-basic');
 const { default: TokenMeter } = await loadPackage('llm/token-meter', '@deepseek-ai/dsh-token-meter');
-const NativeToolExecutor = await loadPackage('core/tool-executor-native', '@deepseek-ai/dsh-tool-executor-native');
+const NativeToolRegistry = await loadPackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native');
 const text = value => [{ type: 'block-start', index: 0, blockType: 'text' }, { type: 'text-delta', index: 0, text: value }, { type: 'block-end', index: 0, block: { type: 'text', text: value } }, { type: 'finish', reason: { kind: 'stop' } }];
 // Official tools.execute settles a raw model-call batch; tests issue one call and read its result.
 async function executeTool(ctx, { agent, name, arguments: args, callId, signal }) {
@@ -83,7 +84,7 @@ async function fixture(t, script, options = {}) {
   await ctx.plugin(LlmRuntime);
   for (let i = 0; i < modules.length; i++) await ctx.plugin(modules[i].default, i === modules.length - 1 ? { agents: [] } : i === 2 ? { personaPrefix: 'Coding agent using {{model}}' } : undefined);
   await ctx.plugin(TokenMeter);
-  await ctx.plugin(NativeToolExecutor);
+  await ctx.plugin(NativeToolRegistry);
   if (options.install) await options.install(ctx);
   await installRoleHost(ctx);
   if (options.persistenceRoot) await ctx.plugin(await loadPackage('session/session-persistence-jsonl', '@deepseek-ai/dsh-session-persistence-jsonl'), { root: options.persistenceRoot, compression: 'none' });
@@ -194,7 +195,7 @@ test('Router requests include builtin layer before user context without maintain
   assert.match(request, /A saved request confirms delivery to the Task inbox/);
   assert.match(request, /Use assistant_execution_manage to inspect or recover work on another device/);
   assert.match(request, /从第一次探查起统一使用 assistant_delegate/);
-  assert.match(request, /Use assistant_delegate for project and Task work/);
+  assert.match(request, /Use assistant_delegate for Task work/);
   assert.match(request, /The peer only executes and does not need SuperAgent/);
   assert.match(request, /不设轻量直做例外/);
 });
@@ -1136,7 +1137,7 @@ test('official preset is bound to the assistant while inherited execution tools 
   const agent = await f.engine.ensureSession();
   assert.equal(f.ctx.agentPresets.composedPreset(agent.ctx), 'standard');
   assert.equal(agent.session.header.agentPreset, 'standard');
-  assert.equal(f.ctx.tools.schemas(agent).some(tool => tool.name === 'inherited_test'), false);
+  assert.equal(f.ctx.tools.getAll(agent).some(tool => tool.name === 'inherited_test'), false);
 });
 
 
@@ -1320,7 +1321,7 @@ test('persisted main binding adopts an idle official writer without a role marke
   assert.equal(a.session.snapshotEvents().filter(event => event.type === 'user/message' && event.data.source?.rpcId === 'adopt-send').length, 1);
   await f.engine.dispose();
   assert.equal(f.ctx.agents.get(a.id), a, 'borrowed writer remains owned by its official consumer');
-  assert.ok(!f.ctx.tools.schemas(a).some(tool => tool.name === 'assistant_reply'), 'our scoped tools are released');
+  assert.ok(!f.ctx.tools.getAll(a).some(tool => tool.name === 'assistant_reply'), 'our scoped tools are released');
 });
 
 test('a running official writer finishes before attachment and queued input executes once', { timeout: 10000 }, async t => {
@@ -1360,7 +1361,7 @@ test('engine reload reattaches a borrowed session without duplicate tools or tra
   assert.equal(await f.engine.ensureSession(), owned.agent);
   await f.engine.send({ text: 'After reload' }); await owned.agent.whenIdle();
   assert.equal(f.requests.length, 2);
-  assert.equal(f.ctx.tools.schemas(owned.agent).filter(tool => tool.name === 'assistant_reply').length, 1);
+  assert.equal(f.ctx.tools.getAll(owned.agent).filter(tool => tool.name === 'assistant_reply').length, 1);
   assert.equal(owned.agent.session.snapshotEvents().filter(event => event.type === 'user/message' && event.data.source?.kind === 'user').length, 2);
   assert.match(JSON.stringify(f.requests[1].messages), /Before reload/);
 });
@@ -1536,7 +1537,7 @@ test('Router hides inherited investigation and mutation while retaining coordina
   const agent = await f.engine.ensureSession();
   const question = { questions: [{ id: 'scope', question: 'Which scope?', options: [{ label: 'All', description: 'Everything' }] }] };
   const execute = name => executeTool(f.ctx, { agent, name, arguments: name === 'ask_user_question' ? question : {}, callId: name, signal: new AbortController().signal });
-  assert.deepEqual(f.ctx.tools.schemas(agent).map(tool => tool.name).sort(), ['ask_user_question', 'assistant_delegate', 'assistant_reply']);
+  assert.deepEqual(f.ctx.tools.getAll(agent).map(tool => tool.name).sort(), ['ask_user_question', 'assistant_delegate', 'assistant_reply']);
   assert.equal((await execute('ask_user_question')).isError, false);
   assert.equal((await execute('assistant_delegate')).isError, false);
   for (const name of ['read', 'web_search', 'bash', 'mcp__external', 'plugin_manager']) {
@@ -1545,7 +1546,7 @@ test('Router hides inherited investigation and mutation while retaining coordina
   }
   assert.deepEqual(effects, ['ask_user_question', 'delegate']);
   // The Router restriction is scoped and must never remove Worker capabilities.
-  assert.ok(f.ctx.tools.schemas().some(tool => tool.name === 'read'));
+  assert.ok(f.ctx.tools.getAll().some(tool => tool.name === 'read'));
 });
 
 
@@ -1761,7 +1762,8 @@ test('first-match replaces the official all-candidate projection in real model r
   await f.engine.send({ text: 'Check updated rules' });
   await agent.whenIdle();
   assert.match(JSON.stringify(f.requests.at(-1).messages), /updated-hermes-rule-marker/);
-  assert.doesNotMatch(JSON.stringify(f.requests.at(-1).messages), /discarded-agents-rule-marker|discarded-claude-rule-marker|legacy-all-candidate-rule-marker|selected-hermes-rule-marker/);
+  assert.deepEqual(f.requests.at(-1).messages.flatMap(message => message.content.flatMap(block =>
+    (block.text ?? '').match(/discarded-agents-rule-marker|discarded-claude-rule-marker|legacy-all-candidate-rule-marker|selected-hermes-rule-marker/g) ?? [])), []);
   assert.match(JSON.stringify(agent.session.snapshotEvents()), /legacy-all-candidate-rule-marker/);
   await f.engine.send({ text: 'Use the same rules again' });
   await agent.whenIdle();
@@ -2075,9 +2077,9 @@ test('Router fallback replaces explicit effort and rebuilds frozen tool capabili
     ? [{ type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', status: 503, message: 'unavailable' } } }]
     : text('Fallback finished'), { reasoning: { efforts: [{ id: 'high', name: 'High' }] }, setupTools(scope) {
       scope.on('agent/pre-step', (payload, next) => { prepared.push({ ...payload.modelSelection }); Object.freeze(payload.modelSelection); return next(); });
-      for (const model of ['First/opaque', 'Backup/opaque']) scope.tools.register({ name: `only_${model.startsWith('First') ? 'first' : 'backup'}`,
+      for (const model of ['First/opaque', 'Backup/opaque']) registerRouterTool(scope.tools, { name: `only_${model.startsWith('First') ? 'first' : 'backup'}`,
         description: model, parameters: { type: 'object', properties: {} }, output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: () => 'read' },
-      { when: ({ modelSelection }) => { enabled.push(modelSelection.model); return modelSelection.model === model; } });
+      agent => { const current = agent.model.current()?.model; enabled.push(current); return current === model; });
     } });
   f.setConfig({ models: [{ providerId: 'test', modelId: 'First/opaque', options: { reasoningEffort: 'high' } }, { providerId: 'test', modelId: 'Backup/opaque' }] });
   await f.engine.send({ text: 'Use the configured queue', requestId: 'effort-fallback' });
@@ -2160,7 +2162,7 @@ test('Router Native schemas exclude late scope tools and replaced definitions wh
     assert.match(content, /does not authorize image generation/);
     return names;
   };
-  assert.ok(f.ctx.tools.get('ops_discover_tools', agent), 'own scoped OPS registration bypasses inherited restriction');
+  assert.equal(f.ctx.tools.get('ops_discover_tools', agent), undefined, 'unapproved local definitions are hidden by the Router registry');
   const initial = await request();
   for (const name of ['assistant_device_status', 'assistant_reply', 'ask_user_question', 'schedule_create']) assert.ok(initial.includes(name), name);
   assert.equal((await execute('ops_discover_tools')).isError, true);
@@ -2173,8 +2175,8 @@ test('Router Native schemas exclude late scope tools and replaced definitions wh
   f.ctx.emit('tools/change');
   const enabled = await request();
   for (const name of ['compact_now', 'context_status']) assert.ok(enabled.includes(name), name);
-  assert.match(f.requests.at(-1).tools.find(tool => tool.name === 'compact_now').description, /may call a model/);
-  assert.match(f.requests.at(-1).tools.find(tool => tool.name === 'context_status').description, /estimate adjusts the latest provider usage/);
+  assert.equal(f.requests.at(-1).tools.find(tool => tool.name === 'compact_now').description, compact.description);
+  assert.equal(f.requests.at(-1).tools.find(tool => tool.name === 'context_status').description, status.description);
   assert.equal(f.ctx.tools.get('compact_now', agent), compact, 'model wording never replaces a trusted definition');
   assert.equal(compact.description, 'Schema boundary fixture compact_now');
   assert.equal((await execute('context_status')).isError, false);
@@ -2283,7 +2285,7 @@ test('Router corrects a denied tool call without leaving a conversation failure'
   assert.ok(f.requests.every(request => !request.tools.some(tool => tool.name === 'ops_discover_tools')), 'the replaced local tool is absent from every Native model request');
   const refusal = events.find(event => event.type === 'tool/result' && event.data.message?.toolCallId === 'denied-discovery');
   assert.equal(refusal?.data.message.isError, true);
-  assert.match(JSON.stringify(refusal), /Router 不直接执行 ops_discover_tools/);
+  assert.equal(refusal.data.error.code, 'UNKNOWN_TOOL');
   assert.equal(events.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed');
   const history = await f.engine.history();
   assert.ok(!history.error, history.error);

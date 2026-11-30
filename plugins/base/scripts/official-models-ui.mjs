@@ -76,8 +76,8 @@ function adaptProviderAdd(source) {
   ].join('\n'), 'close provider add form');
   source = replaceSection(source, '  const configurable =', '\n  return (', [
     "  const piAi = state.namespaces.get('llm-pi-ai')",
-    '  const protocols = protocolChoices(piAi, schema)',
-    '  const reasoningLevels = reasoningLevelChoices(piAi, schema)',
+    '  const protocols = protocolChoices(piAi, PI_AI_PROFILE_PATH, schema)',
+    '  const reasoningLevels = reasoningLevelChoices(piAi, PI_AI_PROFILE_PATH, schema)',
     '  const taken = state.rows.map(row => row.entry.provider)',
     '',
   ].join('\n'), 'add choices');
@@ -87,13 +87,13 @@ function adaptProviderAdd(source) {
     '            <ProviderAddForm selection={selection} protocols={protocols}',
     '              busy={addBusy} onSelect={setSelection} onBack={() => setSelection(undefined)} onClose={closeAdd}>',
     '              {selection && piAi !== undefined && (() => {',
-    '                const card = <CustomProviderCard key={selection.id}',
-    '                preset={selection.type === "custom" ? undefined : selection}',
+    '                const card = (connection?: { name: string; baseURL: string }) => <CustomProviderCard key={selection.id}',
+    '                preset={selection.type === "custom" ? undefined : selection.type === "routergo" ? { ...selection, ...connection } : selection}',
     '                taken={taken} protocols={protocols} reasoningLevels={reasoningLevels} revision={piAi.revision}',
     '                operations={operations} t={t} readOnly={!state.writable}',
     '                onClose={closeEditor} onBusyChange={setAddBusy} />',
     '                return selection.type === "routergo" ? <RouterGoAdd key={selection.id} providerId={selection.id}',
-    '                  writable={state.writable} ready={state.status === "ready"} onSaved={() => { closeAdd(); refreshProviders() }}>{card}</RouterGoAdd> : card',
+    '                  writable={state.writable} ready={state.status === "ready"} onSaved={() => { closeAdd(); refreshProviders() }}>{card}</RouterGoAdd> : card()',
     '              })()}',
     '            </ProviderAddForm>',
     '          </div>',
@@ -123,20 +123,28 @@ function adaptModelCatalog(source, deepSeek) {
   const prefix = deepSeek ? 'props.' : '';
   source = 'import { ContextOptimization } from ' + JSON.stringify(modelOperations) + ';\n' + source;
   source = 'import { useState as useFilterState } from "react";\nimport { usePublicModelProfiles } from ' + JSON.stringify(profileMatch)
-    + ';\nimport { ModelCatalogFilter, ModelVendorFilter, filterModelRows, useCatalogModelProfiles } from ' + JSON.stringify(catalogFilter) + ';\n' + source;
-  source = once(source, '  return (\n    <section className={styles[\'modelCatalog\']}', `  const [filter, setFilter] = useFilterState({ query: '', category: '', vendor: '' })
-  const publicRows = usePublicModelProfiles(true)
+    + ';\nimport { ModelCatalogFilter, ModelVendorFilter, filterModelRows, useCatalogModelProfiles, useModelVendors } from ' + JSON.stringify(catalogFilter) + ';\n' + source;
+  const fold = source.match(/^    <FoldSection\n[\s\S]*?^    >\n/m)?.[0];
+  if (!fold) throw Error('Official Models UI changed: model catalog section');
+  source = once(source, fold, `    <section className="cmd-model-catalog" aria-label={${prefix}t('models')}>
+      <div className="cmd-model-catalog-header">
+        <div className="cmd-model-catalog-title">
+          {${prefix}t('models')}
+        </div>
+        <ModelCatalogFilter filter={filter} onChange={setFilter} />
+${deepSeek ? '' : "        {props.listFailure && <p role=\"alert\" className={styles['error']}>{props.listFailure}</p>}\n"}      </div>
+`, 'reuse model catalog toolbar');
+  source = once(source, '    </FoldSection>', '    </section>', 'close model catalog section');
+  source = once(source, "import { FoldSection } from './FoldSection.tsx'\n", '', 'remove replaced model fold');
+  source = once(source, '  return (\n    <section className="cmd-model-catalog"', `  const [filter, setFilter] = useFilterState({ query: '', category: '', vendor: '' })
+  const { rows: publicRows, vendorRows, status } = usePublicModelProfiles(${prefix}models.length > 0)
   const profiles = useCatalogModelProfiles(${prefix}models, publicRows)
-  const visibleRows = filterModelRows(rowState.rows.map((row, index) => ({ ...row, index })), filter, profiles,
-    capabilityCatalog?.current${deepSeek ? '' : ', inputDefaults, props.defaultInput'})
+  const { profiles: vendorProfiles, vendors, selected } = useModelVendors(${prefix}models, vendorRows, filter, setFilter)
+  const visibleRows = filterModelRows(rowState.rows.map((row, index) => ({ ...row, index })), { ...filter, vendor: selected }, profiles,
+    capabilityCatalog?.current, ${deepSeek ? 'undefined, undefined' : 'inputDefaults, props.defaultInput'}, vendorProfiles)
   return (
-    <section className={styles['modelCatalog']}`, 'model catalog filtering');
-  const meta = deepSeek
-    ? "          <span className={styles['modelCatalogMeta']}>\n            {props.overridden ? props.t('modelsCustomized') : props.t('modelsInherited')}\n          </span>\n"
-    : "          {props.overridden === undefined\n            ? null\n            : (\n              <span className={styles['modelCatalogMeta']}>\n                {props.overridden ? t('modelsCustomized') : t('modelsInherited')}\n              </span>\n            )}\n";
-  source = once(source, meta, '', 'remove catalog provenance label');
-  source = once(source, "className={styles['modelCatalogTitle']}>" + '{' + prefix + "t('models')}</span>\n        </div>", "className={styles['modelCatalogTitle']}>" + '{' + prefix + "t('models')}</span>\n        </div>\n        <ModelCatalogFilter filter={filter} onChange={setFilter} />", 'catalog filter toolbar');
-  const nextLine = deepSeek ? "      <AnimatedRows" : "      {models.length === 0";
+    <section className="cmd-model-catalog"`, 'model catalog filtering');
+  const nextLine = deepSeek ? "      <AnimatedRows" : "      {/* An installed catalog route";
   const actions = deepSeek
     ? '        <DeepSeekCatalogSync providerId={props.providerId} models={props.models} onChange={props.onChange} disabled={props.disabled} />\n        <ContextOptimization models={props.models} onChange={props.onChange} disabled={props.disabled} defaultMaxTokens={props.defaultMaxTokens} />'
     : `        {props.syncAction ?? (
@@ -153,7 +161,7 @@ function adaptModelCatalog(source, deepSeek) {
     '        {props.actions && <div className="cmd-model-list-actions">{props.actions}</div>}',
     '      </div>',
     '      <div className="cmd-model-catalog-tools">',
-    '        <ModelVendorFilter profiles={profiles} filter={filter} onChange={setFilter} />',
+    `        {${prefix}models.length > 0 && <ModelVendorFilter vendors={vendors} status={status} filter={filter} onChange={setFilter} />}`,
     '        <div className="cmd-model-list-actions">',
     actions,
     '        </div>',
@@ -163,8 +171,8 @@ function adaptModelCatalog(source, deepSeek) {
   source = once(source, '<AnimatedRows className={styles[\'modelList\'] as string} rowKeys={rowState.rows.map(row => String(row.key))} ready resetKey="">', '<div className={styles[\'modelList\']}>', 'direct grid layout');
   source = once(source, '</AnimatedRows>', '</div>', 'close model grid');
   source = once(source, 'AnimatedRows, ', '', 'remove unused row animation');
-  source = once(source, '{rowState.rows.map(({ model, key, expanded, order }, index) => (', `{${prefix}models.length > 0 && visibleRows.length === 0 ? <p className={styles['modelEmpty']} role="status">没有匹配的模型</p> : null}
-        {visibleRows.map(({ model, key, expanded, order, index }) => {
+  source = once(source, '{rowState.rows.map(({ model, key, expanded, order, marked }, index) => (', `{${prefix}models.length > 0 && visibleRows.length === 0 ? <p className={styles['modelEmpty']} role="status">没有匹配的模型</p> : null}
+        {visibleRows.map(({ model, key, expanded, order, marked, index }) => {
           const facts = modelCatalogFacts(model.id, profiles.get(model.id), capabilityCatalog?.current)
           return (`, 'render filtered rows');
   source = once(source, '          />\n        ))}', '          />\n          )\n        })}', 'close filtered model rows');
@@ -211,7 +219,7 @@ export function officialModelsUi() {
     build.onLoad({ filter: /ui-settings-models[\\/]src[\\/]client[\\/]ModelsSection\.tsx$/ }, async args => {
       let source = (await readFile(args.path, 'utf8')).replaceAll('\r\n', '\n');
       source = 'import { ModelSettingsNotice, ProviderAddForm, ProviderBrandIcon, isRouterGo, prioritizeRouterGo } from ' + JSON.stringify(selector) + ';\n' + source;
-      source = 'import { RouterGoAccount, RouterGoAdd, RouterGoBrand } from ' + JSON.stringify(routerGoAccount) + ';\n' + source;
+      source = 'import { RouterGoAccount, RouterGoAdd, RouterGoBrand, RouterGoFirstLogin } from ' + JSON.stringify(routerGoAccount) + ';\n' + source;
       source = 'import { isRouterGoAccountReference } from ' + JSON.stringify(accountReference) + ';\n' + source;
       source = 'import { UIIcon } from ' + JSON.stringify(fileURLToPath(new URL('../client/iconsax.jsx', import.meta.url))) + ';\n' + source;
       source = 'import { Tooltip } from ' + JSON.stringify(fileURLToPath(new URL('../../shared/client/ui/tooltip.jsx', import.meta.url))) + ';\n' + source;
@@ -238,21 +246,30 @@ export function officialModelsUi() {
         "        <ModelSettingsNotice key={errorText} message={`${t('loadFailed')}: ${errorText}`} />",
       ].join('\n'), 'provider directory error feedback');
       source = 'import type { ProviderSelection } from ' + JSON.stringify(providerSelection) + ';\n' + adaptProviderAdd(source);
+      source = 'import { usePrefetchPublicModelProfiles } from ' + JSON.stringify(profileMatch) + ';\n' + source;
+      source = once(source, '  const snapshot = injected.useSnapshot(value => value)', '  const snapshot = injected.useSnapshot(value => value)\n  usePrefetchPublicModelProfiles(true)', 'prefetch profiles on opening model settings');
       source = once(source, "                  <span className={styles['rowName']}>{row.entry.displayName}</span>", [
         '                  {routerGoRow ? <RouterGoBrand name={row.entry.displayName} /> : <>',
         '                    <ProviderBrandIcon id={row.entry.provider} name={row.entry.displayName} declared={row.entry.declared === true} />',
         "                    <span className={styles['rowName']}>{row.entry.displayName}</span>",
         '                  </>}',
       ].join('\n'), 'configured provider brand');
-      source = once(source, "                ? renderProviderEditor({\n                  target,\n                  row,", "                ? renderProviderEditor({\n                  target,\n                  row,\n                  hideTitle: true,", 'reuse configured provider heading');
-      source = once(source, "'readOnly' | 'onClose'\n> {", "'readOnly' | 'onClose' | 'hideTitle' | 'renderSyncAction'\n> {", 'provider editor options');
-      source = once(source, "                </span>\n                <span className={styles['rowActions']}>", "                  {open && target.provider !== target.displayName ? <span className={styles['editorRoute']}>{target.provider}</span> : null}\n                </span>\n                <span className={styles['rowActions']}>", 'show expanded provider route in heading');
+      source = once(source, "                  {open && row.entry.provider !== row.entry.displayName\n                    ? <span className={styles['editorRoute']}>{row.entry.provider}</span>", "                  {open && row.entry.provider !== row.entry.displayName\n                    ? <span className={styles['editorRoute'] + (routerGoRow ? ' cmd-routergo-route' : '')}>{row.entry.provider}</span>", 'compact RouterGo heading on narrow screens');
+      source = once(source, "'readOnly' | 'onClose' | 'hideTitle'\n> {", "'readOnly' | 'onClose' | 'hideTitle' | 'renderSyncAction'\n> {", 'provider editor options');
       source = once(source, "aria-label={providerCopy(t('editProvider'), target)}", "aria-label={providerCopy(t('editProvider'), target)}\n                        aria-expanded={open}", 'provider editor expanded state');
+      source = once(source, "row.entry.provider === 'deepseek-account' || open", "row.entry.provider === 'deepseek-account'", 'keep the provider toggle available');
+      source = once(source, '                          setEditing(target)', '                          setEditing(open ? undefined : target)', 'toggle the provider editor');
       source = once(source, '  const configured = state.rows.filter(row => row.configured)', '  const configured = prioritizeRouterGo(state.rows.filter(row => row.configured), undefined, row => row.entry.provider)', 'prioritize RouterGo');
       source = once(source, "      <ul className={styles['rows']}>\n        {configured.map",
-        "      <ul className={styles['rows'] + ' cmd-routergo-provider-list'}>\n        {configured.map", 'configured provider list');
+        [
+          "      <ul className={styles['rows'] + ' cmd-routergo-provider-list'}>",
+          "        {configured.length === 0 && <RouterGoFirstLogin rowClass={styles['rowCard']} headerClass={styles['rowHead']}",
+          "          writable={state.writable && piAi !== undefined} ready={state.status === 'ready'} onSaved={refreshProviders} />}",
+          '        {configured.map',
+        ].join('\n'), 'RouterGo first login and configured provider list');
       source = once(source, '          if (needsSetup(row, anyUsable) &&', '          const routerGoRow = isRouterGo(row.entry.provider)\n          const routerGoAccountConfigured = routerGoRow && isRouterGoAccountReference(row.apiKeyEnv)\n          const routerGoAvailable = row.entry.active && row.credential?.configured === true\n          if (!routerGoRow && row.entry.provider !== "deepseek-official" && needsSetup(row, anyUsable) &&', 'configured DeepSeek and RouterGo own their row actions');
-      source = once(source, "          return (\n            <li key={row.entry.provider} className={styles['rowCard']}>\n              <div className={styles['rowHead']}>", [
+      const configuredCard = "<li key={row.entry.provider} className={`${styles['rowCard']} ${open ? styles['rowCardOpen'] : ''}`}>";
+      source = once(source, "          return (\n            " + configuredCard + "\n              <div className={styles['rowHead']}>", [
         '          const renderHeader = (login?: ReactNode, routerGoConnected = false) => (',
         "              <div className={styles['rowHead'] + (routerGoRow ? ' cmd-routergo-head' : '')}>",
       ].join('\n'), 'RouterGo configured header');
@@ -263,7 +280,7 @@ export function officialModelsUi() {
         '              </div>',
         '          )',
         '          return (',
-        "            <li key={row.entry.provider} className={styles['rowCard'] + (routerGoRow ? ' cmd-routergo-row' : '')}>",
+        "            <li key={row.entry.provider} className={`${styles['rowCard']} ${open ? styles['rowCardOpen'] : ''}${routerGoRow ? ' cmd-routergo-row' : ''}`}>",
         "              {routerGoRow ? <RouterGoAccount providerId={row.entry.provider} renderHeader={renderHeader} writable={state.writable} ready={state.status === 'ready'} configuredRef={row.apiKeyEnv} available={routerGoAvailable}",
         '                onSaved={() => { closeAdd(); announceSaved(target) }} /> : renderHeader()}',
         '              {error}',
@@ -309,22 +326,10 @@ export function officialModelsUi() {
       source = once(source, '        onChange={setModels}', '        onChange={setModels}\n        discoveredModels={discoveredModels}', 'new provider discovery defaults');
       source = once(source, 'models: models.map(model => ({ ...model })),', 'models: reasoning.levelsOnly ? models : await resolveModelProfiles(models, true, false, discoveredModels),', 'save new provider with public model defaults');
       source = 'import { validateModelReasoning } from ' + JSON.stringify(reasoningState) + ';\n' + source;
-      const identityStart = source.indexOf("      <div className={styles['field']}>\n        <span className={styles['fieldLabel']}>{t('customRoute')}");
-      const identityEnd = source.indexOf("      <div className={styles['field']}>\n        <span className={styles['fieldLabel']}>{t('baseUrl')}", identityStart);
-      if (identityStart < 0 || identityEnd < 0) throw Error('Provider identity fields changed');
-      const nameStart = source.lastIndexOf("      <div className={styles['field']}>", source.indexOf("{t('customDisplayName')}", identityStart));
-      if (nameStart <= identityStart || nameStart >= identityEnd) throw Error('Provider name field changed');
-      const keyStart = source.indexOf("      <div className={styles['field']}>\n        <span className={styles['fieldLabel']}>{t('keyInput')}");
-      const modelsStart = source.indexOf('      <ModelListEditor\n');
-      if (keyStart <= identityEnd || modelsStart <= keyStart) throw Error('Provider connection fields changed');
-      const addressFields = once(source.slice(identityEnd, keyStart),
-        "      </div>\n      {baseUrlInvalid ? <p className={styles['error']}>{t('customBaseUrlInvalid')}</p> : null}",
-        "        {baseUrlInvalid ? <p className={styles['error']}>{t('customBaseUrlInvalid')}</p> : null}\n      </div>", 'address error within field');
-      source = source.slice(0, identityStart) + '{!props.preset ? <>\n' + source.slice(identityStart, nameStart) + '</> : null}\n'
-        + '      <div className="cmd-provider-fields">\n'
-        + source.slice(nameStart, identityEnd)
-        + source.slice(keyStart, modelsStart) + addressFields + '      </div>\n' + source.slice(modelsStart);
-      source = once(source, "<div className={styles['editor']}>", "<div className={styles['editor']} data-provider-create>", 'scope new connection form');
+      const routeField = source.match(/^        <div className=\{styles\['field'\]\}>\n          <span className=\{styles\['fieldLabel'\]\}>\{t\('customRoute'\)\}<\/span>[\s\S]*?^        <\/div>/m)?.[0];
+      if (!routeField) throw Error('Provider route field changed');
+      source = once(source, routeField, '{!props.preset ? (' + routeField + ') : null}', 'template route identity');
+      source = once(source, "<div ref={card} className={styles['editor']}>", "<div ref={card} className={styles['editor']} data-provider-create>", 'scope new connection form');
       source = once(source, 'export interface CustomProviderCardProps {', 'export interface CustomProviderCardProps {\n  preset?: ProviderPreset', 'preset interface');
       for (const [name, field] of [['route', 'id'], ['displayName', 'name']]) {
         const capital = name[0].toUpperCase() + name.slice(1);
@@ -337,16 +342,14 @@ export function officialModelsUi() {
       source = once(source, 'required={protocolNeedsKey(protocol)}', 'required={requiresKey}', 'template credential field');
       source = once(source, "placeholder={t(BASE_URL_PLACEHOLDERS[protocol] ?? 'customBaseUrlPlaceholder')}", "placeholder={template?.placeholder ?? t(BASE_URL_PLACEHOLDERS[protocol] ?? 'customBaseUrlPlaceholder')}\n          onBlur={() => { setBaseURL(normalizedBaseURL) }}", 'template address guidance');
       source = once(source, "{baseUrlInvalid ? <p className={styles['error']}>{t('customBaseUrlInvalid')}</p> : null}", "{baseUrlInvalid ? <p className={styles['error']}>{t('customBaseUrlInvalid')}</p> : template?.hint && <p className=\"cmd-provider-template-hint\">{template.hint}</p>}", 'template address help');
-      source = once(source, '&& !routeTaken\n', '&& (!routeTaken || committed)\n', 'retry credential after profile creation');
-      source = once(source, '|| route.length === 0 || routeInvalid || routeTaken || baseUrlInvalid', '|| route.length === 0 || routeInvalid || (routeTaken && !committed) || baseUrlInvalid', 'retry hint after profile creation');
+      source = once(source, '&& !routeTaken && !baseUrlInvalid', '&& (!routeTaken || committed) && !baseUrlInvalid', 'retry credential after profile creation');
       source = once(source, '      <ModelListEditor\n', '      <ModelListEditor\n        defaultMaxTokens={128_000}\n        startWithNoModelsSelected={template !== undefined}\n', 'template model discovery starts unselected');
       source = once(source, '    } finally {\n      setBusy(false)', '    } catch (error) {\n      setFailure(error instanceof Error ? error.message : String(error))\n    } finally {\n      setBusy(false)', 'custom harness failure');
       source = once(source, '  const modelFailure = validateDeepSeekModels(models)', '  const reasoningFailure = validateModelReasoning(models)\n  const modelFailure = validateDeepSeekModels(models)', 'custom reasoning validation');
-      source = once(source, '    && keyFailure === undefined', '    && keyFailure === undefined && reasoningFailure === undefined', 'custom reasoning submit gate');
-      source = once(source, "        : t('customNeedsModels')", "        : reasoningFailure ?? (models.length === 0 ? '请先填写 API 密钥，并至少添加一个模型' : t('customNeedsModels'))", 'custom reasoning failure hint');
+      source = once(source, '&& modelFailure === undefined && keyFailure === undefined', '&& modelFailure === undefined && keyFailure === undefined && reasoningFailure === undefined', 'custom reasoning submit gate');
+      source = once(source, 'if (ready) void create()', 'if (reasoningFailure !== undefined) setFailure(reasoningFailure)\n          else if (ready) void create()', 'show custom reasoning error');
       source = once(source, '  const create = async (): Promise<void> => {\n    setBusy(true)\n    setFailure(undefined)', '  const create = async (): Promise<void> => {\n    if (reasoningFailure !== undefined) { setFailure(reasoningFailure); return }\n    setBusy(true)\n    setFailure(undefined)', 'custom reasoning click feedback');
-      source = once(source, "      {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}\n", '', 'remove distant create failure');
-      const footer = source.match(/      <EditorFooter\n[\s\S]*?\n      \/>/)?.[0];
+      const footer = source.match(/^      <EditorFooter\n[\s\S]*?^      <\/EditorFooter>/m)?.[0];
       if (!footer) throw Error('Custom provider actions changed');
       source = once(source, footer, "      {failure !== undefined ? <p role=\"alert\" className={styles['error']}>{failure}</p> : null}", 'create error');
       source = once(source, '      <ModelListEditor\n', '      <ModelListEditor\n        actions={' + footer.trim().replace('<EditorFooter', '<EditorFooter catalogActions') + '}\n', 'create and discover actions');
@@ -355,28 +358,50 @@ export function officialModelsUi() {
     build.onLoad({ filter: /ui-settings-models[\\/]src[\\/]client[\\/]ProviderEditor\.tsx$/ }, async args => {
       let source = (await readFile(args.path, 'utf8')).replaceAll('\r\n', '\n');
       source = adaptProtocolSelect(source);
+      source = once(source, "import { FoldSection } from './FoldSection.tsx'\n", '', 'keep provider connection fields inline');
+      source = once(source, "import { RetryPolicyEditor, retryPolicyDefaults, retryPolicyFailure } from './RetryPolicyEditor.tsx'\n", '', 'remove the upstream retry editor import');
+      source = replaceSection(source, '  const retryNode = useMemo(', '  const keyFailure =', '', 'keep existing stored retry policy opaque');
+      source = once(source, '  const [customizedOpen, setCustomizedOpen] = useState(false)\n', '', 'remove unused provider section state');
+      source = once(source, "              <FoldSection title={t('customized')} open={customizedOpen} onToggle={setCustomizedOpen}>", '              <div className={styles[\'foldBody\']}>', 'show provider connection fields');
+      source = replaceSection(source, '                {retryDefaults === undefined', '              </FoldSection>', '', 'remove the upstream retry editor');
+      source = once(source, '              </FoldSection>', '              </div>', 'close provider connection fields');
+      source = once(source, '|| retryFailure !== undefined || shownKeyFailure !== undefined', '|| shownKeyFailure !== undefined', 'only gate rendered fields');
+      source = once(source, '            if (retryFailure !== undefined) setCustomizedOpen(true)\n', '', 'remove retry fold behavior');
       source = 'import { normalizeTemplateBaseURL, providerTemplateForRoute } from ' + JSON.stringify(templates) + ';\n' + source;
       source = 'import { useRef } from "react";\nimport { resolveModelProfiles } from ' + JSON.stringify(profileMatch) + ';\n' + source;
       source = once(source, '  const [busy, setBusy] = useState(false)', '  const discoveredModels = useRef(new Map<string, Record<string, unknown>>()).current\n  const [busy, setBusy] = useState(false)', 'provider model defaults');
       source = once(source, 'export interface ProviderEditorProps {', 'export interface ProviderEditorProps {\n  renderSyncAction?: (dirty: boolean) => ReactNode', 'provider catalog sync option');
       source = 'import { validateModelReasoning, reasoningLevelLabels } from ' + JSON.stringify(reasoningState) + ';\n' + source;
       source = 'import { ProviderBrandIcon } from ' + JSON.stringify(selector) + ';\n' + source;
-      source = 'import { isRouterGoAccountReference } from ' + JSON.stringify(accountReference) + ';\n' + source;
+      source = 'import { isRouterGoAccountReference, normalizeRouterGoBaseURL, routerGoBaseURLFailure } from ' + JSON.stringify(accountReference) + ';\n' + source;
       source = 'import { isRouterGo, routerGo } from ' + JSON.stringify(selector) + ';\n' + source;
       source = once(source, "  const probeApi = stringAt(draft, 'api') ?? stringAt(fallback, 'api')", [
         '  const managedRouterGo = isRouterGo(props.provider) && isRouterGoAccountReference(keyRef)',
-        "  const probeApi = managedRouterGo ? routerGo.protocol : stringAt(draft, 'api') ?? stringAt(fallback, 'api')",
+        "  const probeApi = stringAt(draft, 'api') ?? stringAt(fallback, 'api') ?? (managedRouterGo ? routerGo.protocol : undefined)",
       ].join('\n'), 'identify RouterGo account credentials');
       source = once(source, "  const probeBaseURL = stringAt(draft, 'baseURL') ?? stringAt(fallback, 'baseURL')", [
         '  const template = providerTemplateForRoute(props.provider)',
         "  const draftBaseURL = stringAt(draft, 'baseURL')",
-        "  const editedBaseURL = template && draftBaseURL !== stringAt(committedOriginal, 'baseURL')",
-        '    ? normalizeTemplateBaseURL(template, draftBaseURL?.trim()) : draftBaseURL',
-        "  const probeBaseURL = managedRouterGo ? routerGo.baseURL : editedBaseURL ?? stringAt(fallback, 'baseURL')",
-      ].join('\n'), 'RouterGo account discovery stays on official endpoint');
+        "  const baseURLEdit = draftBaseURL !== stringAt(committedOriginal, 'baseURL')",
+        '  const editedBaseURL = !baseURLEdit ? draftBaseURL : managedRouterGo ? normalizeRouterGoBaseURL(draftBaseURL)',
+        '    : template ? normalizeTemplateBaseURL(template, draftBaseURL?.trim()) : draftBaseURL',
+        "  const probeBaseURL = editedBaseURL ?? stringAt(fallback, 'baseURL') ?? (managedRouterGo ? routerGo.baseURL : undefined)",
+      ].join('\n'), 'use the configured provider endpoint');
+      source = once(source, "              <div className={styles['foldBody']}>", "              <div className={managedRouterGo ? 'cmd-routergo-fields' : styles['foldBody']}>", 'pair RouterGo name and address');
+      source = once(source, "                {ownsIdentity\n                  ? (\n                    <div className={styles['field']}>\n                      <span className={styles['fieldLabel']}>{t('customDisplayName')}</span>", "                {ownsIdentity || managedRouterGo\n                  ? (\n                    <div className={styles['field']}>\n                      <span className={styles['fieldLabel']}>{t('customDisplayName')}</span>", 'show managed RouterGo display name');
+      source = once(source, "                    value={stringAt(draft, 'baseURL') ?? ''}", "                    value={draftBaseURL ?? (managedRouterGo ? normalizeRouterGoBaseURL(probeBaseURL) : '') ?? ''}\n                    inputMode={managedRouterGo ? 'url' : undefined}\n                    autoCapitalize={managedRouterGo ? 'none' : undefined}\n                    spellCheck={managedRouterGo ? false : undefined}\n                    aria-invalid={managedRouterGo && baseURLEdit && editedBaseURL === undefined ? true : undefined}", 'show the RouterGo endpoint and default');
+      source = once(source, "                    placeholder={family === 'deepseek'\n                      ? t('deepSeekBaseUrl')", "                    placeholder={managedRouterGo ? routerGo.baseURL : family === 'deepseek'\n                      ? t('deepSeekBaseUrl')", 'show the default RouterGo address after clearing');
+      source = once(source, "                      setField('baseURL', event.target.value === '' ? undefined : event.target.value)", "                      setField('baseURL', !managedRouterGo && event.target.value === '' ? undefined : event.target.value)", 'reset a cleared RouterGo endpoint to default');
+      source = once(source, "                {ownsIdentity\n                  ? (\n                    <div className={styles['field']}>\n                      <span className={styles['fieldLabel']}>{t('customApi')}</span>", "                {ownsIdentity && !managedRouterGo\n                  ? (\n                    <div className={styles['field']}>\n                      <span className={styles['fieldLabel']}>{t('customApi')}</span>", 'hide managed RouterGo protocol');
+      const connectionFields = source.match(/^              <div className=\{managedRouterGo \? 'cmd-routergo-fields'[\s\S]*?^              <\/div>/m)?.[0];
+      if (!connectionFields) throw Error('Official Models UI changed: provider connection fields');
+      source = once(source, connectionFields, '              {!managedRouterGo && connectionFields}', 'retain other connection fields after the directory');
+      source = once(source, '    return (\n', '    const connectionFields = (\n' + connectionFields + '\n    )\n    return (\n', 'reuse provider connection fields');
+      source = once(source, "              {/* Both families edit the same rows", "              {managedRouterGo && connectionFields}\n              {/* Both families edit the same rows", 'show RouterGo connection fields before the directory');
       source = once(source, '    const next = layout ===', '    let next = layout ===', 'extend official provider draft');
       source = once(source, '      : profileDraft', [
         '      : profileDraft',
+        '    if (managedRouterGo && baseURLEdit && editedBaseURL === undefined) return routerGoBaseURLFailure',
         "    if (editedBaseURL !== draftBaseURL) next = schema.setPath(next, ['baseURL'], editedBaseURL)",
         "    if (!props.credentialOnly && layout !== 'unknown' && !reasoning.levelsOnly) {",
         "      const owned = schema.getPath(next, ['models'])",
@@ -408,40 +433,15 @@ export function officialModelsUi() {
                 </label>
                 <DeepSeekModelsEditor providerId={props.provider}
 `, 'direct DeepSeek reasoning control');
-      source = once(source, "defaultMaxTokens={typeof defaultMaxTokens === 'number' ? defaultMaxTokens : undefined}\n                />", "defaultMaxTokens={typeof defaultMaxTokens === 'number' ? defaultMaxTokens : undefined}\n                />\n                </>", 'direct DeepSeek reasoning layout');
-      source = once(source, '                  catalogProvider={props.declared === true ? undefined : props.provider}', '                  catalogProvider={props.declared === true ? undefined : props.provider}\n                  defaultReasoningEffort={defaultReasoningEffort}', 'reasoning provider editor properties');
-      const nameField = source.match(/                <div className=\{styles\['field'\]\}>\n                  <span className=\{styles\['fieldLabel'\]\}>\{t\('customDisplayName'\)\}<\/span>[\s\S]*?\n                <\/div>/u)?.[0];
-      if (!nameField) throw Error('Provider display name field changed');
-      source = once(source, '        {keylessNativeAuth\n',
-        '        {managedRouterGo && props.credentialOnly !== true && ' + nameField.trim() + '}\n'
-        + '        {!managedRouterGo && <div className="cmd-provider-fields">\n        {keylessNativeAuth\n', 'connection fields opening');
-      source = once(source, "import { RetryPolicyEditor, retryPolicyDefaults, retryPolicyFailure } from './RetryPolicyEditor.tsx'\n", '', 'remove provider retry editor import');
-      source = replaceSection(source, '  const [draft, setDraft]', '  // Undefined is untouched;', "  const [draft, setDraft] = useState(() => draftAt(schema, namespace, settingsPath))\n", 'remove retry draft initialization');
-      source = replaceSection(source, '  const retryNode = useMemo(', '  const keyFailure =', '', 'remove inline retry validation');
-      source = once(source, '  const [customizedOpen, setCustomizedOpen] = useState(false)\n', '', 'inline retry settings state');
-      source = once(source, [
-        '        {props.credentialOnly === true ? null : <details',
-        "          className={styles['customized']}",
-        '          onToggle={(event) => { setCustomizedOpen(event.currentTarget.open) }}',
-        '        >',
-        "          <summary className={styles['customizedSummary']}>{t('customized')}</summary>",
-        "          <div className={styles['customizedBody']}>",
-      ].join('\n'), '        {props.credentialOnly === true ? null : <>', 'inline provider fields');
-      source = replaceSection(source, '            {retryDefaults === undefined', '            {/* Both families edit the same rows', '        </>}\n        </div>}\n        {props.credentialOnly === true ? null : <>\n', 'remove provider retry fields');
-      source = once(source, [
-        '      {/* A closed fold hides the fields, so a refused stored policy still explains a disabled Apply. */}',
-        '      {retryFailure === undefined || customizedOpen',
-        '        ? null',
-        "        : <p id={`${props.provider}-retry-failure`} className={styles['error']}>{retryFailure.message}</p>}",
-      ].join('\n') + '\n', '', 'remove folded retry error');
-      source = once(source, '          || retryFailure !== undefined\n', '', 'remove inline retry submit gate');
-      source = once(source, '          </div>\n        </details>}', '        </>}', 'inline model list');
+      source = once(source, "defaultMaxTokens={typeof defaultMaxTokens === 'number' ? defaultMaxTokens : undefined}\n                  />", "defaultMaxTokens={typeof defaultMaxTokens === 'number' ? defaultMaxTokens : undefined}\n                  />\n                </>", 'direct DeepSeek reasoning layout');
+      source = once(source, '                    catalogProvider={props.declared === true ? undefined : props.provider}', '                    catalogProvider={props.declared === true ? undefined : props.provider}\n                    defaultReasoningEffort={defaultReasoningEffort}', 'reasoning provider editor properties');
+      source = once(source, '{keylessNativeAuth\n', '{keylessNativeAuth || (managedRouterGo && props.credentialOnly !== true)\n', 'hide managed RouterGo credential input');
       source = once(source, "            <span className={styles['editorTitle']}>{props.displayName}</span>", "            <ProviderBrandIcon id={props.provider} name={props.displayName} declared={props.declared === true} />\n            <span className={styles['editorTitle']}>{props.displayName}</span>", 'provider editor brand');
       source = once(source, '  const modelFailure = validateModels(', "  const reasoningFailure = layout === 'pi-ai' && props.credentialOnly !== true ? validateModelReasoning(schema.getPath(draft, ['models'])) : undefined\n  const modelFailure = validateModels(", 'provider reasoning validation');
       source = once(source, '    if (props.credentialOnly !== true) {', '    if (props.credentialOnly !== true) {\n      if (reasoningFailure !== undefined) return reasoningFailure\n      if (modelFailure !== undefined) return `${t(\'model\')} ${String(modelFailure.index + 1)}: ${t(modelFailure.key)}`', 'provider write validation');
-      source = once(source, "      {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}", "      {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}\n      {props.credentialOnly !== true && reasoningFailure !== undefined ? <p role=\"alert\" className={styles['error']}>{reasoningFailure}</p> : null}", 'provider reasoning failure hint');
-      source = once(source, "          || (props.credentialOnly !== true && modelFailure !== undefined)", "          || (props.credentialOnly !== true && (modelFailure !== undefined || reasoningFailure !== undefined))", 'provider reasoning submit gate');
-      const footer = source.match(/      <EditorFooter\n[\s\S]*?\n      \/>/)?.[0];
+      source = once(source, "{failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}", "{failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}\n        {props.credentialOnly !== true && reasoningFailure !== undefined ? <p role=\"alert\" className={styles['error']}>{reasoningFailure}</p> : null}", 'provider reasoning failure hint');
+      source = once(source, "if ((props.credentialOnly !== true && modelFailure !== undefined)", "if ((props.credentialOnly !== true && (modelFailure !== undefined || reasoningFailure !== undefined))", 'provider reasoning submit gate');
+      const footer = source.match(/^      <EditorFooter\n[\s\S]*?^      <\/EditorFooter>/m)?.[0];
       if (!footer) throw Error('Provider actions changed');
       source = once(source, footer, "      {layout === 'unknown' || props.credentialOnly === true ? editorActions : null}", 'standalone provider actions');
       source = once(source, "  const curatedFields = (family:", '  const editorActions = (' + footer.trim().replace('<EditorFooter', "<EditorFooter catalogActions={layout !== 'unknown' && props.credentialOnly !== true}") + ')\n  const curatedFields = (family:', 'reuse provider actions');
@@ -461,10 +461,6 @@ export function officialModelsUi() {
       source = 'import { DeepSeekCatalogSync } from ' + JSON.stringify(modelOperations) + ';\n' + source;
       source = once(source, 'export interface DeepSeekModelsEditorProps {', 'export interface DeepSeekModelsEditorProps {\n  providerId?: string\n  actions?: ReactNode', 'deepseek model toolbar props');
       source = once(source, '  const reset = (): void => {\n    rowState.reset()\n    props.onReset()\n  }\n\n', '', 'remove unused deepseek reset');
-      const resetStart = source.indexOf('        {props.overridden\n          ? (');
-      const resetEnd = source.indexOf('          : null}', resetStart);
-      if (resetStart < 0 || resetEnd < 0) throw Error('Official DeepSeek reset control changed');
-      source = source.slice(0, resetStart) + source.slice(resetEnd + '          : null}'.length);
       source = once(source, 'export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNode {', 'export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNode {\n  useModelProfiles(props.models, props.onChange, props.disabled, false, !props.overridden)\n  const capabilityCatalog = useModelCapabilities(props.providerId)', 'deepseek profile match');
       source = once(source, '            onFieldChange={(field, value)', '            capabilityFacts={facts}\n            extraSettings={<ModelCapabilityEditor modelId={model.id} capabilities={facts.capabilities} catalog={capabilityCatalog} disabled={props.disabled} styles={styles} />}\n            onFieldChange={(field, value)', 'deepseek model labels');
       source = adaptModelCatalog(source, true);
@@ -496,35 +492,20 @@ export function officialModelsUi() {
     });
     build.onLoad({ filter: /ui-settings-models[\\/]src[\\/]client[\\/]useModelRows\.ts$/ }, async args => {
       let source = (await readFile(args.path, 'utf8')).replaceAll('\r\n', '\n');
-      source = once(source, '  expanded: boolean\n', '', 'keep expansion outside the row drafts');
-      source = once(source, '  rows: (RowState & { model:', '  rows: (RowState & { expanded: boolean; model:', 'derive row expansion');
       source = once(source, '  toggle: (index: number) => void', '  add: () => void\n  toggle: (index: number) => void', 'add a model draft');
-      source = once(source, 'return { key, expanded: false, editing: new Map() }', 'return { key, editing: new Map() }', 'keep only identity and editing state');
-      source = once(source, '  const [dragged, setDragged]', '  const [expandedKey, setExpandedKey] = useState<number>()\n  const [dragged, setDragged]', 'track one expanded model');
-      source = once(source, '      ...state,\n      model,', '      ...state,\n      model,\n      expanded: state.key === expandedKey,', 'use model identity for expansion');
       source = once(source, [
         '    toggle: (index: number): void => {',
         '      setRows(rows.map((row, at) => at === index ? { ...row, expanded: !row.expanded } : row))',
         '    },',
       ].join('\n'), [
         '    add: (): void => {',
-        '      const row = createRow(nextKey.current++)',
-        '      setRows([...rows, row])',
-        '      setExpandedKey(row.key)',
+        '      setRows([...rows.map(row => ({ ...row, expanded: false })), createRow(nextKey.current++, true)])',
         "      onChange([...models, { id: '' }])",
         '    },',
         '    toggle: (index: number): void => {',
-        '      const key = rows[index]?.key',
-        '      setExpandedKey(current => current === key ? undefined : key)',
+        '      setRows(rows.map((row, at) => ({ ...row, expanded: at === index && !row.expanded })))',
         '    },',
       ].join('\n'), 'switch expanded model');
-      source = once(source, '      setRows(rows.filter((_row, index) => !removed.has(index)))', [
-        '      const remaining = rows.filter((_row, index) => !removed.has(index))',
-        '      setRows(remaining)',
-        '      setExpandedKey(current => remaining.some(row => row.key === current) ? current : undefined)',
-      ].join('\n'), 'clear removed expansion');
-      source = once(source, 'reset: (): void => { setRows(models.map(() => createRow(nextKey.current++))); endDrag() }',
-        'reset: (): void => { setRows(models.map(() => createRow(nextKey.current++))); setExpandedKey(undefined); endDrag() }', 'reset model expansion');
       return { contents: source, loader: 'ts', resolveDir: dirname(args.path) };
     });
     build.onLoad({ filter: /ui-settings-models[\\/]src[\\/]client[\\/]ModelRow\.tsx$/ }, async args => {
@@ -542,13 +523,11 @@ export function officialModelsUi() {
   return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'`, 'grid drop direction');
       source = once(source, "      {field === 'name'\n        ? <span className={`${styles['modelFieldLabel']} ${styles['modelNameLabel']}`}>{t('modelName')}</span>\n        : null}", "      <span className={styles['modelFieldLabel']}>{t(field === 'id' ? 'modelId' : 'modelName')}</span>", 'display field labels');
       source = once(source, "placeholder={t(field === 'id' ? 'modelId' : 'modelName')}", "placeholder={field === 'name' ? String(model.id || t('modelNamePlaceholder')) : t('modelId')}", 'display name falls back to raw ID');
-      source = once(source, "        onFocus={field === 'name' && !props.expanded ? props.onToggle : undefined}\n", '', 'editing visible fields leaves row expansion unchanged');
       source = once(source, "      data-row-key={props.rowKey}", "      data-row-key={props.rowKey}\n      data-expanded={props.expanded || undefined}", 'expanded grid row');
-      source = once(source, '  const { model, position, t, disabled } = props', "  const { model, position, t, disabled } = props\n  const displayName = String(model.name || model.id || t('modelId'))", 'show draft model title');
-      source = once(source, "        {modelField('id')}\n        <button", "        <button", 'move ID into expanded body');
+      source = once(source, '  const { model, position, t, disabled, failures } = props', "  const { model, position, t, disabled, failures } = props\n  const displayName = String(model.name || model.id || t('modelId'))", 'show draft model title');
+      source = replaceSection(source, "        {props.expanded\n          ? (\n            <>\n              {modelField('id')}", '        <button\n          type="button"\n          className={styles[\'iconButton\']}', '', 'use one model disclosure control');
       source = once(source, "          className={styles['iconButton']}\n          aria-label={`${t('modelAdvanced')} ${String(position)}`}\n          aria-expanded={props.expanded}", "          className=\"cmd-model-row-summary\"\n          aria-label={`${t('modelAdvanced')} ${String(position)}`}\n          aria-expanded={props.expanded}", 'use model name as disclosure');
       source = once(source, '          {props.expanded ? <IconChevronDownOutlineRegular /> : <IconChevronRightOutlineRegular />}', '          <span title={displayName}>{displayName}</span>\n          {props.expanded ? <IconChevronDownOutlineRegular /> : <IconChevronRightOutlineRegular />}', 'model disclosure content');
-      source = once(source, "        {modelField('name')}\n        {props.expanded", '        {props.expanded', 'show display name inside details');
       source = once(source, "            <div className={styles['modelAdvanced']}>", "            <div className={styles['modelAdvanced']}>\n              {modelField('name')}\n              {modelField('id')}", 'editable display name and ID');
       source = once(source, '              {props.reasoningLevels !== undefined && props.reasoningLevels.length > 0',
         '              {props.extraSettings}\n              {props.reasoningLevelsOnly === true && props.reasoningLevels !== undefined && props.reasoningLevels.length > 0', 'expanded model extension');
@@ -565,15 +544,10 @@ export function officialModelsUi() {
       source = once(source, '  const { catalogProvider } = props', '  const { catalogProvider, discoveredModels } = props\n  useModelProfiles(models, onChange, disabled || props.reasoningLevelsOnly === true, true, props.overridden === false, discoveredModels)\n  const capabilityCatalog = useModelCapabilities(probe.provider)', 'public model profiles');
       source = once(source, '    onChange([...keptRows, ...addedRows])', "    for (const index of removedRows) discoveredModels?.delete(textOf(models[index], 'id'))\n    for (const model of addedRows) discoveredModels?.set(textOf(model, 'id'), model)\n    onChange([...keptRows, ...addedRows])", 'record engine defaults for adopted models');
       source = once(source, '              onChange(models.filter((_model, at) => at !== index))', "              discoveredModels?.delete(textOf(model, 'id'))\n              onChange(models.filter((_model, at) => at !== index))", 'discard removed model defaults');
-      const resetStart = source.indexOf('        {props.overridden === true && props.onReset !== undefined');
-      const resetEnd = source.indexOf('          : null}', resetStart);
-      if (resetStart < 0 || resetEnd < 0) throw Error('Official model reset control changed');
-      source = source.slice(0, resetStart) + source.slice(resetEnd + '          : null}'.length);
-      source = replaceSection(source, '        <button\n          type="button"\n          className={styles[\'linkButton\']}\n          disabled={disabled || busy', '      </div>\n      {models.length === 0', '', 'move discovery to secondary toolbar');
       source = once(source, "      setFailure(answer.kind === 'refused' ? answer.message : undefined)\n    })", "      setFailure(answer.kind === 'refused' ? answer.message : undefined)\n    }).catch(error => { if (current) { setInheritedCatalog({ provider: catalogProvider, models: [] }); setFailure(error instanceof Error ? error.message : String(error)) } })", 'inherited catalog failure');
       // Adoption must remain synchronous: optional public metadata must never gate a user's selection.
       source = once(source, '    } finally {\n      setBusy(false)', '    } catch (error) {\n      setFailure(error instanceof Error ? error.message : String(error))\n    } finally {\n      setBusy(false)', 'model discovery error');
-      source = once(source, '  const rowState = useModelRows(models, onChange, disabled)', `  const rowState = useModelRows(models, onChange, disabled)
+      source = once(source, '  const rowState = useModelRows(models, onChange, disabled, { attempt: props.attempt, failing })', `  const rowState = useModelRows(models, onChange, disabled, { attempt: props.attempt, failing })
   const [reasoningDrafts, setReasoningDrafts] = useState<Map<number, { id: unknown; mapping: Record<string, string | null> }>>(() => new Map())
   const providerReasoning = probe.provider !== undefined && Object.hasOwn(installedReasoning, probe.provider)
     ? installedReasoning[probe.provider] : undefined
@@ -592,17 +566,17 @@ export function officialModelsUi() {
                 }} />}</>}
             onFieldChange={(field, value)`, 'per-model capability and reasoning settings');
       source = adaptModelCatalog(source, false);
-      source = once(source, "      {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}\n", '', 'move discovery failure to the toolbar');
       source = inlineModelDiscovery(source);
       return { contents: source, loader: 'tsx', resolveDir: dirname(args.path) };
     });
     build.onLoad({ filter: /ui-settings-models[\\/]src[\\/]client[\\/]EditorFooter\.tsx$/ }, async args => {
       let source = (await readFile(args.path, 'utf8')).replaceAll('\r\n', '\n');
       source = once(source, 'export interface EditorFooterProps {', 'export interface EditorFooterProps {\n  catalogActions?: boolean', 'catalog action variant');
+      source = once(source, 'props.sticky === true ?', 'props.sticky === true && !props.catalogActions ?', 'keep inline catalog actions in normal flow');
       source = `import { LoadingText } from ${JSON.stringify(loading)};\n` + source;
       source = once(source, "        {props.busy ? t(props.submitBusyLabelKey) : t(props.submitLabelKey)}", "        {props.busy ? <LoadingText label={t(props.submitBusyLabelKey)} /> : t(props.submitLabelKey)}", 'submit loading text');
       source = once(source, "className={styles['primaryButton']}", "className={props.catalogActions ? styles['secondaryButton'] : styles['primaryButton']}", 'unified catalog button style');
-      const buttons = source.match(/^(      <button\n[\s\S]*?^      <\/button>)\n(      <button\n[\s\S]*?^      <\/button>)/m);
+      const buttons = source.match(/^(        <button\n[\s\S]*?^        <\/button>)\n(        <button\n[\s\S]*?^        <\/button>)/m);
       if (!buttons) throw Error('Provider action buttons changed');
       source = once(source, buttons[0], () => buttons[2] + "\n      {props.catalogActions && props.cancelLabelKey !== 'close' ? null : (\n" + buttons[1] + '\n      )}', 'omit redundant catalog cancel');
       return { contents: source, loader: 'tsx', resolveDir: dirname(args.path) };

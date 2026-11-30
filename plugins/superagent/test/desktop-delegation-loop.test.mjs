@@ -21,7 +21,7 @@ const { default: LlmRuntime, LlmAdapter } = await load('@deepseek-ai/dsh-llm');
 const modules = await Promise.all(['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(load));
 const { default: Compaction } = await loadPackage('compaction/compaction-basic', '@deepseek-ai/dsh-compaction-basic');
 const { default: TokenMeter } = await loadPackage('llm/token-meter', '@deepseek-ai/dsh-token-meter');
-const NativeToolExecutor = await loadPackage('core/tool-executor-native', '@deepseek-ai/dsh-tool-executor-native');
+const NativeToolRegistry = await loadPackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native');
 
 const text = value => [{ type: 'block-start', index: 0, blockType: 'text' },
   { type: 'text-delta', index: 0, text: value }, { type: 'block-end', index: 0, block: { type: 'text', text: value } },
@@ -40,7 +40,7 @@ async function fixture(t, { mode, proposal }) {
   for (let index = 0; index < modules.length; index++) await ctx.plugin(modules[index].default,
     index === modules.length - 1 ? { agents: [] } : undefined);
   await ctx.plugin(TokenMeter);
-  await ctx.plugin(NativeToolExecutor);
+  await ctx.plugin(NativeToolRegistry);
   await installRoleHost(ctx);
   const database = createAssistantOrchestrationStore({ filename: ':memory:' });
   let state = { revision: 0, mainSessionId: null, threads: [], tasks: [] };

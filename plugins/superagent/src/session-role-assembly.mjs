@@ -23,7 +23,7 @@ export async function createSessionRoleAssembly({ ctx, database, identity }) {
       sandbox: sandbox?.mode ?? null, workspaceRoot: sandbox?.workspaceRoot ?? null,
       additionalWritableRoots: sandbox?.additionalWritableRoots ?? [],
       approval: approval ? approval.overrideOf(agent.session) ?? approval.config.policy ?? 'ask' : null,
-      tools: service(scope, 'tools')?.schemas(agent).map(row => row.name).sort() ?? [], model: agent.model.current() ?? null };
+      tools: service(scope, 'tools')?.getAll(agent).map(row => row.name).sort() ?? [], model: agent.model.current() ?? null };
   };
   const blocked = error => {
     database.recordSessionRole(identity.sessionId, { status: 'blocked', actual: snapshot(), reason: { code: error.code || 'ROLE_ASSEMBLY_FAILED', message: error.message } });

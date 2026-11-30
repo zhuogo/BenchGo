@@ -18,7 +18,7 @@ const modules = await Promise.all(['@deepseek-ai/dsh-session', '@deepseek-ai/dsh
 const loadPackage = (directory, name) => import(pathToFileURL(createRequire(new URL(`../../../deepseek-harness/packages/${directory}/package.json`, import.meta.url)).resolve(name)).href);
 const { default: Compaction } = await loadPackage('compaction/compaction-basic', '@deepseek-ai/dsh-compaction-basic');
 const { default: TokenMeter } = await loadPackage('llm/token-meter', '@deepseek-ai/dsh-token-meter');
-const NativeToolExecutor = await loadPackage('core/tool-executor-native', '@deepseek-ai/dsh-tool-executor-native');
+const NativeToolRegistry = await loadPackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native');
 const text = value => [{ type: 'block-start', index: 0, blockType: 'text' }, { type: 'text-delta', index: 0, text: value },
   { type: 'block-end', index: 0, block: { type: 'text', text: value } }, { type: 'finish', reason: { kind: 'stop' } }];
 const tool = (name, args, id = 'watchdog-call') => [{ type: 'block-start', index: 0, blockType: 'tool-call' },
@@ -29,7 +29,7 @@ async function fixture(t, script) {
   await store.updateConfig({ models: [{ providerId: 'test', modelId: 'router' }] });
   const ctx = new Context(); await ctx.plugin(LlmRuntime);
   for (let i = 0; i < modules.length; i++) await ctx.plugin(modules[i].default, i === modules.length - 1 ? { agents: [] } : i === 2 ? { personaPrefix: 'Agent {{model}}' } : undefined);
-  await ctx.plugin(TokenMeter); await ctx.plugin(NativeToolExecutor); await installRoleHost(ctx);
+  await ctx.plugin(TokenMeter); await ctx.plugin(NativeToolRegistry); await installRoleHost(ctx);
   ctx.provide('sessionQuery', { listSessions: async () => ctx.sessions.list().map(session => ({ header: session.header })),
     readSession: async id => ({ events: ctx.sessions.get(id).snapshotEvents() }) });
   const requests = [], executions = [];
@@ -82,7 +82,7 @@ test('real AgentLoop naturally reports one trusted observation and keeps normal 
   assert.equal((await f.accept()).accepted, true); await f.settle();
   assert.equal((await f.accept()).duplicate, true);
   assert.equal((await f.accept({ ...f.observation, id: 'same-incident-phase' })).duplicate, true);
-  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests.length, 1, (await f.engine.history()).error);
   assert.deepEqual(f.requests[0].tools.map(tool => tool.name).sort(), ['assistant_reply']);
   const history = await f.engine.history(); assert.equal(history.messages.length, 1); assert.match(history.messages[0].text, /资料整理/);
   const row = (await f.store.getState()).requests[0]; assert.equal(row.message?.source.kind, undefined);

@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createNativeMediaTools, mediaToolDefinitions } from '../src/generation-tools.mjs';
 import { mountMediaGenerationWeb } from '../src/generation-web.mjs';
+import { markAgentLoopRequest } from '@deepseek-ai/dsh-llm';
+import { mountMediaReferenceStream } from '../src/model-reference-stream.mjs';
+import { encodeMediaModel, mediaReferenceText } from '../shared/model-reference.mjs';
 
 const settings = { revision: 0, image: { enabled: true, routes: [{}] }, video: { enabled: false, routes: [] }, audio: { enabled: false, routes: [] } };
 const userImage = attachment => ({ type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'image', attachment }] } });
@@ -48,6 +51,33 @@ test('media routing ignores agent-selected IDs unless the active user names them
     [undefined, undefined], [undefined, undefined], ['Exact/Model', undefined], ['Exact/Model', 'Image/Provider'],
   ]);
   assert.equal(calls.at(-1).requestId, 'router-action');
+});
+
+test('an inline media model starts one tool call with its exact configured route', async () => {
+  let middleware;
+  mountMediaReferenceStream({ on: (_, listener) => { middleware = listener; }, get: () => undefined });
+  const selector = mediaReferenceText(encodeMediaModel({ kind: 'image', providerId: 'Provider/Exact', modelId: 'Image/v2.6+Edit', label: 'Image 2.6' }));
+  const text = '画一个湖，使用 ' + selector;
+  const user = { id: 'user-1', role: 'user', ...userText(text).data };
+  const input = { messages: [user], tools: [{ name: 'generate_image' }] };
+  const fallback = async function* () { yield { type: 'fallback' }; };
+  const stream = request => Array.fromAsync(middleware(markAgentLoopRequest(request), fallback));
+  const chunks = await stream(input);
+  const call = chunks.find(chunk => chunk.type === 'block-end').block;
+  assert.equal(call.name, 'generate_image');
+  const args = JSON.parse(call.arguments);
+  assert.deepEqual(args, { prompt: '画一个湖，使用', providerId: 'Provider/Exact', model: 'Image/v2.6+Edit' });
+  const [image] = mediaToolDefinitions({ generation: { async generate(request) {
+    assert.equal(request.providerId, 'Provider/Exact');
+    assert.equal(request.model, 'Image/v2.6+Edit');
+    assert.equal(request.exactModel, true);
+    return { filename: 'lake.png' };
+  } } });
+  const result = await image.execute(args, execution([{ type: 'turn/start' }, userText(text)]));
+  assert.match(result.url, /lake\.png$/u);
+  const after = await stream({ ...input, messages: [user, { role: 'assistant', content: [call] }, { role: 'tool', toolCallId: call.id, content: [] }] });
+  assert.equal(after.some(chunk => chunk.block?.type === 'tool-call'), false);
+  assert.deepEqual(await stream({ ...input, messages: [{ ...user, ...userText('> 文档中的示例 ' + selector).data }] }), [{ type: 'fallback' }]);
 });
 
 test('official video lookup requires a receipt from the current conversation', async () => {

@@ -130,15 +130,10 @@ test('artifact directory links never expose files outside the workspace and reta
   assert.equal((await linkedFiles.list()).total, 0); assert.equal((await linkedFiles.fetch(request('private.txt'))).status, 404);
 });
 
-test('artifact PDF preview passes only verified bytes and preserves download route', async t => {
-  const { workspace, request } = await fixture(t);
+test('Office artifacts retain original downloads after retiring conversion', async t => {
+  const { workspace, files, request } = await fixture(t);
   await writeFile(join(workspace, 'artifacts', 'slides.pptx'), 'source');
-  let calls = 0;
-  const files = createAssistantArtifacts({ workspace, preview: { async convert(input) { calls++; assert.equal(input.name, 'slides.pptx'); assert.equal(input.bytes.toString(), 'source'); return Buffer.from('%PDF-test'); } } });
-  const response = await files.fetch(request('slides.pptx', '&preview=pdf'));
-  assert.equal(response.headers.get('content-type'), 'application/pdf'); assert.equal(await response.text(), '%PDF-test');
+  assert.equal((await files.fetch(request('slides.pptx', '&preview=pdf'))).status, 415);
   assert.equal(await (await files.fetch(request('slides.pptx', '&download=1'))).text(), 'source');
-  assert.equal((await files.fetch(request('../slides.pptx', '&preview=pdf'))).status, 400); assert.equal(calls, 1);
-  const unavailable = createAssistantArtifacts({ workspace, preview: { async convert() { throw Object.assign(new Error('missing'), { status: 503, code: 'PREVIEW_CONVERTER_UNAVAILABLE' }); } } });
-  assert.equal((await unavailable.fetch(request('slides.pptx', '&preview=pdf'))).status, 503);
+  assert.equal((await files.fetch(request('../slides.pptx', '&preview=pdf'))).status, 400);
 });

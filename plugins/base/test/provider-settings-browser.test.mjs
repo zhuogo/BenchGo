@@ -110,7 +110,7 @@ async function fixture() {
         ? <ModelsSection controller={controller} useSnapshot={useSnapshot} operations={operations} schema={schema} t={key=>zh[key]??key} renderSlot={()=>null}/>
         : null;
       return <><style>{tokens}{base}{hostCss}{mobileCss}</style><main><h1>BenchGo</h1><SettingsRoot wide t={key=>key} renderSlot={renderSlot} renderFactorySlot={renderFactorySlot} reconnect={()=>{}}
-        useStore={read=>read({open:true,activeId})} actions={{select,close(){}}} useSections={read=>read(rows)}
+        useStore={read=>read({open:true,activeId})} actions={{select,close(){}}} useSections={read=>read(rows)} useDocumentPortal={()=>React.Fragment}
         useConnectionState={read=>read('connected')} useOnboardingSteps={read=>read([])}
         useSessions={read=>read({phase:'ready',byId:{main:{retainedBy:{mainView:1},blank:false}}})} useShortcuts={read=>read([])}/></main></>;
     }
@@ -119,7 +119,8 @@ async function fixture() {
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
     alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')),
       '@deepseek-ai/dsh-client-store': join(root, 'deepseek-harness/packages/client/store/src/index.ts'),
-      '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/index.ts') },
+      '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
+      '@deepseek-ai/dsh-client-ui-primitives/client': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
     plugins:[shellUi(),officialModelsStore(),officialModelsUi()],loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' }, define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const script = result.outputFiles.find(file => file.path.endsWith('.js')).text;
   const css = result.outputFiles.filter(file => file.path.endsWith('.css')).map(file => file.text).join('\n');
@@ -132,6 +133,7 @@ test('DashScope template adds two independent connections and preserves models o
   const html = await fixture(), browser = await chromium.launch({ executablePath, headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 800 }, hasTouch: true });
+    page.on('pageerror', error => assert.fail(error.stack));
     page.setDefaultTimeout(6000);
     await page.route('**/*', route => route.request().url() === 'http://localhost/'
       ? route.fulfill({ contentType: 'text/html', body: html })
@@ -279,7 +281,14 @@ test('provider settings render four states and retain protocol choices through d
           assert.equal(layout.justify,'center');assert.equal(layout.align,'center');assert(layout.height>=240);
           await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await loading.locator('.bg-loading-character').first().evaluate(node=>getComputedStyle(node).animationName),'none');await page.emulateMedia({reducedMotion:'no-preference'});
         } else if(scenario==='error') {await page.getByText('供应商目录暂不可用',{exact:false}).waitFor();assert.equal(await page.getByRole('button',{name:'重试'}).count(),1);}
-        else if(scenario==='empty')await page.getByRole('button',{name:'添加模型提供商'}).waitFor();
+        else if(scenario==='empty'){
+          const router = page.locator('.cmd-routergo-provider-list > li').first();
+          const login = router.getByRole('button', { name: '登录 RouterGo' });
+          await login.waitFor();
+          assert.equal(await login.isEnabled(), true);
+          assert.equal(await router.getByRole('button', { name: /^编辑|^删除/ }).count(), 0);
+          await page.getByRole('button',{name:'添加模型提供商'}).waitFor();
+        }
         else await page.getByText('RouterGo',{exact:true}).waitFor();
         if(screenshots)await page.screenshot({path:join(screenshots,`${scenario}-${width}-${dark?'dark':'light'}.png`),fullPage:true});
       }
@@ -772,6 +781,56 @@ test('model directory applies only the suggested context window without a retry 
   }
 });
 
+test('an empty provider directory can connect RouterGo directly from the first row', { skip: !executablePath && 'Chromium/Edge required' }, async () => {
+  const html = await fixture();
+  const browser = await chromium.launch({ executablePath, headless: true });
+  const verificationURL = 'https://routergo.cn/benchgo/authorize?request=first-login';
+  const account = { id: '12', name: '测试账号' };
+  const authorization = [];
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    await page.addInitScript(() => {
+      window.open = () => ({ closed: false, close() {}, location: { replace(url) { window.verification = url; } } });
+    });
+    await page.route('http://localhost/', route => route.fulfill({ contentType: 'text/html', body: html }));
+    await page.route('**/api/benchgo/routergo', async route => {
+      const input = route.request().postDataJSON();
+      if (input.action === 'start') {
+        authorization.push(input);
+        return route.fulfill({ json: { id: 'first-login', verificationURL, retryAfter: 0 } });
+      }
+      if (input.action === 'poll') return route.fulfill({ json: { state: 'authorized', account } });
+      if (input.action === 'save') {
+        authorization.push(input);
+        await page.evaluate(id => window.seedProvider(id, { displayName: 'RouterGo',
+          api: 'openai-responses', baseURL: 'https://routergo.cn/api/v1',
+          apiKeyEnv: 'BENCHGO_ROUTERGO_KEY_0123456789abcdef0123456789abcdef',
+          models: [{ id: 'opaque/router:model' }],
+        }), input.providerId);
+        return route.fulfill({ json: { state: 'connected', account, imported: 1 } });
+      }
+      return route.fulfill({ json: { state: input.action === 'status' ? 'connected' : 'recent', account } });
+    });
+    await page.goto('http://localhost/');
+    await page.evaluate(() => window.routerScenario('missing'));
+    assert.deepEqual(await page.evaluate(() => window.savedProviders()), {});
+    const rows = page.locator('.cmd-routergo-provider-list > li');
+    const router = rows.first();
+    const login = router.getByRole('button', { name: '登录 RouterGo' });
+    await login.click();
+    await router.getByRole('region', { name: 'RouterGo 账号信息' }).waitFor();
+    assert.equal(await page.evaluate(() => window.verification), verificationURL);
+    assert.equal(authorization[0].displayName, 'RouterGo');
+    assert.match(authorization[0].providerId, /^routergo-[a-f0-9]{32}$/);
+    assert.equal(authorization[1].providerId, authorization[0].providerId);
+    assert.deepEqual(Object.keys(await page.evaluate(() => window.savedProviders())), [authorization[0].providerId]);
+    assert.equal(await rows.count(), 1);
+    assert.equal(await login.count(), 0);
+    await page.getByRole('button', { name: '添加模型提供商' }).click();
+    await page.getByRole('group', { name: '厂商模板' }).waitFor();
+  } finally { await browser.close(); }
+});
+
 test('RouterGo shows account identity and compact balance, and allows manual credentials after removal', { skip: !executablePath && 'Chromium/Edge required' }, async () => {
   const html = await fixture();
   const browser = await chromium.launch({ executablePath, headless: true });
@@ -779,7 +838,7 @@ test('RouterGo shows account identity and compact balance, and allows manual cre
   if (screenshots) await mkdir(screenshots, { recursive: true });
   try {
     for (const [width, dark] of [[1440, false], [390, true]]) {
-      const context = await browser.newContext({ viewport: { width, height: 800 } });
+      const context = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: width < 520 });
       const page = await context.newPage();
       let loginFails = false, balance = '1008.133945', balanceFails = false, saves = 0, syncFails = true;
       const account = { id: '12', name: '测试账号', username: 'fixture-user' };
@@ -825,7 +884,7 @@ test('RouterGo shows account identity and compact balance, and allows manual cre
       assert.equal(await brand.getAttribute('href'), 'https://routergo.cn/');
       assert.equal(await brand.getAttribute('target'), '_blank');
       assert.equal(await brand.locator('.cmd-ui-icon').count(), 1);
-      assert.equal(await brand.evaluate(node => getComputedStyle(node).fontSize), '18px');
+      assert.equal(await brand.evaluate(node => getComputedStyle(node).fontSize), width < 520 ? '16px' : '18px');
       assert.equal(await brand.locator('img').getAttribute('width'), '42');
       assert.equal(await card.evaluate(node => getComputedStyle(node.parentElement).borderTopWidth), '1px');
       assert.equal(await brand.locator('img').evaluate(image => getComputedStyle(image).filter), 'none');
@@ -866,8 +925,12 @@ test('RouterGo shows account identity and compact balance, and allows manual cre
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.getByRole('button', { name: '添加模型提供商' }).click();
       await page.getByRole('group', { name: '厂商模板' }).getByRole('button', { name: 'RouterGo', exact: true }).click();
+      const addAddress = page.getByRole('textbox', { name: 'API 地址', exact: true });
+      assert.equal(await addAddress.inputValue(), 'https://routergo.cn/api/v1');
+      await addAddress.fill('https://manual.example/api/v1');
       await page.getByRole('button', { name: '使用密钥' }).click();
       await page.getByRole('textbox', { name: 'API 密钥', exact: true }).waitFor();
+      assert.equal(await addAddress.inputValue(), 'https://manual.example/api/v1');
       await page.getByRole('button',{name:'关闭添加供应商'}).click();
       await page.evaluate(() => window.routerScenario('configured'));
       await card.getByRole('button', { name: /^编辑 RouterGo/ }).waitFor();
@@ -950,13 +1013,53 @@ test('RouterGo shows account identity and compact balance, and allows manual cre
       assert.equal(await brand.locator('img').evaluate(image => getComputedStyle(image).filter), 'none');
       assert.deepEqual(actions.filter(input => input.action === 'save'), [{ action: 'save', providerId: 'routergo', id: 'local-id', replace: true }, { action: 'save', providerId: 'routergo', id: 'local-id', replace: true }]);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      if (screenshots) await page.screenshot({ path: join(screenshots, `routergo-connected-${width}.png`) });
       await card.getByRole('button', { name: '模型选项 1', exact: true }).waitFor();
-      for (const name of ['API 密钥', 'API 地址']) {
-        assert.equal(await card.getByRole('textbox', { name, exact: true }).count(), 0);
-      }
+      assert.equal(await card.getByRole('textbox', { name: 'API 密钥', exact: true }).count(), 0);
       const displayName = card.getByRole('textbox', { name: '显示名称', exact: true });
+      const address = card.getByRole('textbox', { name: 'API 地址', exact: true });
+      const save = card.getByRole('button', { name: '保存', exact: true });
       assert.equal(await displayName.inputValue(), 'RouterGo');
+      assert.equal(await address.inputValue(), 'https://routergo.cn/api/v1');
+      const [displayNameBox, addressBox, searchBox, saveBox] = await Promise.all([
+        displayName.boundingBox(), address.boundingBox(), card.getByRole('searchbox', { name: '搜索模型目录' }).boundingBox(), save.boundingBox(),
+      ]);
+      assert.equal(displayNameBox.y, addressBox.y);
+      assert(displayNameBox.x < addressBox.x && addressBox.y < searchBox.y);
+      if (width < 520) {
+        assert.equal(searchBox.y, saveBox.y);
+        assert(searchBox.width >= 140);
+        const addressMetrics = await address.evaluate(node => {
+          const style = getComputedStyle(node);
+          const canvas = document.createElement('canvas').getContext('2d');
+          canvas.font = style.font;
+          return {
+            fontSize: style.fontSize,
+            valueWidth: canvas.measureText(node.value).width,
+            availableWidth: node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+          };
+        });
+        assert.equal(addressMetrics.fontSize, '16px');
+        assert(addressMetrics.valueWidth <= addressMetrics.availableWidth);
+      }
+      if (screenshots) await page.screenshot({ path: join(screenshots, `routergo-connected-${width}.png`) });
+      const before = await page.evaluate(() => window.savedProviders());
+      await address.fill('https://customer.example/api/v1?invalid=true');
+      await save.click();
+      await card.getByText('请输入有效的 HTTP 或 HTTPS API 地址，不带用户名、密码、查询参数或片段。').waitFor();
+      assert.deepEqual(await page.evaluate(() => window.savedProviders()), before);
+      await address.fill('https://customer.example/api/v1/');
+      await save.click();
+      await address.waitFor({ state: 'hidden' });
+      assert.deepEqual(await page.evaluate(() => window.savedProviders()), {
+        ...before, routergo: { ...before.routergo, baseURL: 'https://customer.example/api/v1' },
+      });
+      await edit.click();
+      assert.equal(await address.inputValue(), 'https://customer.example/api/v1');
+      await address.fill('');
+      await save.click();
+      await address.waitFor({ state: 'hidden' });
+      await edit.click();
+      assert.equal(await address.inputValue(), 'https://routergo.cn/api/v1');
       assert.equal(await card.getByRole('button', { name: '高级连接设置' }).count(), 0);
       assert.equal(await card.getByRole('button', { name: '改用 API 密钥' }).count(), 0);
       await edit.click();
@@ -971,6 +1074,89 @@ test('RouterGo shows account identity and compact balance, and allows manual cre
   } finally {
     await browser.close();
   }
+});
+
+test('model vendor filters survive a slow or failed public directory and adopt corrections', { skip: !executablePath && 'Chromium/Edge required', timeout: 35_000 }, async () => {
+  const html = await fixture();
+  const browser = await chromium.launch({ executablePath, headless: true });
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 800 } });
+    const models = [
+      { id: 'mimo-v2.5-tts', name: 'MiMo-V2.5-TTS' },
+      { id: 'MiMo-v2.5-tts', name: 'Separate model' },
+      { id: 'gpt-5', name: 'GPT-5' },
+    ];
+    const openSettings = async () => {
+      const page = await context.newPage();
+      // Control when directory requests finish even under a busy test runner.
+      await page.addInitScript(() => {
+        const timeout = AbortSignal.timeout.bind(AbortSignal);
+        AbortSignal.timeout = duration => timeout(duration === 3500 ? 20_000 : duration);
+      });
+      await page.route('http://localhost/', route => route.fulfill({ contentType: 'text/html', body: html }));
+      const { promise: nextRequest, resolve } = Promise.withResolvers();
+      let requestCount = 0;
+      await page.route('**/api/commander/tooling', route => {
+        if (route.request().postDataJSON().action !== 'modelProfiles') return route.fulfill({ json: { models: [], overrides: [] } });
+        requestCount++;
+        if (requestCount === 1) resolve(route);
+        else return route.fulfill({ status: 502, json: { error: 'unavailable' } });
+      });
+      await page.goto('http://localhost/');
+      await page.evaluate(models => window.seedProvider('routergo', { models, api: 'openai-completions', baseURL: 'https://router.example/v1' }), models);
+      const request = await nextRequest;
+      const router = page.getByRole('listitem').filter({ hasText: 'RouterGo' });
+      await router.getByRole('button', { name: /^编辑 RouterGo/ }).click();
+      const group = router.getByRole('group', { name: '模型厂商' });
+      const vendor = name => group.getByRole('button', { name, exact: true });
+      const visibleModels = () => router.locator('.cmd-model-row-summary span').allInnerTexts();
+      return { page, router, request, vendor, visibleModels, requests: () => requestCount };
+    };
+    const complete = (request, vendor) => request.fulfill({ json: { success: true, data: [
+      { model_id: models[0].id, vendor_name: vendor },
+      { model_id: models[2].id, vendor_name: 'OpenAI' },
+    ] } });
+
+    const first = await openSettings();
+    await first.router.getByText('正在加载厂商…').waitFor();
+    await complete(first.request, '国模');
+    await first.vendor('国模').click();
+    assert.deepEqual(await first.visibleModels(), ['MiMo-V2.5-TTS']);
+    assert.equal(first.requests(), 1);
+    await first.page.close();
+
+    const cached = await openSettings();
+    await cached.vendor('OpenAI').click();
+    assert.deepEqual(await cached.visibleModels(), ['GPT-5']);
+    await cached.request.fulfill({ status: 502, json: { error: 'unavailable' } });
+    await cached.vendor('国模').click();
+    assert.deepEqual(await cached.visibleModels(), ['MiMo-V2.5-TTS']);
+    await cached.page.close();
+
+    const updated = await openSettings();
+    await updated.vendor('国模').click();
+    await complete(updated.request, 'Xiaomi');
+    const xiaomi = updated.vendor('Xiaomi');
+    await xiaomi.waitFor();
+    await updated.vendor('国模').waitFor({ state: 'detached' });
+    assert(await xiaomi.locator('img').evaluate(async img => {
+      await img.decode();
+      return img.src.startsWith('data:image/png;base64,') && img.naturalWidth === 32;
+    }));
+    await xiaomi.click();
+    assert.deepEqual(await updated.visibleModels(), ['MiMo-V2.5-TTS']);
+    if (process.env.BENCHGO_PROVIDER_SCREENSHOTS) {
+      await mkdir(process.env.BENCHGO_PROVIDER_SCREENSHOTS, { recursive: true });
+      for (const dark of [false, true]) {
+        await updated.page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme', dark), dark);
+        await updated.router.getByRole('region', { name: '模型', exact: true }).screenshot({
+          path: join(process.env.BENCHGO_PROVIDER_SCREENSHOTS, `model-vendor-390-${dark ? 'dark' : 'light'}.png`), animations: 'disabled',
+        });
+      }
+    }
+    await updated.router.getByRole('button', { name: '模型选项 1', exact: true }).click();
+    assert.equal(await updated.router.getByRole('textbox', { name: '模型 ID 1' }).inputValue(), models[0].id);
+  } finally { await browser.close(); }
 });
 
 test('RouterGo manual credentials can batch-add from an empty model list and recover a missing key', { skip: !executablePath && 'Chromium/Edge required' }, async () => {
@@ -1071,7 +1257,7 @@ test('RouterGo manual credentials can batch-add from an empty model list and rec
     await page.setViewportSize({ width: 1440, height: 800 });
     const [searchBox, actionsBox, catalogBox, vendorBox] = await Promise.all([
       search.boundingBox(), router.getByRole('button', { name: '保存', exact: true }).boundingBox(),
-      router.getByRole('region', { name: '模型目录', exact: true }).boundingBox(), vendorGroup.boundingBox(),
+      router.getByRole('region', { name: '模型', exact: true }).boundingBox(), vendorGroup.boundingBox(),
     ]);
     assert(actionsBox.x - (searchBox.x + searchBox.width) <= 8);
     assert(Math.abs(catalogBox.x + catalogBox.width - (actionsBox.x + actionsBox.width)) <= 2);
@@ -1098,7 +1284,8 @@ test('RouterGo manual credentials can batch-add from an empty model list and rec
     await options(1).waitFor();
     const secondRow = options(2).locator('xpath=ancestor::*[@data-row-key]');
     const secondRowBox = await secondRow.boundingBox();
-    await router.getByRole('button', { name: '调整模型顺序 1', exact: true }).dragTo(secondRow, {
+    const firstRow = options(1).locator('xpath=ancestor::*[@data-row-key]');
+    await firstRow.dragTo(secondRow, {
       targetPosition: { x: secondRowBox.width - 5, y: 4 },
     });
     assert.equal(await options(1).locator('span').innerText(), 'Alternate display name');

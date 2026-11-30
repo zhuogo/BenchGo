@@ -33,11 +33,17 @@ export function modelProfilePatch(row, { reasoning = false, inputField = 'input'
     else if (declared.includes('text')) patch[inputField] = ['text'];
   }
   if (reasoning && Array.isArray(row.thinking_levels) && row.thinking_levels.length) {
+    const thinkingLevels = row.thinking_levels;
+    const hasNone = thinkingLevels.includes('none');
     const efforts = {};
-    for (const level of row.thinking_levels) if (Object.hasOwn(levels, level)) efforts[levels[level]] = level;
+    for (const level of thinkingLevels) if (Object.hasOwn(levels, level)) efforts[levels[level]] = level;
     if (Object.keys(efforts).length > 0) {
-      if (row.thinking_levels.includes('off')) efforts.off = null;
+      if (hasNone) efforts.off = 'none';
+      else if (thinkingLevels.includes('off')) efforts.off = null;
       patch.reasoningEfforts = efforts;
+    } else if (hasNone && thinkingLevels.length === 1) {
+      // A profile with no selectable thinking level uses the engine's non-reasoning setting.
+      patch.reasoningEfforts = false;
     }
   }
   return patch;

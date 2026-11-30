@@ -14,6 +14,17 @@ function byteRange(value, size) {
 
 export function mountMediaGenerationWeb(ctx, generation) {
   ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/benchgo/media/models', methods: ['GET'], requestBody: 'buffered',
+    async fetch(request) {
+      try {
+        assertSameOrigin(request, { allowDesktopOrigin: true });
+        return Response.json({ models: await generation.listModels(request.signal) }, { headers: noStore });
+      } catch (error) {
+        return Response.json({ error: error.message }, { status: error.status ?? 400, headers: noStore });
+      }
+    },
+  }));
+  ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/benchgo/media/settings', methods: ['GET', 'POST'], requestBody: 'buffered',
     async fetch(request) {
       try {

@@ -15,7 +15,7 @@ export function WorkbenchFilePreview({ service, scope, path, title, kind }) {
   let url;
   try { url = workbenchFileUrl(service, scope, path); }
   catch (error) { return <div className="bg-workbench-preview-state" role="alert">{error.message}</div>; }
-  return <div className="bg-workbench-preview"><style>{css}</style><ArtifactPreview embedded file={{ name: path.split(/[\\/]/).at(-1) || title, url, pdfUrl: false, kind }} /></div>;
+  return <div className="bg-workbench-preview"><style>{css}</style><ArtifactPreview embedded file={{ name: path.split(/[\\/]/).at(-1) || title, url, kind }} /></div>;
 }
 
 /** One registry and lifecycle for built-in document and media viewers. */
@@ -36,9 +36,6 @@ export function mountWorkbenchPreviews(ctx, service) {
   audio.apply(face);
   video.apply(face);
   for (const descriptor of [
-    { id: 'benchgo-document', title: '文档', exts: ['docx', 'doc', 'odt', 'rtf'] },
-    { id: 'benchgo-spreadsheet', title: '表格', exts: ['xlsx', 'xls', 'csv', 'tsv'] },
-    { id: 'benchgo-presentation', title: '演示文稿', exts: ['pptx', 'ppt'] },
     { id: 'benchgo-pdf', title: 'PDF', exts: ['pdf'] },
   ]) ctx.effect(() => service.registerFileViewer({ ...descriptor, priority: 60, fetchStrategy: 'none', component: props => <WorkbenchFilePreview {...props} service={service} /> }));
 }

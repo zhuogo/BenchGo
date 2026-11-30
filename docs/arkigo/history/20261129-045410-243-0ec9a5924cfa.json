@@ -1,0 +1,62 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T04:54:10.243Z",
+  "by": "codex",
+  "reason": "回写会话模型选择器实现和浏览器验收结果",
+  "base": "5be134d3c34a",
+  "result": "0ec9a5924cfa",
+  "changes": [
+    {
+      "op": "update",
+      "id": "models.picker-name",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "models.picker-name",
+        "type": "rule",
+        "title": "会话模型选择器显示模型名称",
+        "summary": "模型选项和当前选项使用模型显示名称，按原始 ID 搜索和选择。",
+        "parent": "models.select",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "模型选项只显示目录提供的显示名称。找不到当前模型的目录项时使用通用提示。原始模型 ID 继续用于搜索、选择、保存和请求。",
+          "when": "在工作台会话打开模型选择器或查看当前选择。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求模型选择器只显示显示名称。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.picker-name-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "models.picker-name-check",
+        "type": "acceptance",
+        "title": "模型选择器按显示名称展示选项",
+        "summary": "显示名称与模型 ID 不同时，只显示名称，按 ID 搜索仍可选择正确模型。",
+        "parent": "models.select",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "模型显示名称与原始 ID 不同。"
+          ],
+          "then": [
+            "选项只显示模型名称。",
+            "提交原始模型 ID。"
+          ],
+          "when": "打开模型选项，按原始 ID 搜索并选择。"
+        }
+      }
+    }
+  ]
+}

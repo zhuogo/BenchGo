@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { HttpError } from '../shared/http.mjs';
-import { isRouterGo, routerGo } from '../shared/builtin-providers.mjs';
+import { isRouterGo } from '../shared/builtin-providers.mjs';
 import { isRouterGoAccountReference, routerGoAccountTokenReference } from '../shared/routergo-account.mjs';
 import { createRouterGoModelState } from './routergo-model-sync.mjs';
 
@@ -19,8 +19,7 @@ const providers = doc => (doc?.user ?? doc?.value)?.providers ?? {};
 const jsonCopy = value => JSON.parse(JSON.stringify(value));
 const validRevision = value => Number.isSafeInteger(value) && value > 0;
 const validAccountToken = value => typeof value === 'string' && value.length > 0 && value.length <= 4096 && !/[\s\u0000-\u001f\u007f]/u.test(value);
-const canShareAccount = ({ route, managedRouterGo, profile }) => managedRouterGo && isRouterGo(route)
-  && typeof profile.baseURL === 'string' && profile.baseURL.replace(/\/$/u, '') === routerGo.baseURL;
+const canShareAccount = ({ route, managedRouterGo }) => managedRouterGo && isRouterGo(route);
 const storedCredential = credential => !credential?.source || credential.source === 'file';
 
 function configuration(profile) {

@@ -8,6 +8,7 @@ import { resolveApprovalOrigins } from '../src/execution-approval-origin.mjs';
 import { createAssistantOrchestrationStore } from '../src/orchestration-store.mjs';
 import { channelSessionKey } from '../src/channel-policy.mjs';
 import { createAssistantDispatch } from '../src/assistant-dispatch.mjs';
+import { readSessionOwnership } from '../src/execution-session.mjs';
 
 const requireBenchgo = createRequire(new URL('../../base/package.json', import.meta.url));
 const { transformSync } = requireBenchgo('esbuild');
@@ -26,6 +27,7 @@ const sourceHook = registerHooks({ resolve(specifier, context, next) {
   }).code, shortCircuit: true };
 } });
 const { HostConnectionService } = await import('../../../deepseek-harness/packages/client/connection/src/rpc-host.ts');
+const { ConnectionAuthentication } = await import('../../../deepseek-harness/packages/client/connection/src/authentication.ts');
 const { Context } = await import(pathToFileURL(requireBenchgo.resolve('@deepseek-ai/cordis')).href);
 
 test('task list dispatch preserves the caller filters and forwards its pagination offset', async () => {
@@ -60,9 +62,12 @@ test('assistant Fetch propagates cancellation to the query execution context', a
 test('official shared Fetch dispatch reaches the registered assistant route with trusted owner identity', async t => {
   const ctx = new Context(), database = createAssistantOrchestrationStore({ filename: ':memory:' });
   t.after(async () => { await ctx.fiber.dispose(); database.close(); sourceHook.deregister(); });
-  const connectionFiber = ctx.plugin(child => { new HostConnectionService(child, [], {}); });
+  const connectionFiber = ctx.plugin(child => {
+    new ConnectionAuthentication(child);
+    child.inject(['connection.authentication'], scope => { new HostConnectionService(scope, []); });
+  });
   await connectionFiber.await();
-  const connection = ctx.get('connection');
+  const connection = await new Promise(resolve => ctx.inject(['connection'], scope => resolve(scope.connection)));
   const policy = { desktopVersion: 'trusted-desktop-policy', version: 'channel-policy' };
   const state = { mainSessionId: 'router-main', threads: [{ id: 'side', sessionId: 'router-side' }] };
   database.createThread({ id: 'ledger-thread', source: { type: 'desktop', id: 'ledger-thread' } });
@@ -81,9 +86,17 @@ test('official shared Fetch dispatch reaches the registered assistant route with
   }
   const invocations = [], store = { getState: async () => state, orchestration: database };
   const engine = { taskOwnerScope: async threadId => ({ threadId, sessionIds: [`router-${threadId}`] }) };
-  registerAssistantFetchRoute({ connection, async dispatch(input, peer) {
+  const headerReads = [];
+  const assistantDispatch = createAssistantDispatch({ shutdown: new AbortController(),
+    sessionOwnership: (sessionId, signal) => readSessionOwnership({ store, sessionId, signal, readHeader(id) {
+      headerReads.push(id);
+      return { id };
+    } }),
+  });
+  registerAssistantFetchRoute({ connection, async dispatch(input, peer, options) {
     invocations.push({ input, peer });
     if (input.action === 'approvalOrigins') return resolveApprovalOrigins({ store, engine, input, peer, readPolicy: async () => policy });
+    if (input.action === 'sessionRole') return assistantDispatch(input, peer, options);
     throw Object.assign(new Error('fixture failure'), { code: input.errorCode, revision: 7, hash: 'saved-hash' });
   } });
   const shared = connection.createSharedFetchHandler('/api');
@@ -91,6 +104,20 @@ test('official shared Fetch dispatch reaches the registered assistant route with
     method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost', ...headers }, body: JSON.stringify(input),
   }), peer);
   const input = { action: 'approvalOrigins', sessionId: 'worker-main', toolName: 'assistant_external_action' };
+
+  await t.test('session ownership resolves local roles and certifies only confirmed independent sessions for reuse', async () => {
+    const read = async sessionId => {
+      const response = await call({ action: 'sessionRole', sessionId });
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    assert.equal((await read('router-main')).role.role, 'router');
+    const { role } = await read('worker-main');
+    assert.equal(role.role, 'worker');
+    assert.equal(role.runId, runs.main.run.id);
+    assert.deepEqual(await read('ordinary'), { role: null, cacheable: true });
+    assert.deepEqual(headerReads, ['ordinary']);
+  });
 
   await t.test('owner receives only the current source chat Worker through the real registered route', async () => {
     const response = await call(input);

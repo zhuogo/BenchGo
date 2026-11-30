@@ -220,7 +220,7 @@ test('real assistant engine admits native attachments and continues failed repli
   const { createAssistantEngine } = await import('../src/engine.mjs');
   const { default: Compaction } = await loadPackage('compaction/compaction-basic', '@deepseek-ai/dsh-compaction-basic');
   const { default: TokenMeter } = await loadPackage('llm/token-meter', '@deepseek-ai/dsh-token-meter');
-  const NativeTools = await loadPackage('core/tool-executor-native', '@deepseek-ai/dsh-tool-executor-native');
+  const NativeTools = await loadPackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native');
   const ctx = new Context();
   const orchestration = createAssistantOrchestrationStore({ filename: ':memory:' });
   let engine, release, hold, failNext;

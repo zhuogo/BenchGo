@@ -56,7 +56,7 @@ export async function mountEfficiency(ctx, { adapters = mounts } = {}) {
 
   const service = {
     snapshot,
-    contextTools: () => handles.get('compaction')?.adapter?.contextTools?.() ?? [],
+    contextTools: options => handles.get('compaction')?.adapter?.contextTools?.(options) ?? [],
     async diagnose(agent) {
       const result = snapshot();
       for (const name of names) {

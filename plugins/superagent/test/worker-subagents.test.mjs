@@ -13,7 +13,7 @@ test('official child and fork preserve native tools, history and nested delegati
   for (const name of ['@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop']) {
     await ctx.plugin((await load(name)).default, name.endsWith('agent-loop') ? { agents: [] } : undefined);
   }
-  await ctx.plugin(await load('@deepseek-ai/dsh-tool-executor-native'));
+  await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'));
   let dispatched = 0, modelRequests = 0;
   ctx.on('agent/request', (_request, next) => { modelRequests++; return next(); });
   ctx.tools.register({ name: 'read', description: 'Test read', parameters: {}, output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async () => { dispatched++; return 'read'; } });

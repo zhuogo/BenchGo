@@ -1,0 +1,106 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T10:06:30.531Z",
+  "by": "codex",
+  "reason": "明确空白页也显示截图和开发者工具入口",
+  "base": "9f4116f7f87c",
+  "result": "9e89a5f36683",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.session.browser-tools",
+      "fields": [
+        "body.constraint"
+      ],
+      "before": {
+        "id": "workbench.session.browser-tools",
+        "type": "rule",
+        "title": "右侧浏览器工具",
+        "summary": "从浏览器工具栏切换预览设备、截图网页元素和打开开发者工具。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "在系统浏览器中打开的入口位于地址栏最右端。设备预览可选择手机、平板、桌面并调整视口宽高，手机预览带外壳。桌面端从工具栏进入截图模式，点击普通网页或同源 iframe 内的元素后将可见区域截图复制到系统剪贴板。开发者工具默认停靠在被检查网页右侧，可通过面板上的独立窗口按钮移动到另一个窗口。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T09:09:48.587Z",
+              "hash": "2a88bc6f276d5ab3b127011cbae6a0ae9217687f2cbf51e9bfc4276e9d71de4a",
+              "path": "plugins/base/workbench/client/browser-picker.jsx",
+              "symbol": "BrowserPicker"
+            },
+            {
+              "checkedAt": "2026-11-29T09:09:48.587Z",
+              "hash": "6ad1c156f4cc3844569bc50b0613f0fe1583c048b0c6602c85c054eb7d1a63e8",
+              "path": "plugins/base/workbench/client/browser-preview.jsx",
+              "symbol": "useDevicePreview"
+            },
+            {
+              "checkedAt": "2026-11-29T09:09:48.587Z",
+              "hash": "6b057efc3674cf32081338653a42da713dfae030ce77258c4c1ebaeb569bd3f1",
+              "path": "plugins/base/workbench/client/browser-devtools.jsx",
+              "symbol": "BrowserDevToolsDock"
+            },
+            {
+              "checkedAt": "2026-11-29T09:09:48.587Z",
+              "hash": "5ee8a5233ef7cf35feee123cb63fb60f49c6e1cbada88516833fe2d176354b95",
+              "path": "scripts/desktop/prepare-browser-tools.mjs",
+              "symbol": "registerBrowserTools"
+            }
+          ],
+          "note": "浏览器插件提供设备预览、点选和停靠面板。桌面打包注入剪贴板与原生开发者工具接口，沿用官方受控窗口和浏览器租约。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.session.browser-tools-check",
+      "fields": [
+        "body.then"
+      ],
+      "before": {
+        "id": "workbench.session.browser-tools-check",
+        "type": "acceptance",
+        "title": "验证地址栏、设备预览和桌面工具",
+        "summary": "核对预览视口、剪贴板图片与开发者工具停靠。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "右侧浏览器加载带普通元素与同源 iframe 的页面。"
+          ],
+          "then": [
+            "外部打开按钮在地址栏内。手机样式可辨认，网页使用设置的视口宽高。",
+            "截图已复制到剪贴板并对应选中元素。开发者工具检查当前网页，可停靠右侧或在独立窗口显示。"
+          ],
+          "when": "切换手机视口和宽高，点选元素截图，打开开发者工具并将其移至独立窗口。"
+        },
+        "verification": {
+          "checkedAt": "2026-11-29T09:09:48.587Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/base/test/browser-element-picker.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "scripts/desktop/prepare-tray.test.mjs"
+            }
+          ],
+          "note": "Playwright 验证地址栏外部按钮、手机预览的 412 × 850 实际视口及 SelfGo 同源 iframe 截图区域。隔离 Electron 验证实际截图像素、交给剪贴板的图片，以及开发者工具右侧停靠、移到独立窗口、回到停靠位置和关闭。node --test scripts/desktop/prepare-tray.test.mjs 共 6 项通过。运行中的开发版仍使用旧桌面壳，新预览包将在完整退出后通过桌面快捷方式自动启用。",
+          "status": "passed"
+        }
+      }
+    }
+  ]
+}

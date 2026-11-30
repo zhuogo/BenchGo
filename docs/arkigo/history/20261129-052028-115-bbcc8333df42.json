@@ -1,0 +1,26 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T05:20:28.115Z",
+  "by": "codex",
+  "reason": "记录设备组共享 RouterGo 账户查询授权的决定",
+  "base": "b7712f499d41",
+  "result": "bbcc8333df42",
+  "changes": [
+    {
+      "op": "add",
+      "id": "models.group-provider-account"
+    },
+    {
+      "op": "add",
+      "id": "models.group-provider-account-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.group-provider-account-check",
+        "to": "models.group-provider-account",
+        "type": "verifies"
+      }
+    }
+  ]
+}

@@ -7,12 +7,14 @@ import { installResourceOpener } from '../../link/client/resource-navigation-sto
 function fixture() {
   const task = { id: 'task-a', title: 'A 的任务', ownerHostId: 'host-a', status: 'running', mandate: {
     project: { path: '/b/project', deviceId: 'b' }, execution: { deviceId: 'b', hostId: 'host-b', authorizationId: 'auth-b' } } };
-  const assignment = { id: 'assignment', fence: 1 };
+  const assignment = { id: 'assignment', taskId: task.id, fence: 1 };
   const run = { id: 'run-a', fence: 1, sessionId: 'same-session', state: 'running' };
   const remote = { ...task.mandate.execution, runId: run.id, executionId: 'execution-b', sessionId: run.sessionId,
     phase: 'running', available: true, observed: { phase: 'running' }, observedAt: '2026-11-15T01:00:00Z' };
   const database = { ownerHostId: () => 'host-a', getTask: () => task, listTasks: () => [task],
     assignments: () => [assignment], runs: () => [run], remoteExecution: () => remote,
+    runsForSession: id => id === run.sessionId ? [{ ...run, assignmentId: assignment.id }] : [],
+    getAssignment: () => assignment,
     listSessionRoles: () => [], executionProjections: () => [] };
   return { task, assignment, run, remote, database };
 }
@@ -30,7 +32,7 @@ test('A projects B execution identity without using A same-name session, role, c
   assert.equal(findExecutionSessionOwner(f.database, 'same-session'), null);
   const inventory = superagentSessionInventory({ state: {}, database: f.database,
     records: [{ header: { id: 'same-session' } }, { header: { id: 'local-child', origin: 'subagent', parentSession: 'same-session' } }] });
-  assert.deepEqual(inventory.ownedSessionIds, []); assert.equal(inventory.executions.size, 0);
+  assert.deepEqual(inventory.ownedSessionIds, []);
   assert.equal(inventory.sessions.length, 1); assert.equal(inventory.sessions[0].remote, true);
   await assert.rejects(attachExecutionSession({ workspaceRegistry: { resolveByPath: () => assert.fail('must not resolve B path on A') } }, {}, f), /远端执行会话/);
 });

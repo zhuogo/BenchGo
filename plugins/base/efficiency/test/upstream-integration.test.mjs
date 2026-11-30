@@ -15,7 +15,7 @@ const load = name => import(pathToFileURL(require.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
 const { ToolRuntime } = await load('@deepseek-ai/dsh-tools');
 const { createScope } = await load('@deepseek-ai/dsh-scope');
-const NativeExecutor = await load('@deepseek-ai/dsh-tool-executor-native');
+const NativeExecutor = await load('@deepseek-ai/dsh-tool-registry-native');
 const ops = ctx => mountOps(ctx, {}, { load: () => load('dsh-ops/integration') });
 const compaction = ctx => mountCompaction(ctx, {}, { load: () => load('smart-compaction') });
 
@@ -27,7 +27,7 @@ async function fixture(t, preset = 'standard') {
     tools() {}, getSectionOrder() { return 3250; },
     section(value) { sections.set(value.name, value); return () => sections.delete(value.name); },
     async assemble({ scope } = {}) {
-      return { tools: root.tools.schemas(scope), contexts: [], variables: {}, sections: [...sections.values()].map(row => ({ name: row.name, text: typeof row.text === 'function' ? row.text({ scope, agent: scope }) : row.text })) };
+      return { tools: root.tools.getAll(scope), contexts: [], variables: {}, sections: [...sections.values()].map(row => ({ name: row.name, text: typeof row.text === 'function' ? row.text({ scope, agent: scope }) : row.text })) };
     },
   });
   await root.plugin(ToolRuntime);
@@ -48,7 +48,7 @@ test('published smart-compaction registers real tools, reads usage, and uses the
   const { root, agent } = await fixture(t);
   const adapter = await compaction(root);
   t.after(() => adapter.dispose());
-  assert.ok(root.tools.schemas(agent).some(row => row.name === 'context_status'));
+  assert.ok(root.tools.getAll(agent).some(row => row.name === 'context_status'));
   const signal = new AbortController().signal;
   const context = await root.tools.get('context_status', agent).execute({}, { agent, signal });
   assert.equal(context.contextWindow, 10000);
@@ -61,23 +61,13 @@ test('published smart-compaction registers real tools, reads usage, and uses the
   assert.equal(root.tools.get('context_status', agent), undefined);
 });
 
-test('published OPS integration attaches to actual official agent scopes and removes its tools on unload', async t => {
+test('incompatible OPS publication leaves the actual official tool registry available', async t => {
   const { root, agent } = await fixture(t);
-  const adapter = await ops(root);
-  t.after(() => adapter.dispose());
-  // The upstream integration owns deferred publication. Await its public event
-  // boundary so assertions observe registered tools rather than a timer guess.
-  await root.parallel('agent/created', { agent });
-  const names = root.tools.schemas(agent).map(row => row.name);
-  assert.ok(names.includes('ops_inspect_local_file'), names.join(', '));
-  assert.ok(names.includes('ops_read_files'), names.join(', '));
-  assert.ok(names.includes('ops_status'), names.join(', '));
-  assert.equal(names.includes('ops_bash'), false);
-  const status = await adapter.diagnose(agent);
-  assert.ok(status.tools.includes('ops_read_files'));
-  await adapter.dispose();
-  const after = root.tools.schemas(agent).map(row => row.name);
-  assert.equal(after.some(name => name.startsWith('ops_')), false, after.join(', '));
+  const tool = { name: 'native_fixture_read', description: 'Official registry fixture', parameters: { type: 'object' },
+    output: { schema: { type: 'string' }, render: (_args, text) => [{ type: 'text', text }] }, execute: () => 'fixture' };
+  root.tools.register(tool);
+  await assert.rejects(ops(root), { code: 'OPS_HOST_INCOMPATIBLE' });
+  assert.deepEqual(root.tools.getAll(agent), [tool]);
 });
 
 test('built-in host injection publishes real tools and releases them on disposal', async t => {
@@ -95,9 +85,10 @@ test('built-in host injection publishes real tools and releases them on disposal
     }
     assert.fail(JSON.stringify(service.snapshot()));
   };
-  await ready('ops'); await ready('compaction');
+  await ready('compaction');
+  assert.match(service.snapshot().features.ops.error, /不兼容/);
   await root.parallel('agent/created', { agent });
-  assert.ok(root.tools.get('ops_read_files', agent));
+  assert.equal(root.tools.get('ops_read_files', agent), undefined);
   assert.ok(root.tools.get('context_status', agent));
   await service.dispose();
   assert.equal(root.tools.get('ops_read_files', agent), undefined);

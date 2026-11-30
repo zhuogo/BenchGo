@@ -42,6 +42,35 @@ test('installed skills remain usable without SuperAgent; policy controls availab
   h.unmount();
 });
 
+test('each skill source exposes usable rows while the other request is pending', async () => {
+  const ownedLater = deferred();
+  const directoryFirst = harness({ directory: [registered('installed')], ownedImpl: () => ownedLater.promise });
+  directoryFirst.render(); await directoryFirst.settle();
+  const installed = rows(directoryFirst)[0];
+  assert.equal(installed.props.disabled, false);
+  await installed.props.onClick();
+  assert(directoryFirst.render().some(node => node.type === 'pre' && text(node) === 'Loaded instructions'));
+  ownedLater.resolve({ available: true, skills: [] });
+  await directoryFirst.settle();
+  assert(directoryFirst.render().some(node => node.type === 'pre' && text(node) === 'Loaded instructions'));
+  directoryFirst.unmount();
+
+  const directoryLater = deferred();
+  const ownedFirst = harness({ managed: [owned()], catalogImpl: () => directoryLater.promise });
+  ownedFirst.render(); await ownedFirst.settle();
+  const managed = rows(ownedFirst)[0];
+  assert.equal(managed.props.disabled, false);
+  assert(text(managed).includes('待确认'));
+  await managed.props.onClick();
+  assert(ownedFirst.render().some(node => node.type === 'pre' && text(node) === 'Managed instructions'));
+  directoryLater.resolve({ ...ownedFirst.catalog, skills: [registered('learned', { provider: 'benchgo-superagent' })] });
+  await ownedFirst.settle();
+  assert.equal(rows(ownedFirst).length, 1);
+  assert(text(rows(ownedFirst)[0]).includes('可用'));
+  assert(ownedFirst.render().some(node => node.type === 'pre' && text(node) === 'Managed instructions'));
+  ownedFirst.unmount();
+});
+
 test('registered managed skills deduplicate; candidates and shadowed records remain manageable', async () => {
   const h = harness({ directory: [registered('learned', { provider: 'benchgo-superagent', source: 'benchgo-owned' })], managed: [owned('stale'), { ...owned('candidate'), id: 'candidate', name: 'proposed' }] });
   h.render(); await h.settle(); assert.equal(rows(h).length, 2); assert(text(rows(h)[0]).includes('可用 · 待整理'));
@@ -57,6 +86,7 @@ test('project changes abort old requests and late results cannot replace the sel
   const h = harness({ catalogImpl: (action, input) => input.projectId ? { available: true, skills: [registered('project-skill')], projects: [], scope: { projectId: 'p', cwd: '/project' } } : old.promise });
   h.render(); control(h, '技能查询范围').props.onChange('p'); h.render(); await h.settle();
   assert.equal(h.calls.find(call => call.kind === 'catalog').signal.aborted, true);
+  assert.equal(h.calls.filter(call => call.kind === 'owned').length, 1);
   old.resolve({ available: true, skills: [registered('old-skill')], projects: [], scope: {} }); await h.settle();
   assert.equal(rows(h).length, 1); assert(text(rows(h)[0]).includes('project-skill'));
   h.unmount();

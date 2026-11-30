@@ -1,0 +1,68 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T04:00:31.309Z",
+  "by": "codex",
+  "reason": "按设备组统一权限清理旧授权面板并固定移动端当前设备标识",
+  "base": "f56d8c51a7d8",
+  "result": "ac85574b3587",
+  "changes": [
+    {
+      "op": "update",
+      "id": "link.group-center",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "link.group-center",
+        "type": "rule",
+        "title": "设备组统一授权与管理",
+        "summary": "批准入组后，组员可管理当前组内主机，设备中心展示完整组目录。",
+        "parent": "link",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "单次入组批准建立组内访问权限。设备中心从当前有效成员资格判断管理权限，连接信息和中继操作以当前工作台主机为目标。",
+          "when": "组员进入设备中心，或新设备通过任一组内主机入组。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求取消重复授权区、让组员权限均等并展示设备组全量成员。"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/设计.md",
+            "symbol": "设备组目录"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.group-center-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "link.group-center-check",
+        "type": "acceptance",
+        "title": "组员管理远端及入组读取完整目录",
+        "summary": "桌面切换到组内远端后可邀请设备和添加中继，手机从任意组内主机入组后可见其他成员。",
+        "parent": "link.group-center",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "Windows 和服务器为同组有效成员。"
+          ],
+          "then": [
+            "服务器设备中心展示生成连接信息及添加中继入口。",
+            "手机目录同时展示 Windows 和服务器。",
+            "撤销成员资格后，原成员失去设备组管理权限。"
+          ],
+          "when": "切换至服务器打开设备中心，再由手机通过 Windows 的连接信息入组。"
+        }
+      }
+    }
+  ]
+}

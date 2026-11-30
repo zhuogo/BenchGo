@@ -1879,6 +1879,14 @@
             "type": "string",
             "description": "供应商 ID，用于查询 API 模型目录。"
           },
+          "cache": {
+            "type": "boolean",
+            "description": "models 可复用当前供应商凭据对应的近期目录。"
+          },
+          "refresh": {
+            "type": "boolean",
+            "description": "models 在启用目录复用时重新读取供应商目录。"
+          },
           "modelId": {
             "type": "string",
             "description": "saveModelCapabilities 使用的供应商原始模型 ID。"

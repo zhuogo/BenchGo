@@ -1,4 +1,3 @@
-import { documentPreview, previewFailure } from '../../base/src/document-preview.mjs';
 import { readdir, lstat, realpath, open } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { resolve, relative, isAbsolute, join, extname, basename } from 'node:path';
@@ -24,7 +23,7 @@ function failure(message, status) { return Object.assign(new Error(message), { s
 
 // Read only, rooted in this assistant's configuration directory. Directory links
 // are deliberately excluded so browsing cannot escape into other workspaces.
-export function createAssistantSystemFiles({ directory, preview = documentPreview, desktop = () => null }) {
+export function createAssistantSystemFiles({ directory, desktop = () => null }) {
   const root = resolve(directory);
   async function locate(path) {
     if (!validPath(path)) throw failure('文件路径无效', 400);
@@ -101,11 +100,10 @@ export function createAssistantSystemFiles({ directory, preview = documentPrevie
         if (info.size > maxBytes) throw failure('文件超过 25 MB，暂不支持读取', 413);
         const [kind, mimeType] = types[extname(path).slice(1).toLowerCase()] || ['file', 'application/octet-stream'];
         const name = basename(path), encoded = encodeURIComponent(name).replace(/[!'()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
-        if (params.get('preview') === 'pdf') return new Response(await preview.convert({ name: path, bytes: await handle.readFile() }), { headers: { 'content-type': 'application/pdf', 'content-disposition': 'inline', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'" } });
+        if (params.get('preview') === 'pdf') throw failure('请从文件所属会话打开文档预览', 415);
         const attachment = params.get('download') === '1' || kind === 'file' || kind === 'web';
         return new Response(await handle.readFile(), { headers: { 'content-type': mimeType, 'content-disposition': `${attachment ? 'attachment' : 'inline'}; filename="${name.replace(/[^a-zA-Z0-9._-]/g, '_')}"; filename*=UTF-8''${encoded}`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'" } });
       } catch (error) {
-        if (new URL(request.url).searchParams.get('preview') === 'pdf' && error.status) return previewFailure(error);
         return new Response(['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code) ? '文件不存在' : error.message, { status: error.status || (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code) ? 404 : 500), headers: { 'cache-control': 'no-store' } });
       } finally { await handle?.close(); }
     },

@@ -1,0 +1,57 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T03:21:48.161Z",
+  "by": "codex",
+  "reason": "回写厂商缓存、官方 Mi 方标和浏览器验证",
+  "base": "7017733ae46e",
+  "result": "e420d164bdfa",
+  "changes": [
+    {
+      "op": "update",
+      "id": "models.vendor-filter",
+      "fields": [
+        "body.constraint",
+        "implementation"
+      ],
+      "before": {
+        "id": "models.vendor-filter",
+        "type": "rule",
+        "title": "模型厂商筛选独立于目录请求",
+        "summary": "以 RouterGo 公开目录为厂商来源，打开模型设置时预取，优先展示上次成功的厂商数据。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "模型设置以原始模型 ID 精确读取 RouterGo 公开目录的 vendor_name。打开模型设置时发起预取，模型编辑器从上次成功的公开目录快照立即显示厂商，后台更新。首次无缓存时显示加载状态，失败时保留已有结果，无结果时提示暂不可用。"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.vendor-filter-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "models.vendor-filter-check",
+        "type": "acceptance",
+        "title": "验收厂商筛选缓存与目录修正",
+        "summary": "验证慢请求、失败和公开目录厂商更新。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "公开目录将 MiMo-V2.5-TTS 标为国模，之后在源头更正为 Xiaomi。"
+          ],
+          "then": [
+            "首次进入时提前加载目录。已有缓存时，无需等待请求即可筛选厂商，目录失败时保留上次结果。",
+            "目录源头更正后显示 Xiaomi 和小米品牌图标，过期选中的厂商筛选自动清除。",
+            "精确匹配区分模型 ID 大小写，编辑器沿用原始模型 ID。"
+          ],
+          "when": "首次打开模型设置，公开目录仍在加载、失败或返回。"
+        }
+      }
+    }
+  ]
+}

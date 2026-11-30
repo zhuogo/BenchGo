@@ -794,6 +794,29 @@
       }
     },
     {
+      "id": "assistant.ingress.official-im",
+      "type": "rule",
+      "title": "复用官方 IM 协议能力",
+      "summary": "用现有渠道设置和 Router 承接飞书、QQ 与后续渠道。",
+      "parent": "assistant.ingress",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "核对并按收益复用官方协议与消息呈现，保留 SuperAgent 来源准入、Router、投递和外部集成边界。",
+        "when": "补强飞书等 IM 渠道时。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "用户确认本次 Office、引擎和 IM 的更新方向。"
+        }
+      ],
+      "implementation": {
+        "note": "已核对官方飞书、Lark、QQ 与分派扩展点。复用现有设置和 SuperAgent 入站的实现及验收条件见链接与渠道设计。",
+        "status": "planned"
+      }
+    },
+    {
       "id": "assistant.ingress.router-steering",
       "type": "rule",
       "title": "Router 固定插队发送",
@@ -3166,6 +3189,177 @@
       }
     },
     {
+      "id": "models.generate.catalog-latency",
+      "type": "rule",
+      "title": "???????????",
+      "summary": "????????????????????????????????",
+      "parent": "models.generate",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "???????????????????????????????????????????????????????????????????? ID ?????"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 ????"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-30T02:52:38.817Z",
+            "hash": "f243ee7d05e99672ae1c8649518abc88ca028002a2c167c7a8a132952fad8cdf",
+            "path": "plugins/base/src/model-providers.mjs",
+            "symbol": "createModelProviders"
+          },
+          {
+            "checkedAt": "2026-11-30T02:52:38.817Z",
+            "hash": "dd4ffe23ace544d64485f8a5c35708dee60914fc2d065435ada166af0bcf1bd3",
+            "path": "plugins/media/client/index.jsx",
+            "symbol": "MediaSettings"
+          },
+          {
+            "checkedAt": "2026-11-30T02:52:38.817Z",
+            "hash": "d6a394257ad5347a6bbac7356ec64f60810e0d10238cf932100de623293f2b8a",
+            "path": "plugins/media/src/web.mjs",
+            "symbol": "createVoiceHandlers"
+          }
+        ],
+        "note": "??????????????????????????????????? 30 ??????????????????????????????????????",
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "models.generate.catalog-latency-check",
+      "type": "acceptance",
+      "title": "?????????????",
+      "summary": "????????????????????????????",
+      "parent": "models.generate",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "given": [
+          "?????????????",
+          "????????????"
+        ],
+        "then": [
+          "????????????",
+          "???????????????????",
+          "????????????? ID????????"
+        ],
+        "when": "?? @????????????????"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 ????"
+        }
+      ],
+      "verification": {
+        "checkedAt": "2026-11-30T02:52:38.817Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/model-providers.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/media/test/settings-browser.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/media/test/conversation-model.test.mjs"
+          }
+        ],
+        "note": "????????????????????????????????????????????????????? @ ?????????????? ID ?????????????????????????????????????????????????????",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "models.generate.chat-reference",
+      "type": "rule",
+      "title": "聊天引用媒体模型",
+      "summary": "输入 @ 可以选择当前工作台支持的媒体生成模型。",
+      "parent": "models.generate",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "???????????????????????????????????????????????????????????????????????????????"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "2026-11-29 用户要求"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-30T02:52:38.817Z",
+            "hash": "9d47d94a0acffdbb4126bc27ecb57e514a2db4a10c590e9b4b01d810832b84d6",
+            "path": "plugins/media/client/model-references.jsx",
+            "symbol": "mountMediaModelReferences"
+          },
+          {
+            "checkedAt": "2026-11-30T02:52:38.817Z",
+            "hash": "c4c6998639e43f58813edb1611ef2000795dfc9780a529b60c9d9a653e436827",
+            "path": "plugins/media/src/generation.mjs",
+            "symbol": "listModels"
+          },
+          {
+            "checkedAt": "2026-11-30T02:52:38.817Z",
+            "hash": "788cedffec6d00bf699c17b389df3049868ba168baefca5c1da7e2b0f8bf365c",
+            "path": "plugins/media/src/model-reference-stream.mjs",
+            "symbol": "mountMediaReferenceStream"
+          },
+          {
+            "checkedAt": "2026-11-30T02:52:38.817Z",
+            "hash": "0ee85b59206e28f9cd8b7383996f269f45dabcd10a776e9bacc6fb0c19bc332b",
+            "path": "plugins/media/src/generation-tools.mjs",
+            "symbol": "mediaToolDefinitions"
+          }
+        ],
+        "note": "?????????????????????????????????? ID ????????????",
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "models.generate.chat-reference-check",
+      "type": "acceptance",
+      "title": "验证媒体模型引用的精确路由",
+      "summary": "生成工具收到原始供应商和模型 ID。",
+      "parent": "models.generate",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "given": [
+          "生成消息含显式选中的媒体模型。"
+        ],
+        "then": [
+          "生成工具收到原始供应商和模型 ID。",
+          "引用位于网页引文中时，仍作为上下文。",
+          "接收工具回执后无需再次生成。"
+        ],
+        "when": "发送带内联标签的生成请求。"
+      },
+      "verification": {
+        "checkedAt": "2026-11-30T02:52:38.817Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/media/test/generation-integration.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/media/test/settings-browser.test.mjs"
+          }
+        ],
+        "note": "generation-integration ?????????????????????????????????????????? ID?",
+        "status": "passed"
+      }
+    },
+    {
       "id": "models.group-provider-account",
       "type": "rule",
       "title": "设备组共享 RouterGo 账户查询授权",
@@ -3174,7 +3368,7 @@
       "status": "accepted",
       "origin": "user",
       "body": {
-        "constraint": "供应商连接按稳定 ID 双向同步。RouterGo 官方连接的账户查询令牌随对应推理凭据加密同步，各宿主直接查询实时账户和余额。删除共享连接或离组时清理对应副本及凭据。"
+        "constraint": "供应商连接按稳定 ID 双向同步。使用 RouterGo 账号登录的连接加密同步账户查询令牌和推理凭据，各宿主向官网查询实时账户和余额。删除共享连接或离组时清理对应副本及凭据。"
       },
       "sources": [
         {
@@ -3185,19 +3379,19 @@
       "implementation": {
         "evidence": [
           {
-            "checkedAt": "2026-11-29T05:26:28.556Z",
-            "hash": "e9f4b49e2fe9745cd9606105fb27c1d83754f297d906140686f48ad6d5ae5616",
+            "checkedAt": "2026-11-29T16:04:38.898Z",
+            "hash": "d531d797a4e79a020c06d65b06c9ff578c3b170df166ab5b46a7c39a0aa39ddd",
             "path": "plugins/base/src/group-providers.mjs",
             "symbol": "createGroupProviders"
           },
           {
-            "checkedAt": "2026-11-29T05:26:28.556Z",
-            "hash": "b988518096657bede92cf3e16e96df4765030547d4dc6d82e00a9b3b3dc72a93",
+            "checkedAt": "2026-11-29T16:04:38.898Z",
+            "hash": "0321da80a2309dd5575d738573d3605b729e25be6bcc7236ffd2d9a684fddd66",
             "path": "plugins/base/src/routergo-account.mjs",
             "symbol": "status"
           },
           {
-            "checkedAt": "2026-11-29T05:26:28.556Z",
+            "checkedAt": "2026-11-29T16:04:38.898Z",
             "hash": "714afb2a65cbe08c1f9c4c4ea0cfd09569dcac34317e0b4a463f3271c1a8f876",
             "path": "plugins/link/src/index.mjs",
             "symbol": "syncGroup"
@@ -3327,6 +3521,74 @@
       ]
     },
     {
+      "id": "models.mobile-provider-layout",
+      "type": "rule",
+      "title": "窄屏模型设置布局",
+      "summary": "RouterGo 连接字段优先展示，窄屏模型搜索留足宽度。",
+      "parent": "models",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "账号模式先显示连接字段再显示模型目录。窄屏账号摘要合并展示身份、余额和充值，模型分类、搜索和保存有独立布局，触屏输入保持 16px。",
+        "when": "在手机上查看或编辑模型供应商。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "用户要求同时优化移动端。依当前任务调整模型设置页。"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-29T16:04:38.898Z",
+            "hash": "3841e966cfa3b9b0c9273abf0eb9c21331a1a887a69daf4710c6482a3e9d8828",
+            "path": "plugins/base/client/provider-settings.css"
+          },
+          {
+            "checkedAt": "2026-11-29T16:04:38.898Z",
+            "hash": "7147b9298a9553e27e71ccaad33ffe012b954e0bdba90d7ff983d46fc292ca19",
+            "path": "plugins/base/client/routergo-account.jsx",
+            "symbol": "RouterGoAdd"
+          },
+          {
+            "checkedAt": "2026-11-29T16:04:38.898Z",
+            "hash": "9296e6927aebfa0f1df0ae7ce70c782d9aaf8a680412aa0bb6ae57646b297960",
+            "path": "plugins/base/scripts/official-models-ui.mjs",
+            "symbol": "officialModelsUi"
+          }
+        ],
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "models.mobile-provider-layout-check",
+      "type": "acceptance",
+      "title": "验收模型设置窄屏布局",
+      "summary": "检查触屏下的连接字段、搜索、保存和账号摘要。",
+      "parent": "models",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "then": [
+          "连接字段位于目录前且名称与地址并排。",
+          "分类按钮可点击，搜索与保存并排，页面无横向溢出。"
+        ],
+        "when": "在窄屏查看 RouterGo 已登录连接及模型目录。"
+      },
+      "verification": {
+        "checkedAt": "2026-11-29T16:04:38.898Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/provider-settings-browser.test.mjs"
+          }
+        ],
+        "note": "11 项设置页浏览器测试通过，核对 390px 触屏模拟和 1440px 桌面实渲染。BenchGo 与 Link 网页构建通过。手机真机未测试。",
+        "status": "passed"
+      }
+    },
+    {
       "id": "models.picker-name",
       "type": "rule",
       "title": "会话模型选择器显示模型名称",
@@ -3446,6 +3708,224 @@
           }
         ],
         "status": "implemented"
+      }
+    },
+    {
+      "id": "models.routergo-api-address",
+      "type": "rule",
+      "title": "RouterGo 连接可设置 API 地址",
+      "summary": "账号模式在显示名称右侧提供 API 地址，每条连接独立保存。",
+      "parent": "models",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "账号和密钥模式均可填写 API 地址，默认 https://routergo.cn/api/v1。模型调用和账号模型同步使用连接地址，登录授权和账户查询走官网。",
+        "when": "新增或编辑 RouterGo 连接。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "用户要求两种凭据模式均可使用客户专属地址，登录模式将该字段放在显示名称右侧。"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-29T16:04:38.898Z",
+            "hash": "9296e6927aebfa0f1df0ae7ce70c782d9aaf8a680412aa0bb6ae57646b297960",
+            "path": "plugins/base/scripts/official-models-ui.mjs",
+            "symbol": "officialModelsUi"
+          },
+          {
+            "checkedAt": "2026-11-29T16:04:38.898Z",
+            "hash": "0321da80a2309dd5575d738573d3605b729e25be6bcc7236ffd2d9a684fddd66",
+            "path": "plugins/base/src/routergo-account.mjs",
+            "symbol": "createRouterGoAccount"
+          },
+          {
+            "checkedAt": "2026-11-29T16:04:38.898Z",
+            "hash": "dcd525e99dbe41d63a8f8d24fc1f9e90cc602fdc6792cbd0f38f4375e0829ca3",
+            "path": "plugins/base/src/model-providers.mjs",
+            "symbol": "createModelProviders"
+          },
+          {
+            "checkedAt": "2026-11-29T16:04:38.898Z",
+            "hash": "92157e23b4b5ff5d6392151b5a30e1bb687af026ac93ad6c3320062a688dc60b",
+            "path": "plugins/base/src/provider-access.mjs",
+            "symbol": "nativeProviderRoute"
+          }
+        ],
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "models.routergo-api-address-check",
+      "type": "acceptance",
+      "title": "验收 RouterGo 专属 API 地址",
+      "summary": "核对地址编辑、保存、重载、目录和模型路由。",
+      "parent": "models",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "then": [
+          "地址可编辑并保存在当前连接。",
+          "模型目录和模型路由采用保存的专属地址，账号与模型配置仍可使用。"
+        ],
+        "when": "在账号或密钥模式下保存专属地址并重新加载模型设置。"
+      },
+      "verification": {
+        "checkedAt": "2026-11-29T16:04:38.898Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/provider-settings-browser.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/routergo-account.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/model-providers.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/session-routes.test.mjs"
+          }
+        ],
+        "note": "62 项账号、目录、共享、实际 SDK 请求及会话路由测试和 11 项设置页浏览器测试通过。覆盖专属地址保存与恢复默认、地址切换使目录缓存失效、原生请求选址和重新登录保留原地址。使用模拟专属端点，无客户线上地址验收。",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "models.routergo-catalog-reasoning",
+      "type": "rule",
+      "title": "同步 RouterGo 关闭推理档位",
+      "summary": "按公开目录同步模型的关闭推理能力。",
+      "parent": "models",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "公开目录声明 none 和其他思考档位时，把 none 映射为「关闭」并保留供应商值。仅声明 none 时保存为关闭推理。同步更新目录托管字段并保留手工修改。"
+      },
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "docs/04-模型与工具/模型与供应商.md",
+          "symbol": "公开模型参数"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-29T08:21:07.801Z",
+            "hash": "fed237bc505ea43c840878d03030b4932389d5796d1f72ccfe3b1291e31164fe",
+            "path": "plugins/base/shared/model-profile-match.mjs",
+            "symbol": "modelProfilePatch"
+          },
+          {
+            "checkedAt": "2026-11-29T08:21:07.801Z",
+            "hash": "921aeeaf21f356c0e69094d5b2aaa830ce1e762210da6cb75c247f5b487382ad",
+            "path": "plugins/base/src/routergo-model-sync.mjs",
+            "symbol": "reconcileRouterGoModels"
+          }
+        ],
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "models.routergo-catalog-reasoning-check",
+      "type": "acceptance",
+      "title": "验收 RouterGo 推理档位同步",
+      "summary": "验证关闭档位、仅关闭推理的模型和从极低起的模型。",
+      "parent": "models",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "given": [
+          "公开目录包含 DeepSeek V4 Flash、V4 Pro、Gemini 2.5 Flash、2.5 Flash-Lite 和 Gemini 3 Flash Preview。"
+        ],
+        "then": [
+          "DeepSeek 显示「关闭」及目录中的思考档位。",
+          "Gemini 2.5 Flash 和 Flash-Lite 仅启用关闭推理。",
+          "Gemini 3 Flash Preview 的最低档位是极低。"
+        ],
+        "when": "首次同步或重新同步已托管模型。"
+      },
+      "verification": {
+        "checkedAt": "2026-11-29T08:21:07.801Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/routergo-account.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/routergo-deepseek.test.mjs"
+          }
+        ],
+        "note": "线上读取公开目录核对五个型号。model-profile-match、model-providers、routergo-account、routergo-deepseek 共 40 项测试通过，覆盖托管配置重同步、手工档位保留、DeepSeek Responses 请求传 none，以及仅声明 none 的 Gemini 无可调档位。",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "models.routergo-first-login",
+      "type": "rule",
+      "title": "模型页空状态保留 RouterGo 登录入口",
+      "summary": "没有已配置供应商时，在列表顶部直接登录 RouterGo。",
+      "parent": "models",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "模型页没有已配置供应商时，列表首行展示 RouterGo 和登录按钮。沿用已存在的账号授权，授权保存后展示真实连接。"
+      },
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-29T08:15:25.580Z",
+            "hash": "e73cd8e0b908e2ba9ab47f8d2244db86b50fda7c37bafbb6ecca4eeb4174b7c1",
+            "path": "plugins/base/scripts/official-models-ui.mjs",
+            "symbol": "officialModelsUi"
+          },
+          {
+            "checkedAt": "2026-11-29T08:15:25.580Z",
+            "hash": "843fb28cf3c1f1fc821fd2be058da5c4b14337cf9a433c91ac57124a4cb1d864",
+            "path": "plugins/base/client/routergo-account.jsx",
+            "symbol": "RouterGoFirstLogin"
+          }
+        ],
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "models.routergo-first-login-check",
+      "type": "acceptance",
+      "title": "验收模型页首次 RouterGo 登录",
+      "summary": "从空列表直接打开授权，保存后显示一条实际连接。",
+      "parent": "models",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "given": [
+          "模型设置已加载且没有已配置供应商"
+        ],
+        "then": [
+          "从模型页面直接打开授权页",
+          "保存后列表显示实际连接且只有一条 RouterGo",
+          "添加其他供应商仍可用"
+        ],
+        "when": "点击首行 RouterGo 登录并完成授权"
+      },
+      "verification": {
+        "checkedAt": "2026-11-29T08:15:25.580Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/provider-settings-browser.test.mjs"
+          }
+        ],
+        "note": "模型设置、RouterGo 浏览器及账号服务共 34 项测试通过。用模拟授权验证空列表直接登录、保存并替换为实际连接，检查 1440px 和 390px 明暗主题。",
+        "status": "passed"
       }
     },
     {
@@ -3588,6 +4068,141 @@
           }
         ],
         "status": "implemented"
+      }
+    },
+    {
+      "id": "models.skills.library",
+      "type": "screen",
+      "title": "工具 · 技能库",
+      "summary": "紧凑浏览技能，已返回的目录条目可先打开。",
+      "parent": "models.skills",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "purpose": "浏览生效技能、管理自建记录和查看工程技能。",
+        "route": "工具 → 技能"
+      },
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "docs/04-模型与工具/统一技能管理.md"
+        },
+        {
+          "kind": "conversation",
+          "ref": "2026-11-29 用户要求 Linear 风格，紧凑留白、8–12px 圆角、细边框与轻微辉光，并反馈目录加载慢。"
+        },
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户要求以布局呈现信息，保留技能介绍并修复工程技能副标题中的问号。"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-29T16:08:24.959Z",
+            "hash": "c7f45cb6b1eec66c9fed9f1a8493f3f54e88133c1886def7792597af1d367a09",
+            "path": "plugins/base/client/skills-library.jsx",
+            "symbol": "SkillsLibrary"
+          },
+          {
+            "checkedAt": "2026-11-29T16:08:24.959Z",
+            "hash": "e6eae16d976250b728e44ce1593acd0ed62f4d03c591db4573fac216cf898b91",
+            "path": "plugins/base/client/skills-library.css"
+          },
+          {
+            "checkedAt": "2026-11-29T16:08:24.959Z",
+            "hash": "27c511bc7b23112ab682b572bab28d8f5e2e38f1049ec9ebbf3c79008414e842",
+            "path": "plugins/base/client/skill-deck.jsx",
+            "symbol": "SkillDeck"
+          },
+          {
+            "checkedAt": "2026-11-29T16:08:24.959Z",
+            "hash": "df196233b5df5f54cae53d05aa948eb0400ad442222dd45eb875f7155db5d4c0",
+            "path": "plugins/base/src/skill-deck-manifest.json"
+          }
+        ],
+        "note": "23 项定向测试通过。浏览器测试读取实际清单并逐项核对 27 条工程技能副标题，验证渐进加载、焦点恢复、窄屏深色和预览安装。",
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "models.vendor-filter",
+      "type": "rule",
+      "title": "模型厂商筛选独立于目录请求",
+      "summary": "以 RouterGo 公开目录为厂商来源，打开模型设置时预取，优先展示上次成功的厂商数据。",
+      "parent": "models",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "模型设置以原始模型 ID 精确读取 RouterGo 公开目录的 vendor_name。打开模型设置时发起预取，模型编辑器从上次成功的公开目录快照立即显示厂商，后台更新。首次无缓存时显示加载状态，失败时保留已有结果，无结果时提示暂不可用。公开目录标为 Xiaomi 时显示小米官网橙色 Mi 方标。"
+      },
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-30T03:21:48.161Z",
+            "hash": "60f191ea0e3e9d0b4eef5a3ecafe69dc5942bd9be9265b12f176918e599c222f",
+            "path": "plugins/base/client/model-profile.jsx",
+            "symbol": "loadPublicModelProfiles"
+          },
+          {
+            "checkedAt": "2026-11-30T03:21:48.161Z",
+            "hash": "f26e325919df006ad61445745c6688fd528c944b4c6c4b1f1ef32d5ba397ec0a",
+            "path": "plugins/base/scripts/official-models-ui.mjs",
+            "symbol": "officialModelsUi"
+          },
+          {
+            "checkedAt": "2026-11-30T03:21:48.161Z",
+            "hash": "aaf074a04b65db685eaf89ac15a5aec24a1d0c333ed6df9a53d025850095cd71",
+            "path": "plugins/base/client/model-catalog-filter.jsx",
+            "symbol": "useModelVendors"
+          },
+          {
+            "checkedAt": "2026-11-30T03:21:48.161Z",
+            "hash": "4b211261300d5d2d8f09778b0ad7ab279763e5938e1e5c9bd75d9b7a7b89a494",
+            "path": "plugins/base/client/provider-brand-icon.jsx",
+            "symbol": "ModelVendorIcon"
+          }
+        ],
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "models.vendor-filter-check",
+      "type": "acceptance",
+      "title": "验收厂商筛选缓存与目录修正",
+      "summary": "验证慢请求、失败和公开目录厂商更新。",
+      "parent": "models",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "given": [
+          "公开目录将 MiMo-V2.5-TTS 标为国模，之后在源头更正为 Xiaomi。"
+        ],
+        "then": [
+          "首次进入时提前加载目录。已有缓存时，无需等待请求即可筛选厂商，目录失败时保留上次结果。",
+          "目录源头更正后显示 Xiaomi 和小米品牌图标，过期选中的厂商筛选自动清除。",
+          "精确匹配区分模型 ID 大小写，编辑器沿用原始模型 ID。"
+        ],
+        "when": "首次打开模型设置，公开目录仍在加载、失败或返回。"
+      },
+      "verification": {
+        "checkedAt": "2026-11-30T03:21:48.161Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/provider-settings-browser.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/model-profile-match.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/provider-brand.test.mjs"
+          }
+        ],
+        "note": "厂商与 RouterGo 模型设置浏览器定向测试 2 项通过，模型资料与品牌单测 13 项通过。核对 390px 明暗主题的小米官方 Mi 方标。Xiaomi 修正使用模拟响应，RouterGo 线上目录仍返回国模。",
+        "status": "passed"
       }
     },
     {
@@ -4132,6 +4747,66 @@
           "ref": "docs/01-设备与远程连接/SSH服务器运维.md"
         }
       ]
+    },
+    {
+      "id": "release.upstream-alpha3",
+      "type": "rule",
+      "title": "升级至官方最新引擎并适配",
+      "summary": "同步官方 master 与 Git pin，迁移并验证 BenchGo。",
+      "parent": "release",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "从官方 origin/master 获取最新提交，迁移工具、客户端和桌面打包对接，验证现有配置和会话。",
+        "when": "本次更新 DeepSeek Harness 时。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "用户确认本次 Office、引擎和 IM 的更新方向。"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-29T17:16:41.165Z",
+            "hash": "c43f60f066c17eb4854d3264e4df3696352daf4642fc688dab9b1dbc41581464",
+            "path": "upstream.json"
+          },
+          {
+            "checkedAt": "2026-11-29T17:16:41.165Z",
+            "hash": "14226f8fe91177efdbdfec45a959a3b500fda73d87b79850fc288000dab8c29f",
+            "path": "scripts/desktop/package-windows.mjs"
+          },
+          {
+            "checkedAt": "2026-11-29T17:16:41.165Z",
+            "hash": "494c313864f84bdc916231019bfd0db402d0581b21c6a2d32f6a36c88e2745ea",
+            "path": "scripts/desktop/package-macos.mjs"
+          },
+          {
+            "checkedAt": "2026-11-29T17:16:41.165Z",
+            "hash": "408c983c4d4a13c09782acbd22da3e093db04d0918c6c24c75c2ed0add404070",
+            "path": "scripts/desktop/prepare-brand.mjs"
+          },
+          {
+            "checkedAt": "2026-11-29T17:16:41.165Z",
+            "hash": "9173322a9cbc983f797e37a59d694d05a316e1c7ea96fe993442b31f857929f3",
+            "path": "scripts/desktop/smoke-windows.mjs"
+          },
+          {
+            "checkedAt": "2026-11-29T17:16:41.165Z",
+            "hash": "2e7ed41fbaf55a6270ca58f11b1c44a128597fa2fde40fe8ecfb3f18db8e1073",
+            "path": "plugins/base/efficiency/src/ops.mjs"
+          },
+          {
+            "checkedAt": "2026-11-29T17:16:41.165Z",
+            "hash": "4fb1239a7eae700e6e3751507d0f5b4f3ebbb5e85b75591edef46863a9239d74",
+            "path": "plugins/superagent/src/scoped-tool-registry.mjs"
+          }
+        ],
+        "note": "已同步官方 master 和子模块，迁移工具注册、客户端、模型设置、Router 会话和桌面打包。定向回归、Windows 本地安装包构建与隔离冒烟、Linux 种子和 Android 调试 APK 构建通过。macOS 实机与桌面图形交互待验收。dsh-ops 增强工具等待新版注册接口支持，当前使用官方执行工具。",
+        "status": "partial"
+      }
     },
     {
       "id": "user",
@@ -4828,6 +5503,51 @@
       }
     },
     {
+      "id": "workbench.office-preview",
+      "type": "rule",
+      "title": "默认使用官方 Office 预览",
+      "summary": "桌面默认开启官方原生预览，网页和远端沿用官方可用的回退。",
+      "parent": "workbench",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "复用官方渲染并移除自维护的 Office 渲染器，安装后直接使用。",
+        "when": "打开受授权的 Office 文件时。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "用户确认本次 Office、引擎和 IM 的更新方向。"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-29T17:16:41.165Z",
+            "hash": "41958fcb932ffed50728a97730c1f008df1f7333cf61dd877990b640e4575ee6",
+            "path": "plugins/base/shared/plugin-install.mjs"
+          },
+          {
+            "checkedAt": "2026-11-29T17:16:41.165Z",
+            "hash": "962aa76324e30d5f939aa6f5136c4b4367ca17202e87ec8765963d68978997ef",
+            "path": "plugins/base/workbench/client/previews.jsx"
+          },
+          {
+            "checkedAt": "2026-11-29T17:16:41.165Z",
+            "hash": "cbcc1cc7101d1da00d52a71c75723486d234aa54aec347263f8abc3db1eacaac",
+            "path": "plugins/superagent/client/artifacts.jsx"
+          },
+          {
+            "checkedAt": "2026-11-29T17:16:41.165Z",
+            "hash": "9173322a9cbc983f797e37a59d694d05a316e1c7ea96fe993442b31f857929f3",
+            "path": "scripts/desktop/smoke-windows.mjs"
+          }
+        ],
+        "note": "已验证新装和升级默认启用、关闭后保留选择、项目与会话产物路由。Windows 打包后的运行时通过 DOCX、XLSX、PPTX 转换、图像渲染和重算，桌面图形交互与 macOS 实机待验收。",
+        "status": "implemented"
+      }
+    },
+    {
       "id": "workbench.official",
       "type": "module",
       "title": "官方 DeepSeek Harness",
@@ -5127,6 +5847,92 @@
       }
     },
     {
+      "id": "workbench.session-role",
+      "type": "rule",
+      "title": "按会话核验归属",
+      "summary": "单会话归属查询复用索引和官方会话头，私有聊天在归属确认后开放对应入口。",
+      "parent": "workbench",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "按真实会话 ID 查询角色和执行记录，仅沿官方子会话父链追溯。客户端合并同会话请求，可复用服务端确认的独立普通会话归属，重连或会话投影变化时失效。迟到响应不得放开私有会话。",
+        "when": "打开或切换工作台会话。"
+      },
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "docs/02-工作台与Agent/统一选择器.md"
+        },
+        {
+          "kind": "conversation",
+          "ref": "用户确认优化会话归属查询并移除旧查询路径。"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-29T16:00:36.640Z",
+            "hash": "663da06451c2691a284118990923603577fbc7989eec6c2429e743496cdddf01",
+            "path": "plugins/superagent/src/execution-session.mjs",
+            "symbol": "readSessionOwnership"
+          },
+          {
+            "checkedAt": "2026-11-29T16:00:36.640Z",
+            "hash": "fe218df92d274bd37029a4a1aea9f18ab8574c1b55b5a41264d240da915db6dc",
+            "path": "plugins/superagent/client/session-role-controls.mjs",
+            "symbol": "createSessionRoleDirectory"
+          },
+          {
+            "checkedAt": "2026-11-29T16:00:36.640Z",
+            "hash": "6b0e479ca9f62b37fad396e82c23439b679f1bcf270505be1b664e1d0fea940c",
+            "path": "plugins/superagent/client/session-role-controls.jsx",
+            "symbol": "mountSessionRoleControls"
+          }
+        ],
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "workbench.session-role-check",
+      "type": "acceptance",
+      "title": "会话归属性能与隐私",
+      "summary": "普通会话只读取必要数据，历史执行和私有 Router 仍按可信归属进入对应界面。",
+      "parent": "workbench",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "then": [
+          "普通查询不枚举会话或任务。",
+          "历史父链和远端同名记录保持原有归属边界。",
+          "已确认的独立普通会话可立即重用，连接变化和错误时丢弃旧查询结果。"
+        ],
+        "when": "打开、切回或重连后查看普通会话、私有 Router、Worker 和历史子会话。"
+      },
+      "verification": {
+        "checkedAt": "2026-11-29T16:00:36.640Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/private-router-sessions.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/assistant-fetch-route.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/session-role-controls.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/session-role-controls-layout.test.mjs"
+          }
+        ],
+        "note": "定向回归覆盖历史角色、正式 Fetch 路由和浏览器角色保护。本机 Chromium、回环 HTTP 与 SQLite 基准使用 250 个任务，每组采样 30 次。500 和 5,000 条会话头下首次显示聊天框的 P95 分别为 7.6 和 7.2 毫秒，切回分别为 1.1 和 0.8 毫秒，且未发归属请求。会话头取自内存，安装版桌面的首次加载耗时待实测。",
+        "status": "passed"
+      }
+    },
+    {
       "id": "workbench.session.bottom-panel-isolation",
       "type": "rule",
       "title": "隔离本机与远端的底部面板",
@@ -5209,6 +6015,203 @@
         ],
         "note": "设备切换与远端资源浏览器测试通过，覆盖加载中隔离、进入远端及返回恢复。另有四项定向测试验证配对边界和远端右侧工作区。网页构建通过。桌面安装版因 0.1.18 与源码插件 0.1.19 版本不一致未同步，真实服务器待复测。",
         "status": "passed"
+      }
+    },
+    {
+      "id": "workbench.session.browser-reference",
+      "type": "rule",
+      "title": "网页元素内联引用",
+      "summary": "点选右侧浏览器内的网页元素并将定位信息插入当前聊天草稿。",
+      "parent": "workbench.session",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "右侧浏览器提供瞄准按钮。桌面指针位于浏览器面板时可按 Ctrl+E 开关选取，Esc 退出。支持直接选择普通网页主文档的元素，命中同源 iframe（包括 srcdoc）时继续定位其中的元素。通过所属会话的草稿服务插入紧凑的单行标签，长元素名省略，悬停可查看完整名称和定位信息。插入后聚焦草稿，光标落在标签后，可直接继续输入。引用保留页面、iframe 链和定位信息。使用 SelfGo /fde/info 验证。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "2026-11-29 用户要求"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-30T02:18:23.962Z",
+            "hash": "059795d82f297ae817ebb7607302ab83f5c66016a001474a141a421cbfa53074",
+            "path": "plugins/base/workbench/client/browser-picker.jsx",
+            "symbol": "BrowserPicker"
+          },
+          {
+            "checkedAt": "2026-11-30T02:18:23.962Z",
+            "hash": "88d0f54ce1c956c65d1a1409e9ec94a72ba6863618b145729c4a2d077fb33dfd",
+            "path": "plugins/base/workbench/client/browser-picker.css",
+            "symbol": "data-bg-browser-quote"
+          },
+          {
+            "checkedAt": "2026-11-30T02:18:23.962Z",
+            "hash": "d4281fcb5f42be4077c3b9de5d18242382f1e9b0f52b68b2e190f148a80b88b4",
+            "path": "plugins/base/workbench/client/browser-element.mjs",
+            "symbol": "browserElementAt"
+          }
+        ],
+        "note": "复用官方的同一会话草稿服务插入网页引用，保留草稿前后文。选取层关闭时交还键盘焦点，光标保持在引用标签后。",
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "workbench.session.browser-reference-check",
+      "type": "acceptance",
+      "title": "验证浏览器点选和提示",
+      "summary": "应用提示文字随图标切换。",
+      "parent": "workbench.session",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "given": [
+          "聊天草稿已有文本，右侧嵌入含 iframe 的页面。"
+        ],
+        "then": [
+          "快捷键仅在指针位于浏览器面板时切换选取，应用提示显示对应快捷键。",
+          "普通网页主文档和同源 iframe 内的元素均可插入当前会话并保留草稿。草稿无法编辑时显示对应提示。",
+          "SelfGo /fde/info 的公开页面或登录页支持 srcdoc 元素定位。",
+          "草稿中的网页元素以短标签显示，过长的名称省略，悬停可看完整详情。点选后直接输入，新增文字位于标签之后，原草稿的前后文得以保留。"
+        ],
+        "when": "悬停切换工具提示，在浏览器面板内使用 Ctrl+E 点选 iframe 内的控件，再用 Esc 取消一次。"
+      },
+      "verification": {
+        "checkedAt": "2026-11-30T02:18:23.962Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/browser-element-picker.test.mjs"
+          }
+        ],
+        "note": "启用 BENCHGO_TEST_SELFGO 的 browser-element-picker 回归通过，覆盖 Ctrl+E、Esc、主文档与同源 iframe 的引用、真实编辑器的草稿前后文与引用后的光标，以及 SelfGo 公开登录页。",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "workbench.session.browser-tools",
+      "type": "rule",
+      "title": "右侧浏览器工具",
+      "summary": "从浏览器工具栏切换预览设备、截图网页元素和打开开发者工具。",
+      "parent": "workbench.session",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "在系统浏览器中打开的入口位于地址栏最右端。设备预览可选择手机、平板、桌面并调整视口宽高，手机预览带外壳。支持截图和开发者工具的桌面版本始终在浏览器工具栏显示对应按钮，打开网页前按钮置灰。网页加载后，从工具栏或在指针位于浏览器面板时按 Alt+Q 开关截图模式。普通网页或同源 iframe 内的元素只截取视口中的可见区域，复制到系统剪贴板。复制成功后关闭选取层，键盘焦点回到左侧同一会话的聊天输入框。开发者工具默认停靠在被检查网页右侧，可通过面板上的独立窗口按钮移动到另一个窗口。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "2026-11-29 用户要求"
+        },
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户要求点选元素后将输入光标移回左侧聊天框"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-30T02:18:23.962Z",
+            "hash": "059795d82f297ae817ebb7607302ab83f5c66016a001474a141a421cbfa53074",
+            "path": "plugins/base/workbench/client/browser-picker.jsx",
+            "symbol": "BrowserPicker"
+          },
+          {
+            "checkedAt": "2026-11-30T02:18:23.962Z",
+            "hash": "6ad1c156f4cc3844569bc50b0613f0fe1583c048b0c6602c85c054eb7d1a63e8",
+            "path": "plugins/base/workbench/client/browser-preview.jsx",
+            "symbol": "useDevicePreview"
+          },
+          {
+            "checkedAt": "2026-11-30T02:18:23.962Z",
+            "hash": "6b057efc3674cf32081338653a42da713dfae030ce77258c4c1ebaeb569bd3f1",
+            "path": "plugins/base/workbench/client/browser-devtools.jsx",
+            "symbol": "BrowserDevToolsDock"
+          },
+          {
+            "checkedAt": "2026-11-30T02:18:23.962Z",
+            "hash": "f98eac325cb60ff53716c4304bc613704dcd04cc29a7b614a693daf11beb0f7e",
+            "path": "scripts/desktop/prepare-browser-tools.mjs",
+            "symbol": "registerBrowserTools"
+          }
+        ],
+        "note": "Alt+Q 在可用桌面浏览器面板内打开截图选取。区域截图失败后，从完整网页视口裁切，首帧不可用时重试一次。始终核对网页和窗口租约，再写剪贴板。复制成功后关闭选取层并将焦点移回原会话的草稿。",
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "workbench.session.browser-tools-check",
+      "type": "acceptance",
+      "title": "验证地址栏、设备预览和桌面工具",
+      "summary": "核对预览视口、剪贴板图片与开发者工具停靠。",
+      "parent": "workbench.session",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "given": [
+          "右侧浏览器加载带普通元素与同源 iframe 的页面。"
+        ],
+        "then": [
+          "外部打开按钮在地址栏内。手机样式可辨认，网页使用设置的视口宽高。",
+          "截图已复制到剪贴板并对应选中元素。开发者工具检查当前网页，可停靠右侧或在独立窗口显示。",
+          "受支持的桌面端在空白浏览器标签上显示置灰的截图和开发者工具按钮，网页加载时保持置灰，加载完成后可点击。",
+          "Alt+Q 仅在桌面浏览器面板内且网页可用时切换截图模式。区域截图失败时可以从完整网页视口裁切选中区域。",
+          "元素截图成功后，选择层关闭，左侧草稿获得焦点并保持原光标位置，可直接粘贴。"
+        ],
+        "when": "切换手机视口和宽高，点选元素截图，打开开发者工具并将其移至独立窗口。"
+      },
+      "verification": {
+        "checkedAt": "2026-11-30T02:18:23.962Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/browser-element-picker.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "scripts/desktop/prepare-browser-tools.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "scripts/desktop/prepare-tray.test.mjs"
+          }
+        ],
+        "note": "浏览器、原生截图与桌面打包定向测试共 9 项通过。验证 Alt+Q、剪贴板桥参数、截图后输入焦点与原光标、区域同步抛错及异步拒绝、完整视口暂空时的重试。另在隐藏的 Electron 44.11.5 真 webview 中核验正常截图及两种回退均得到 80×40 图片，剪贴板使用替身。当前用户窗口未联测。",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "workbench.session.toolbar-text",
+      "type": "rule",
+      "title": "右侧工作区工具提示",
+      "summary": "右侧工作区图标使用应用内文字提示。",
+      "parent": "workbench.session",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "悬停与键盘聚焦显示对应的文字提示，状态切换时更新提示文案。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "2026-11-29 用户要求"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-29T06:38:11.360Z",
+            "hash": "e0c19c5b457165e63a31605b59db6dd1adc641a70cc9d604b4ad5ac2df54f945",
+            "path": "plugins/base/workbench/client/rightbar-hints.mjs",
+            "symbol": "mountRightbarHints"
+          }
+        ],
+        "note": "沿用官方样式变量，将原生 title 转成同一浮层的应用内提示。",
+        "status": "implemented"
       }
     }
   ],
@@ -5446,6 +6449,16 @@
       "type": "verifies"
     },
     {
+      "from": "models.generate.catalog-latency-check",
+      "to": "models.generate.catalog-latency",
+      "type": "verifies"
+    },
+    {
+      "from": "models.generate.chat-reference-check",
+      "to": "models.generate.chat-reference",
+      "type": "verifies"
+    },
+    {
       "from": "models.group-provider-account-check",
       "to": "models.group-provider-account",
       "type": "verifies"
@@ -5456,8 +6469,28 @@
       "type": "verifies"
     },
     {
+      "from": "models.mobile-provider-layout-check",
+      "to": "models.mobile-provider-layout",
+      "type": "verifies"
+    },
+    {
       "from": "models.picker-name-check",
       "to": "models.picker-name",
+      "type": "verifies"
+    },
+    {
+      "from": "models.routergo-api-address-check",
+      "to": "models.routergo-api-address",
+      "type": "verifies"
+    },
+    {
+      "from": "models.routergo-catalog-reasoning-check",
+      "to": "models.routergo-catalog-reasoning",
+      "type": "verifies"
+    },
+    {
+      "from": "models.routergo-first-login-check",
+      "to": "models.routergo-first-login",
       "type": "verifies"
     },
     {
@@ -5488,6 +6521,11 @@
       "to": "models.route",
       "type": "writes",
       "label": "保存显式选择"
+    },
+    {
+      "from": "models.vendor-filter-check",
+      "to": "models.vendor-filter",
+      "type": "verifies"
     },
     {
       "from": "release.activate",
@@ -5638,8 +6676,28 @@
       "type": "governed_by"
     },
     {
+      "from": "workbench.session-role-check",
+      "to": "workbench.session-role",
+      "type": "verifies"
+    },
+    {
       "from": "workbench.session.bottom-panel-isolation-check",
       "to": "workbench.session.bottom-panel-isolation",
+      "type": "verifies"
+    },
+    {
+      "from": "workbench.session.browser-reference-check",
+      "to": "workbench.session.browser-reference",
+      "type": "verifies"
+    },
+    {
+      "from": "workbench.session.browser-reference-check",
+      "to": "workbench.session.toolbar-text",
+      "type": "verifies"
+    },
+    {
+      "from": "workbench.session.browser-tools-check",
+      "to": "workbench.session.browser-tools",
       "type": "verifies"
     }
   ]

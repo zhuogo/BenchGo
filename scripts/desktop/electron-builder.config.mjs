@@ -12,6 +12,7 @@ import { verifyWorkbenchLoadingBundle } from './prepare-workbench-loading.mjs';
 import { verifyBackgroundBundle } from './prepare-background.mjs';
 import { verifyBrowserStorageBundle } from './prepare-browser-storage.mjs';
 import { verifyUpdateBridgeBundle } from './prepare-update-bridge.mjs';
+import { verifyBrowserToolsBundle } from './prepare-browser-tools.mjs';
 import { assertSidebarPayload, DESKTOP_ELECTRON_LANGUAGES, inspectPluginPayload } from './payload-policy.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -153,6 +154,7 @@ config.afterPack = async context => {
   verifyUpdateBridgeBundle(main);
   verifyUpdateBridgeBundle(preload, true);
   verifyBrowserStorageBundle(main, preload);
+  verifyBrowserToolsBundle(main, preload);
   const startupIcon = startupArtwork(await readFile(`${root}/assets/brand/benchgo-mark.svg`, 'utf8'));
   for (const name of ['welcome.html', 'splash.html']) {
     if (!extractFile(`${context.appOutDir}/resources/app.asar`, `renderer/${name}`).toString('utf8').includes(startupIcon)) {

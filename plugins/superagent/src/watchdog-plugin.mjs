@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native';
+import { ScopedToolRegistry } from './scoped-tool-registry.mjs';
 import { resolveWatchdogConfig, readWatchdogToken } from './watchdog-config.mjs';
 import { createWatchdogStore } from './watchdog-store.mjs';
 import { createWatchdogRuntime } from './watchdog-runtime.mjs';
@@ -52,18 +52,18 @@ export async function mountWatchdog(ctx, { directory, config: input, client } = 
       };
       assertRole();
       scope.effect(() => scope.tools.restrict({ allow: [] }));
-      scope.effect(() => scope.tools.register({ name: 'benchgo_watchdog_log',
+      const trusted = { name: 'benchgo_watchdog_log',
         description: 'Read saved Watchdog checks, incidents and signal delivery receipts. Unknown or unavailable is not healthy. This tool cannot change configuration, tasks, schedules or processes.',
         parameters: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 50 } }, additionalProperties: false },
         output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
         execute: async (args, execution) => { if (execution.agent !== agent) throw failed('WATCHDOG_TOOL_DENIED', '监督日志仅供本监督会话'); assertRole(); return runtime.readLog(args); },
-      }));
-      const trusted = scope.tools.get('benchgo_watchdog_log', agent), native = new NativeToolExecutor(scope);
-      scope.tools.setExecutor({ describe: definitions => native.describe(definitions.filter(definition => definition === trusted)), execute: input => native.execute(input) });
+      };
+      scope.effect(() => scope.tools.register(trusted));
+      scope.tools.setRoot(new ScopedToolRegistry(definition => definition === trusted));
       scope.on('tools/execute', async (execution, next) => {
         if (execution.agent !== agent) return next();
         assertRole();
-        if (scope.tools.get(execution.name, agent, execution.toolSet) !== trusted) throw failed('WATCHDOG_TOOL_DENIED', '监督仅允许读取检查日志');
+        if (execution.definition !== trusted) throw failed('WATCHDOG_TOOL_DENIED', '监督仅允许读取检查日志');
         return next();
       }, { prepend: true });
       scope.on('agent/pre-step', async (payload, next) => {

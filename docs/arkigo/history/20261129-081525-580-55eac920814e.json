@@ -1,0 +1,64 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-29T08:15:25.580Z",
+  "by": "codex",
+  "reason": "回写 RouterGo 首次登录入口及浏览器验收",
+  "base": "3be54e0f6dc3",
+  "result": "55eac920814e",
+  "changes": [
+    {
+      "op": "update",
+      "id": "models.routergo-first-login",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "models.routergo-first-login",
+        "type": "rule",
+        "title": "模型页空状态保留 RouterGo 登录入口",
+        "summary": "没有已配置供应商时，在列表顶部直接登录 RouterGo。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "模型页没有已配置供应商时，列表首行展示 RouterGo 和登录按钮。沿用已存在的账号授权，授权保存后展示真实连接。"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.routergo-first-login-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "models.routergo-first-login-check",
+        "type": "acceptance",
+        "title": "验收模型页首次 RouterGo 登录",
+        "summary": "从空列表直接打开授权，保存后显示一条实际连接。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "模型设置已加载且没有已配置供应商"
+          ],
+          "then": [
+            "从模型页面直接打开授权页",
+            "保存后列表显示实际连接且只有一条 RouterGo",
+            "添加其他供应商仍可用"
+          ],
+          "when": "点击首行 RouterGo 登录并完成授权"
+        }
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.routergo-first-login-check",
+        "to": "models.routergo-first-login",
+        "type": "verifies"
+      }
+    }
+  ]
+}
