@@ -227,6 +227,66 @@ test('server management cancellation waits for the backend and never opens a can
   assert.doesNotMatch(textOf(view.tree), /重新打开工作台/);
 });
 
+test('server updates stop polling on a failed job returned by Web or Android', async t => {
+  const window = {};
+  const globals = { window, document: { baseURI: 'https://desk.test/' } };
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => { if (previous) Object.defineProperty(globalThis, key, previous); else delete globalThis[key]; });
+  }
+  const { deviceRuntime } = await import('../client/device-runtime.mjs');
+  const failed = { id: 'update', state: 'error', error: '当前引擎版本过旧，请由维护者升级服务器引擎', steps: [] };
+  let payload, transportFailed, polls;
+  function respond(request) {
+    if (request.action === 'serverAction') return { jobId: failed.id };
+    assert.equal(request.action, 'job');
+    assert.equal(request.jobId, failed.id);
+    polls++;
+    return payload;
+  }
+  t.mock.method(globalThis, 'fetch', async (_url, options) => Response.json(respond(JSON.parse(options.body)), { status: transportFailed ? 503 : 200 }));
+  const bridge = { deviceCall(raw) {
+    const request = JSON.parse(raw);
+    const body = respond(request);
+    window.__linkNativeResult(request.id, JSON.stringify(transportFailed ? { ...body, ok: false } : { ok: true, body }));
+  } };
+  for (const native of [false, true]) {
+    window.LinkNative = native ? bridge : undefined;
+    polls = 0;
+    transportFailed = false;
+    const view = fixture('ManageDevice', { device: { id: 'server', kind: 'ssh', name: '云端', status: 'online' }, runtime: deviceRuntime });
+    const updateButton = () => view.nodes().find(node => typeof node.type === 'function' && textOf(node) === '更新插件');
+    await view.settle();
+    await view.click('更新插件');
+    await view.click('确认更新');
+    assert.equal(updateButton().props.disabled, true);
+
+    payload = failed;
+    transportFailed = true;
+    await view.tick();
+    assert.match(textOf(view.tree), /重新检查进度/);
+    assert.equal(updateButton().props.disabled, true);
+
+    transportFailed = false;
+    payload = { ...failed, id: 'other' };
+    await view.tick();
+    assert.equal(updateButton().props.disabled, true);
+    assert.match(textOf(view.tree), /重新检查进度/);
+
+    payload = failed;
+    await view.tick();
+    const progress = view.nodes().find(node => node.type?.name === 'JobProgress');
+    const rendered = nodes(progress.type(progress.props));
+    assert(rendered.some(node => node.props.error === failed.error));
+    assert(!rendered.some(node => node.props.label === '正在准备服务器工作台…'));
+    assert.doesNotMatch(textOf(view.tree), /重新检查进度|重新打开工作台/);
+    assert.equal(updateButton().props.disabled, false);
+    await view.tick();
+    assert.equal(polls, 3);
+  }
+});
+
 test('opening another device leaves the device list immediately', async () => {
   let release;
   const pending = new Promise(resolve => { release = resolve; });

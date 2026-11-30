@@ -1,0 +1,22 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T09:55:54.532Z",
+  "by": "codex",
+  "reason": "Verify native activity dock at desktop and narrow widths",
+  "base": "3bb1fddbcc99",
+  "result": "0d695356960a",
+  "changes": [
+    {
+      "op": "add",
+      "id": "workbench.base.native-activity-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.base.native-activity-check",
+        "to": "workbench.base.native-activity-dock",
+        "type": "verifies"
+      }
+    }
+  ]
+}

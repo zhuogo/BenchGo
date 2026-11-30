@@ -214,16 +214,10 @@ export function QuietChat({ home, session, chat, inbox, input, continuation, onO
         </Disclosure>
       </div>}
     </ChatNotice>}
-    {home.loadError && <ChatNotice noticeKey="notice:load-failed" message={home.loadError}>
-      <div className="ba-chat-notice-actions">
-        <Button variant="ghost" type="button" onClick={home.onRetryLoad}>重试加载</Button>
-        <Button variant="ghost" type="button" onClick={home.onDismissLoadError}>关闭错误</Button>
-      </div>
-    </ChatNotice>}
     {petError && <ChatNotice noticeKey="notice:pet-failed" message={`形象信息：${petError}`} />}
     {error && <ChatNotice noticeKey="notice:action-failed" message={error} />}
     {locationError && <ChatNotice noticeKey="notice:location-failed" message={locationError} />}
-    {(rows.length > 0 || showReplyFailure || failures.length > 0 || home.loadError || petError || error || locationError || activity || awaitingChoice) && <div className="ba-chat-tail">
+    {(rows.length > 0 || showReplyFailure || failures.length > 0 || petError || error || locationError || activity || awaitingChoice) && <div className="ba-chat-tail">
       {!replies.length && awaitingChoice && <div className="ba-chat-work ba-chat-await" role="status">在下方选项卡中作答后继续</div>}
       {activity && !awaitingChoice && <ConversationActivity activity={activity} />}
     </div>}

@@ -1,5 +1,5 @@
 .bg-browser-picker-root { display: contents; }
-[data-bg-browser-quote][data-quote-preview] {
+:is([data-bg-browser-quote][data-quote-preview], .bg-browser-message-quote [data-quote-preview]) {
   align-items: center;
   gap: 3px;
   max-width: min(9rem, 45vw);
@@ -7,8 +7,8 @@
   border-radius: var(--dsw-radius-sm);
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
 }
-[data-bg-browser-quote] [data-quote-preview-text] > span[aria-hidden="true"] { display: none; }
-[data-bg-browser-quote] [data-quote-preview-text] > span:last-child { color: inherit; }
+:is([data-bg-browser-quote], .bg-browser-message-quote) [data-quote-preview-text] > span[aria-hidden="true"] { display: none; }
+:is([data-bg-browser-quote], .bg-browser-message-quote) [data-quote-preview-text] > span:last-child { color: inherit; }
 .bg-browser-toolbar.bg-browser-toolbar { height: auto; min-height: 38px; flex-wrap: wrap; }
 .bg-browser-toolbar > .bg-browser-address { flex-basis: 110px; }
 .bg-browser-address > input { padding-inline-end: 62px; }

@@ -1,0 +1,30 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T09:40:17.967Z",
+  "by": "codex",
+  "reason": "记录异常重启后的自动恢复和原生工具活动排版要求",
+  "base": "947e7efd8f56",
+  "result": "c8da17db8054",
+  "changes": [
+    {
+      "op": "add",
+      "id": "assistant.state-recovery"
+    },
+    {
+      "op": "add",
+      "id": "assistant.state-recovery-check"
+    },
+    {
+      "op": "add",
+      "id": "workbench.base.native-activity-dock"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.state-recovery-check",
+        "to": "assistant.state-recovery",
+        "type": "verifies"
+      }
+    }
+  ]
+}

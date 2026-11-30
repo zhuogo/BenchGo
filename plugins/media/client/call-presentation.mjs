@@ -1,3 +1,5 @@
+import { voiceErrorMessage } from './voice-error.mjs';
+
 /** Presentation intent outlives any one conversation view; media stays in controller. */
 export function createCallPresentation(controller, { title = () => '语音对话', subscribeTitle, openSession } = {}) {
   let snapshot = { sessionId: null, title: '', expanded: false, historyOnly: false, pending: false, error: '', origin: null, position: null };
@@ -31,7 +33,7 @@ export function createCallPresentation(controller, { title = () => '语音对话
       const current = ++revision;
       patch({ sessionId, title: title(sessionId) || '语音对话', expanded: true, historyOnly: false, pending: true, error: '', origin });
       try { await controller.startCall({ sessionId, inputActions }); }
-      catch (error) { if (current === revision) patch({ error: error.message || '通话连接失败' }); }
+      catch (error) { if (current === revision) patch({ error: voiceErrorMessage(error, '连接语音通话超时，请重试', '通话连接失败') }); }
       finally { if (current === revision) patch({ pending: false }); }
     },
     expand() {

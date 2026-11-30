@@ -6,6 +6,7 @@ import { CallLatency } from './latency.mjs';
 import { AgentFeed } from './agent-feed.mjs';
 import { callStreamingReason } from '../src/call-streaming.mjs';
 import { VoiceConversation } from './conversation.mjs';
+import { voiceErrorMessage } from './voice-error.mjs';
 import { readVoiceTranscript } from './conversation-records.mjs';
 import { transcriptSourceId } from '../src/transcript-source.mjs';
 import { transcriptMessage } from '../src/transcript-message.mjs';
@@ -37,7 +38,7 @@ export function createVoiceController(ctx,deps={}) {
   const now=deps.now||Date.now,playCue=deps.playCallCue||playCallCue;
   const clock=deps.clock||deps.now||(()=>globalThis.performance?.now?.()??Date.now());
   let connectionCue=null,callConnected=false;
-  const state=observable({config:null,mode:'idle',phase:'idle',sessionId:null,error:'',transcript:'',transcriptId:null,turnPending:false,recoveryText:'',recoverySessionId:null,canRetry:false,level:0,playbackLevel:0,muted:false,readEnabled:false,dictationHold:false,conversationMode:'direct',conversationReason:'',conversationConfigurable:false,replyText:'',conversationMessages:[],conversationRevision:0});
+  const state=observable({config:null,configError:'',mode:'idle',phase:'idle',sessionId:null,error:'',transcript:'',transcriptId:null,turnPending:false,recoveryText:'',recoverySessionId:null,canRetry:false,level:0,playbackLevel:0,muted:false,readEnabled:false,dictationHold:false,conversationMode:'direct',conversationReason:'',conversationConfigurable:false,replyText:'',conversationMessages:[],conversationRevision:0});
   const deviceId=crypto.randomUUID(),played=new Set(),pendingText=new Map(),partialText=new Map(),awaitingFinal=new Set(),recoveries=new Map(),deliveries=new Set();
   const recoveryVersions=new Map();let loadSequence=0,configureSequence=0,configuring=0;
   const pendingPublications=new Map(),interruptedSpeech=new Set();let pendingPublicationCharacters=0;
@@ -80,7 +81,7 @@ export function createVoiceController(ctx,deps={}) {
     continuationTimer=defer(()=>{if(version!==continuationVersion)return;continuationTimer=null;void deliver(gen,sequence).catch(error=>{if(gen===generation)fail(error);});},remaining);
     continuationTimer?.unref?.();patch({turnPending:true,canRetry:false});refreshPhase();
   }
-  const fail=error=>patch({error:error?.message||String(error)});
+  const fail=(error,timeoutMessage='语音请求超时，请重试')=>patch({error:voiceErrorMessage(error,timeoutMessage)});
   const callHeaders=()=>lease?{'x-voice-call-id':lease.callId}:{};
   const status=(sessionId=state.getSnapshot().sessionId)=>sessionStatus.getSnapshot().get(sessionId);
   const refreshPhase=()=>{
@@ -107,7 +108,7 @@ export function createVoiceController(ctx,deps={}) {
       const response=await request(endpoint,{method:'POST',credentials:'same-origin',signal,headers:{'content-type':'application/json',...callHeaders()},body:JSON.stringify({text})});
       if(!response.ok)await readJsonResponse(response,endpoint);
       return response;
-    },onError:error=>{stopSpeech();fail(error);}});
+    },onError:error=>{stopSpeech();fail(error,'语音合成响应超时，请重试');}});
   }
   function resetOpening(){pendingOpening='';opening=true;openingVersion++;}
   function flushOpening(){if(!pendingOpening)return;const text=pendingOpening;pendingOpening='';openingVersion++;sendSpeech(text);}
@@ -255,11 +256,11 @@ export function createVoiceController(ctx,deps={}) {
             if(event.type==='state'){if(['thinking','listening','waiting'].includes(event.phase))conversationPhase=event.phase;refreshPhase();}
             if(event.type==='config'||event.type==='settings'){if(event.config)void applyConfig(event.config).catch(fail);}
             if(event.type==='error'){replyActive=false;fail(Error(event.error||'语音交互失败'));conversationPhase='listening';refreshPhase();}
-          },onError:error=>{if(gen===generation){fail(error);void endMedia();}}});
+          },onError:error=>{if(gen===generation){fail(error,'语音交互连接超时，请重新开始通话');void endMedia();}}});
         callConversation=current;await current.start();
         if(gen!==generation||disposed){await current.dispose();return;}
       }
-      heartbeat=schedule(()=>{void requestJson('call.heartbeat',{sessionId,deviceId,callId:currentLease.callId}).catch(error=>{if(lease===currentLease){fail(error);void endMedia();}});},15000);
+      heartbeat=schedule(()=>{void requestJson('call.heartbeat',{sessionId,deviceId,callId:currentLease.callId}).catch(error=>{if(lease===currentLease){fail(error,'通话连接超时，请重新开始通话');void endMedia();}});},15000);
     }
     patch({mode,sessionId,phase:'starting',error:'',transcript:''});blocked=false;
     let span=session&&!session.held?inputActions.captureInsertion():null,inserted='',finalText='',draftConflict=false;
@@ -271,7 +272,7 @@ export function createVoiceController(ctx,deps={}) {
     };
     if(session)session.keep=actions=>{if(gen!==generation)return;inputActions=actions||inputActions;span=inputActions.captureInsertion();writeDraft(session.text);};
     const asrProtocol=config.asr.protocol;
-    const realtime=asrProtocol==='openai-websocket'?new RealtimeRecognizer({request,endpoint:url,headers:callHeaders,now:clock,openSocket:path=>ctx.connection.openWebSocket(path),onError:error=>{if(gen===generation){fail(error);void endMedia();}}}):null;
+    const realtime=asrProtocol==='openai-websocket'?new RealtimeRecognizer({request,endpoint:url,headers:callHeaders,now:clock,openSocket:path=>ctx.connection.openWebSocket(path),onError:error=>{if(gen===generation){fail(error,'实时语音识别超时，请重新连接');void endMedia();}}}):null;
     if(realtime){createdCapture={dispose:()=>realtime.close()};capture=createdCapture;await realtime.start();if(gen!==generation){await realtime.close();return;}}
     createdCapture=makeCapture({now:clock,realtime,parallel:['transcriptions-sse','stepfun-sse'].includes(asrProtocol),workletURL:url('api/voice/worklet'),transcribe:async(blob,signal,onPartial)=>{
       const endpoint=url('api/voice/transcribe');
@@ -300,7 +301,7 @@ export function createVoiceController(ctx,deps={}) {
       if(mode==='dictation'){finalText=joinTranscript(finalText,text);patch({transcript:finalText});if(draftConflict)recover(sessionId,finalText);writeDraft(finalText);}
       else {pendingText.set(id,text);patch({transcript:visibleTranscript()});recover(sessionId,pendingTranscript());if(!inputActive&&!awaitingFinal.size)continueTurn(gen,inputSequence);else refreshPhase();}
     },
-    onError:error=>{if(gen===generation){if(mode==='call'){const text=inputEntries().map(([,text])=>text).filter(Boolean).join('\n');if(text?.trim())recover(sessionId,text);}else if(session?.held&&session.text.trim())recover(sessionId,session.text);fail(error);void endMedia();}}});
+    onError:error=>{if(gen===generation){if(mode==='call'){const text=inputEntries().map(([,text])=>text).filter(Boolean).join('\n');if(text?.trim())recover(sessionId,text);}else if(session?.held&&session.text.trim())recover(sessionId,session.text);fail(error,'语音识别超时，请重新连接');void endMedia();}}});
     capture=createdCapture;await createdCapture.start();if(gen!==generation||disposed){await createdCapture.dispose();return;}
     if(mode==='call'){
       callConnected=true;
@@ -313,7 +314,7 @@ export function createVoiceController(ctx,deps={}) {
     }catch(error){if(gen===generation){await endMedia();throw error;}await createdCapture?.dispose();if(error?.name!=='AbortError'&&!opening.signal.aborted)throw error;}finally{if(starting===attempt)starting=null;}
   }
   async function applyConfig(config){
-    const previous=state.getSnapshot().config,snapshot=state.getSnapshot();patch({config});if(!previous)return;
+    const snapshot=state.getSnapshot(),previous=snapshot.config;patch({config,configError:''});if(!previous)return;
     const changed=key=>JSON.stringify(endpointRoute(previous[key]))!==JSON.stringify(endpointRoute(config[key]));
     if(changed('tts'))player?.resetSupply?.();
     const conversationChanged=previous.conversation?.providerId!==config.conversation?.providerId||previous.conversation?.model!==config.conversation?.model;
@@ -345,7 +346,17 @@ export function createVoiceController(ctx,deps={}) {
     async retryPending(){if(state.getSnapshot().mode!=='call'||delivering)return;if(inputActive||awaitingFinal.size)throw Error('请等待当前语音识别完成后重试');clearContinuation();try{await deliver(generation,inputSequence,true);}catch(error){fail(error);throw error;}},
     discardRecovery(){const snapshot=state.getSnapshot(),sessionId=snapshot.recoverySessionId||snapshot.sessionId;recoveryVersions.set(sessionId,(recoveryVersions.get(sessionId)||0)+1);recover(sessionId,'');if(snapshot.mode==='call'){clearContinuation();pendingTurnId=null;inputSequence++;pendingText.clear();partialText.clear();uncertainDelivery=null;waitingForInteraction=false;}patch({canRetry:false,turnPending:false});flushPublications();},
     recoverToDraft(inputActions){const snapshot=state.getSnapshot();if(snapshot.mode!=='idle')throw Error('请先结束语音再恢复草稿');if(!snapshot.recoveryText||snapshot.recoverySessionId!==snapshot.sessionId)return false;if(!inputActions)throw Error('未发送的语音文字已保留，请返回原对话继续');const span=inputActions.captureInsertion();if(!inputActions.insertText(snapshot.recoveryText,{...span,start:span.end}))throw Error('草稿暂时无法编辑，语音文字已保留，请稍后重试');inputActions.persistDraft();api.discardRecovery();return true;},
-    async load(){const sequence=++loadSequence;try{const {config}=await requestJson('config',{deferConversationCheck:true});if(sequence===loadSequence&&!disposed&&!configuring)await applyConfig(config);return state.getSnapshot().config||config;}catch(error){if(sequence===loadSequence&&!disposed&&!configuring)fail(error);throw error;}},
+    async load(){
+      const sequence=++loadSequence;
+      try{
+        const {config}=await requestJson('config',{deferConversationCheck:true});
+        if(sequence===loadSequence&&!disposed&&!configuring)await applyConfig(config);
+        return state.getSnapshot().config||config;
+      }catch(error){
+        if(sequence===loadSequence&&!disposed&&!configuring)patch({configError:voiceErrorMessage(error,'读取语音设置超时，请重新加载','语音设置加载失败')});
+        throw error;
+      }
+    },
     async configure(config){const sequence=++configureSequence;++loadSequence;configuring++;try{const result=await requestJson('configure',{config,deferConversationCheck:true});if(sequence===configureSequence&&!disposed){++loadSequence;await applyConfig(result.config);}return result.config;}finally{configuring--; }},
     setMuted(value){if(state.getSnapshot().mode!=='call')return;const muted=!!value;if(muted===state.getSnapshot().muted)return;clearContinuation();capture?.setMuted?.(muted);inputSequence++;inputActive=false;awaitingFinal.clear();partialText.clear();patch({muted,level:0,transcript:visibleTranscript(),turnPending:false,canRetry:!!pendingTranscript()});flushPublications();refreshPhase();},
     toggleMute(){api.setMuted(!state.getSnapshot().muted);},

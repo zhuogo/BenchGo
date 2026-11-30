@@ -1,0 +1,22 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T07:16:08.926Z",
+  "by": "codex",
+  "reason": "记录服务器更新失败时的设备中心验收",
+  "base": "ef11ac608d9d",
+  "result": "deb591daa02d",
+  "changes": [
+    {
+      "op": "add",
+      "id": "link.manage.update-failure"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "link.manage.update-failure",
+        "to": "link.manage",
+        "type": "verifies"
+      }
+    }
+  ]
+}

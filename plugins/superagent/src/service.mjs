@@ -87,7 +87,7 @@ export async function mountAssistant(ctx, commander, providers) {
   const owner = new DataOwner(resolve(commander.store.directory, 'assistant'));
   await owner.open();
   let store;
-  try { store = await createAssistantStore({ dataDirectory: commander.store.directory }); }
+  try { store = await createAssistantStore({ dataDirectory: commander.store.directory, onRecovery: message => ctx.logger?.warn?.(message) }); }
   catch (error) {
     try { await owner.close(); }
     catch (closeError) { throw new AggregateError([error, closeError], 'SuperAgent 初始化及所有权释放失败'); }

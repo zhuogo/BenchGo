@@ -535,3 +535,37 @@ html[data-commander-no-provider] [data-composer-card] [class*="_primary"]{opacit
 .cmd-model-tool-trigger { min-height: 32px; font-size: 12px; }
 .cmd-model-trigger:focus-visible, .cmd-model-tool-trigger:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, #4d6bfe); outline-offset: 2px; }
 @media (pointer: coarse) { .cmd-model-tool-trigger, .cmd-model-back { min-height: 44px; } }
+.cmd-native-activity {
+  box-sizing: border-box;
+  width: min(var(--dsh-composer-card-max-width, 912px), calc(100% - 2 * var(--dsh-composer-side-clearance, 16px)));
+  margin-inline: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-specific-input-major);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.cmd-native-activity header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.cmd-native-activity header span:last-child,
+.cmd-native-activity code { color: var(--dsw-alias-label-secondary); }
+
+.cmd-native-activity ol {
+  margin: 4px 0 0;
+  padding-inline-start: 20px;
+  max-block-size: 7.5em;
+  overflow: auto;
+}
+
+.cmd-native-activity code {
+  margin-inline-start: 8px;
+  overflow-wrap: anywhere;
+}

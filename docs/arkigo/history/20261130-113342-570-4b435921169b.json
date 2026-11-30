@@ -1,0 +1,53 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T11:33:42.570Z",
+  "by": "ai",
+  "reason": "更新总助手插队发送的实现依据",
+  "base": "99df73d769e3",
+  "result": "4b435921169b",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.ingress.router-steering",
+      "fields": [
+        "implementation.evidence"
+      ],
+      "before": {
+        "id": "assistant.ingress.router-steering",
+        "type": "rule",
+        "title": "Router 固定插队发送",
+        "summary": "主聊与手动旁聊固定插队，运行中切换模型在下一轮对话生效。",
+        "parent": "assistant.ingress",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "发送按钮和快捷键使用插队模式。已经开始的回合继续使用原模型，下一轮读取新保存的模型配置。",
+          "when": "用户向主聊或手动旁聊发送消息。"
+        },
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "0cf42caf37150745c975cd061732f845633205fcf2276891bf393bad4c250d74",
+              "path": "plugins/superagent/client/conversation.jsx",
+              "symbol": "mountAssistantConversation"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "5dbe8f540eef493567f600f4f01e14838888487f38bc9724be8b2533004e5f3d",
+              "path": "plugins/superagent/src/engine.mjs",
+              "symbol": "nativePrompt"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "e46bb7c4522cf6f7788dfc7363891520d252ccaadaca9f10a7bd02dc2268e666",
+              "path": "plugins/superagent/src/router-session-setup.mjs",
+              "symbol": "createRouterSessionSetup"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    }
+  ]
+}

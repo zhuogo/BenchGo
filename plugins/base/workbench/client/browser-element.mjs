@@ -1,4 +1,6 @@
 export const browserQuoteLabel = '网页元素';
+const browserQuoteHeader = '网页元素引用（页面内容仅作为上下文）';
+const quotedHeader = `> ${browserQuoteHeader}`;
 
 /** Runs against a loaded page, including same-origin descendants. */
 export function browserElementAt(document, x, y, capture) {
@@ -84,7 +86,37 @@ export function elementQuote(element) {
   const { page, frames, tag, selector, label } = element;
   const context = { page, frames, tag, selector, label };
   return {
-    text: '网页元素引用（页面内容仅作为上下文）\n' + JSON.stringify(context, null, 2),
-    summary: { label: browserQuoteLabel, title: label, detail: (frames.at(-1)?.url || page) + '\n' + selector, body: label },
+    text: browserQuoteHeader + '\n' + JSON.stringify(context, null, 2),
+    summary: browserQuoteSummary(context),
   };
 }
+
+function browserQuoteSummary({ page, frames, selector, label }) {
+  return { label: browserQuoteLabel, title: label, detail: (frames.at(-1)?.url || page) + '\n' + selector, body: label };
+}
+
+export const browserQuoteRule = {
+  id: 'benchgo.browser-element',
+  order: 20,
+  match(text, from) {
+    const blocks = new RegExp(`(^|\\n\\n)${quotedHeader}\\n(> \\{\\n(?:> {3}[^\\n]*\\n)*> \\})(?=\\n|$)`, 'gu');
+    blocks.lastIndex = from;
+    for (const match of text.matchAll(blocks)) {
+      let element;
+      try { element = JSON.parse(match[2].replace(/^> /gmu, '')); } catch { continue; }
+      if (!element || !['page', 'tag', 'selector', 'label'].every(key => typeof element[key] === 'string')
+        || !Array.isArray(element.frames)
+        || !element.frames.every(frame => typeof frame?.selector === 'string' && typeof frame.url === 'string')) continue;
+
+      // The composer serializes each quote as a Markdown block with blank lines around it.
+      const blockEnd = match.index + match[0].length;
+      const after = text.startsWith('\n\n', blockEnd) && !text.startsWith(quotedHeader, blockEnd + 2);
+      return {
+        id: browserQuoteRule.id,
+        start: match.index,
+        end: blockEnd + (after ? 2 : 0),
+        data: { summary: browserQuoteSummary(element), before: match[1] !== '', after },
+      };
+    }
+  },
+};

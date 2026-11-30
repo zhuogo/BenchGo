@@ -7,6 +7,7 @@ import { quietChatRows } from './quiet-chat.mjs';
 import { QuietChat } from './quiet-chat.jsx';
 import { ChatConnectionState } from './chat-notice.jsx';
 import { ModelSetupNotice } from '../../shared/client/model-setup-notice.jsx';
+import { ComposerContext } from '../../base/client/composer-notice.jsx';
 import { ActivityTrigger } from './activity-panel.jsx';
 import { ConversationActivity } from './conversation-activity.jsx';
 import { conversationActivity } from './reply-stream.mjs';
@@ -27,7 +28,6 @@ const HomeContext = createContext(null);
 const PetErrorContext = createContext('');
 const EMPTY_PET_STATUSES = new Map();
 const playedPetEvents = new Set();
-const useSteeringMode = select => select('steer');
 
 export const ASSISTANT_CONVERSATION_SLOT = 'benchgo.assistant.conversation';
 export const assistantConversationChildren = {
@@ -185,55 +185,25 @@ export function AssistantConversation({ ctx, sessionId, SessionProvider, renderS
   const reconnect = useCallback(() => setRetry(value => value + 1), []);
   const sessionStatus = sessionStatusSource(ctx);
   // Every consumer of this context re-renders when its value changes identity.
-  const home = useMemo(() => api ? { ctx, api, SessionProvider, renderSlot, assistantName, assistantConfig, petExpression, onOpenResources, onOpenExecution, threadId, channel, history, onLoadEarlier, onRefresh, reconnect, sessionStatus, sessionId, loadError, onRetryLoad, onDismissLoadError, onClear, onConfigureModel } : null,
-    [ctx, api, SessionProvider, renderSlot, assistantName, assistantConfig, petExpression, onOpenResources, onOpenExecution, threadId, channel, history, onLoadEarlier, onRefresh, reconnect, sessionStatus, sessionId, loadError, onRetryLoad, onDismissLoadError, onClear, onConfigureModel]);
+  const home = useMemo(() => api ? { ctx, api, SessionProvider, renderSlot, assistantName, assistantConfig, petExpression, onOpenResources, onOpenExecution, threadId, channel, history, onLoadEarlier, onRefresh, reconnect, sessionStatus, sessionId, onClear, onConfigureModel } : null,
+    [ctx, api, SessionProvider, renderSlot, assistantName, assistantConfig, petExpression, onOpenResources, onOpenExecution, threadId, channel, history, onLoadEarlier, onRefresh, reconnect, sessionStatus, sessionId, onClear, onConfigureModel]);
+  const composerOptions = useMemo(() => ({
+    submitMode: api && !channel ? 'steer' : undefined,
+    loadError, onRetryLoad, onDismissLoadError,
+  }), [api, channel, loadError, onRetryLoad, onDismissLoadError]);
   if (error) return execution
     ? <div className="ba-resource-initial"><ResourceState kind="error" title="执行会话暂未连接" description={error} actionLabel="重新连接" onAction={reconnect} /></div>
     : <ChatConnectionState message="聊天暂未连接" onRetry={reconnect} />;
   if (!retained || retained.sessionId !== sessionId) return <div className="ba-resource-initial"><ResourceState kind="loading" title={execution ? "正在连接执行会话" : "正在连接聊天"} /></div>;
   return <div className="ba-official-conversation" inert={clearPending} data-assistant-chat="" data-assistant-notebook={execution ? undefined : ''} style={{ display: 'flex', flex: '1 1 0', minHeight: 0, minWidth: 0, flexDirection: 'column' }}>
     <style>{notebookCss}</style>
-    <SuperAgentSurfaceContext.Provider value={true}><HomeContext.Provider value={home}><SessionProvider session={retained.reference}>
+    <SuperAgentSurfaceContext.Provider value={true}><HomeContext.Provider value={home}><ComposerContext.Provider value={composerOptions}><SessionProvider session={retained.reference}>
       {renderSlot(ASSISTANT_CONVERSATION_SLOT, {})}
-    </SessionProvider></HomeContext.Provider></SuperAgentSurfaceContext.Provider>
+    </SessionProvider></ComposerContext.Provider></HomeContext.Provider></SuperAgentSurfaceContext.Provider>
   </div>;
 }
 
 export function mountAssistantConversation(ctx) {
-  ctx.effect(() => {
-    const name = 'conversation.composer.bar';
-    let current, restore;
-    function update() {
-      const entry = ctx.slots.entries(name).find(item => item.children?.['conversation.input.attachments']);
-      if (entry === current) return;
-      restore?.();
-      current = entry;
-      restore = undefined;
-      if (!entry) return;
-      const OfficialComposer = entry.component;
-      function RouterComposer(props) {
-        const home = useContext(HomeContext);
-        const router = !!home && !home.channel;
-        const keyboard = useMemo(() => {
-          if (!router || !props.keyboard) return props.keyboard;
-          const submit = (_mode, source) => props.keyboard.submit('steer', source);
-          return new Proxy(props.keyboard, {
-            get(target, key) {
-              if (key === 'submit') return submit;
-              const value = Reflect.get(target, key, target);
-              return typeof value === 'function' ? value.bind(target) : value;
-            },
-          });
-        }, [router, props.keyboard]);
-        return <OfficialComposer {...props} keyboard={keyboard} useBusyEnter={router ? useSteeringMode : props.useBusyEnter} />;
-      }
-      entry.component = RouterComposer;
-      restore = () => { if (entry.component === RouterComposer) entry.component = OfficialComposer; };
-    }
-    const unsubscribe = ctx.slots.subscribe(name, update);
-    update();
-    return () => { unsubscribe(); restore?.(); };
-  });
   ctx.effect(() => ctx.slots.inject(ASSISTANT_CONVERSATION_SLOT, () => ctx.slots.register({
     name: ASSISTANT_CONVERSATION_SLOT,
     children: workbenchSessionSurfaceChildren,

@@ -17,6 +17,7 @@ async function fixture() {
     import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
     import {ActivityProvider} from './plugins/superagent/client/activity-panel.jsx';
     import {AssistantConversation,mountAssistantConversation} from './plugins/superagent/client/conversation.jsx';
+    import {mountComposerNotice} from './plugins/base/client/composer-notice.jsx';
     import {channelMessageDefinition} from './plugins/superagent/client/channel-session.jsx';
     import css from './plugins/superagent/client/style.css';
     import hostCss from './plugins/base/client/style.css';
@@ -31,8 +32,8 @@ async function fixture() {
       role:node.source.direction==='inbound'?'user':'assistant',source:node.source,text:node.content[0].text,content:node.content,seq:node.seq,time:node.time}));
     window.renderScenario=async(mode='data',imageCount=0)=>{
       const inputMode=/^(steering|queue|idle)-/.test(mode),idleMode=mode.startsWith('idle-'),stage=mode.split('-')[1],queued=mode.startsWith('queue-');
-      const setup=mode.endsWith('-model-setup');
-      const threadId=mode==='side-model-setup'?'side':inputMode||mode.startsWith('main-')?'main':'channel-thread';
+      const setup=mode.endsWith('-model-setup'), network=mode.endsWith('-network');
+      const threadId=(setup||network)&&mode.startsWith('side-')?'side':inputMode||mode.startsWith('main-')?'main':'channel-thread';
       const replyError=mode==='reply-error'||mode==='main-reply-error';
       const placement=idleMode?'transcript':queued?'queued':'steering';
       const human={id:'human',source:{kind:'user',rpcId:'human-rpc'},content:[{type:'text',text:imageCount===1?'':idleMode?'这是已发送的真实要求':'这是运行中补充的真实要求'}]};
@@ -47,7 +48,8 @@ async function fixture() {
       const ordering=!idleMode&&['mixed','reordered'].includes(stage),second={...human,id:'second',source:{kind:'user',rpcId:'second-rpc'},content:[{type:'text',text:'这是第二条排队要求'}]};
       const inbox=ordering?{'next-turn':stage==='reordered'?[second,human]:[human,second]}:inputMode&&stage==='inbox'?{[queued?'next-turn':'next-step']:[human,{...human,id:'private',source:{kind:'benchgo-task-reply'},content:[{type:'text',text:'PRIVATE_NOTICE'}]}]}:{};
       let Official, ModelSetup, retains=0;
-      const ctx={effect:fn=>fn(),slots:{entries:()=>[],subscribe:()=>()=>{},inject:(_name,fn)=>fn(),register:({name},Component)=>{
+      const composerEntry={component:FixtureComposer,children:{'conversation.input.attachments':{}}};
+      const ctx={effect:fn=>fn(),slots:{entries:name=>name==='conversation.composer.bar'?[composerEntry]:[],subscribe:()=>()=>{},inject:(_name,fn)=>fn(),register:({name},Component)=>{
         if(name==='benchgo.assistant.conversation')Official=Component;
         if(name==='conversation.input.dock')ModelSetup=Component;
         return()=>{};
@@ -57,6 +59,7 @@ async function fixture() {
           return uploads.find(item=>item.attachment.attachmentId===attachmentId).url;
         }},sessions:{retain:()=>{retains++;if(mode==='error')throw Error('offline');return {binding:{session:{getSnapshot:()=>({openState:mode==='settled-error'&&retains===1?'error':'open'})}},ready:mode==='loading'?new Promise(()=>{}):Promise.resolve(),release(){}}}}};
       mountAssistantConversation(ctx);
+      mountComposerNotice(ctx);
       const session={sessionId:'feishu-session',openState:'open',running:inputMode&&!idleMode||mode.startsWith('activity-')||mode==='segments-live',blank:!inputMode,awaitingFirstTurn:!inputMode,pendingSubmissions:inputMode&&stage!=='inbox'&&(!imageCount||stage!=='history')?[{requestId:'human-rpc',placement,text:human.content[0].text,time:1794218400100,
         attachments:uploads.map(({attachment,url})=>({type:'image',value:{name:attachment.name,previewUrl:url}}))}]:[]};
       if(ordering)session.pendingSubmissions=[{requestId:'second-rpc',placement:'queued',text:second.content[0].text,time:1,attachments:[]}];
@@ -69,8 +72,26 @@ async function fixture() {
       const conversation={activeTargets:new Set(),views:new Map([['chat',chat]])};
       const select=value=>selector=>selector(value),noop=()=>{};
       const hooks={useSession:select(session),useConversation:select(conversation),useInput:select({phase:'plain',draft:''}),useProjection:name=>name==='inbox'?inbox:undefined,inputActions:{setDraft:noop,persistDraft:noop}};
+      function FixtureComposer({useSession,useNotices}) {
+        const promptError=useSession(value=>value.promptError), notice=useNotices(value=>value);
+        return <div className={input.root}>
+          {(promptError||notice)&&<span data-host-notice>{promptError?.error.message||notice.text}</span>}
+          <div className={input.card} data-composer-card=''><textarea aria-label='消息草稿' style={{width:'100%',minHeight:76,padding:10,border:0,background:'transparent',color:'inherit',font:'inherit',resize:'none'}}/></div>
+        </div>;
+      }
+      function ComposerFixture() {
+        const [promptError,setPromptError]=useState(null), [notice,setNotice]=useState(null), [phase,setPhase]=useState('plain');
+        window.setPromptError=setPromptError;
+        window.setInputNotice=setNotice;
+        window.setInputPhase=setPhase;
+        const Composer=composerEntry.component;
+        return <Composer useSession={select({...session,promptError})} useNotices={select(notice)} useInput={select({phase})}/>;
+      }
       const renderFactorySlot=(_name,_props,children)=>{
         const View=children.slots.views;
+        if(network)return <div className={native.body} data-conversation-content=''><div className={native.scrollBody} data-conversation-scroll=''>
+          <View {...hooks}/><div className={native.composerSeat} data-composer-seat=''><div className={native.composerStack}><ComposerFixture/></div></div>
+        </div></div>;
         return setup?<div className={native.body} data-conversation-content=''><div className={native.scrollBody} data-conversation-scroll=''><View {...hooks}/><div className={native.composerSeat} data-composer-seat=''><div className={native.composerStack}><div data-slot='conversation.input.dock' style={{display:'contents'}}><div className='cmd-model-empty' data-model-setup-dock=''>Provider setup</div><ModelSetup/></div><div className={input.root}><div className={input.card} data-composer-card=''><textarea aria-label='消息草稿' style={{width:'100%',minHeight:76,padding:10,border:0,background:'transparent',color:'inherit',font:'inherit',resize:'none'}}/></div></div></div></div></div></div>:<View {...hooks}/>;
       };
       const renderSlot=name=>name==='benchgo.assistant.conversation'?<Official {...hooks} renderSlot={()=>null} renderFactorySlot={renderFactorySlot}/>:null;
@@ -92,13 +113,21 @@ async function fixture() {
       window.clearCalls=0;
       const onClear=()=>{window.clearCalls++;return new Promise(resolve=>{window.finishClear=resolve;});};
       const id=++serial;
+      if(network) window.loadRetries=0;
       const SessionProvider=({children})=>children;
       function SetupScenario(){
         const [configured,setConfigured]=useState(false);
         window.setModelConfigured=setConfigured;
         return <AssistantConversation active={false} ctx={ctx} sessionId='feishu-session' threadId={threadId} history={history} api={api} assistantName='BenchGo' SessionProvider={SessionProvider} renderSlot={renderSlot} onOpenResources={noop} onConfigureModel={configured?undefined:()=>document.dispatchEvent(new CustomEvent('fixture:open-models'))}/>;
       }
-      root.render(<ActivityProvider><div key={mode==='history'?'data':mode.startsWith('segments-')?'segments':mode} data-render={id} className='ba-root' style={{height:720,display:'flex',flexDirection:'column',maxWidth:960,margin:'auto'}}><style>{hostCss}{css}</style><header style={{padding:16}}>{threadId==='main'?'BenchGo 主聊天':'feishu · oc_exact'}</header>{setup?<SetupScenario/>:<AssistantConversation active={false} ctx={ctx} sessionId='feishu-session' threadId={threadId} channel={threadId==='channel-thread'} history={history} api={api} assistantName='BenchGo' assistantConfig={{cardMotion:false,cardHtml:'<b>PRIVATE_CUSTOM_CARD</b>'}} SessionProvider={SessionProvider} renderSlot={renderSlot} onRefresh={noop} onOpenResources={noop} onClear={onClear}/>}</div></ActivityProvider>);
+      function NetworkScenario() {
+        const [loadError,setLoadError]=useState('');
+        window.setLoadError=setLoadError;
+        return <AssistantConversation active={false} ctx={ctx} sessionId='feishu-session' threadId={threadId}
+          history={history} api={api} assistantName='BenchGo' SessionProvider={SessionProvider} renderSlot={renderSlot}
+          loadError={loadError} onRetryLoad={()=>{window.loadRetries++;setLoadError('');}} onDismissLoadError={()=>setLoadError('')}/>;
+      }
+      root.render(<ActivityProvider><div key={mode==='history'?'data':mode.startsWith('segments-')?'segments':mode} data-render={id} className='ba-root' style={{height:720,display:'flex',flexDirection:'column',maxWidth:960,margin:'auto'}}><style>{hostCss}{css}</style><header style={{padding:16}}>{threadId==='main'?'BenchGo 主聊天':'feishu · oc_exact'}</header>{setup?<SetupScenario/>:network?<NetworkScenario/>:<AssistantConversation active={false} ctx={ctx} sessionId='feishu-session' threadId={threadId} channel={threadId==='channel-thread'} history={history} api={api} assistantName='BenchGo' assistantConfig={{cardMotion:false,cardHtml:'<b>PRIVATE_CUSTOM_CARD</b>'}} SessionProvider={SessionProvider} renderSlot={renderSlot} onRefresh={noop} onOpenResources={noop} onClear={onClear}/>}</div></ActivityProvider>);
       return id;
     };
     window.renderRetry=(threadId,channel=false)=>{
@@ -152,6 +181,50 @@ async function fixture() {
   const theme=(await Promise.all(['base.css','design-platform.css','focus.css'].map(name=>readFile(join(root,'deepseek-harness/packages/client/ui-theme/src/styles',name),'utf8')))).join('\n');
   return `<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>${theme}${styles}body{margin:0;font:14px/1.6 var(--dsw-font-family);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}</style></head><body><div id='root'></div><script>${script.replaceAll('</script','<\\/script')}</script></body></html>`;
 }
+
+test('chat connection errors dock above the composer and leave its draft editable', { skip: !executablePath && 'Chromium/Edge required' }, async () => {
+  const browser = await chromium.launch({ headless: true, executablePath });
+  try {
+    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    await page.setContent(await fixture());
+    for (const [thread, width] of [['main', 1440], ['side', 390]]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme', dark), width === 390);
+      await page.evaluate(thread => window.renderScenario(thread + '-network'), thread);
+      const draft = page.getByRole('textbox', { name: '消息草稿' });
+      await draft.fill('保留这条草稿');
+      const dock = page.locator('[data-composer-notice-dock][data-tone="error"]');
+      await page.evaluate(() => window.setPromptError({ op: 'send', error: { code: 'gateway/internal', message: 'HTTP 504' } }));
+      assert.match(await dock.getByRole('alert').textContent(), /发送超时，未确认消息是否送达/);
+      const geometry = await dock.evaluate(node => {
+        const notice = node.getBoundingClientRect();
+        const input = node.closest('[data-composer-seat]').querySelector('[data-composer-card]').getBoundingClientRect();
+        return { gap: input.top - notice.bottom, inset: input.width - notice.width, center: (input.left + input.right - notice.left - notice.right) / 2 };
+      });
+      assert(Math.abs(geometry.gap) < 1 && geometry.inset >= 20 && Math.abs(geometry.center) < 1, JSON.stringify(geometry));
+      assert.equal(await page.locator('[data-host-notice]').count(), 0);
+      assert.equal(await dock.getByRole('button', { name: '重试加载' }).count(), 0);
+      await dock.getByRole('button', { name: '关闭错误提示' }).click();
+      await dock.waitFor({ state: 'detached' });
+      await page.evaluate(() => window.setInputNotice({ level: 'error', text: 'Failed to fetch', seq: 1 }));
+      assert.match(await dock.getByRole('alert').textContent(), /连接失败/);
+      assert.equal(await page.locator('[data-host-notice]').count(), 0);
+      await page.evaluate(() => window.setInputPhase('sending'));
+      await dock.waitFor({ state: 'detached' });
+      await page.evaluate(() => { window.setInputPhase('plain'); window.setLoadError('Failed to fetch'); });
+      assert.match(await dock.getByRole('alert').textContent(), /聊天连接失败/);
+      await dock.getByRole('button', { name: '重试加载' }).click();
+      await dock.waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => window.loadRetries), 1);
+      assert.equal(await draft.inputValue(), '保留这条草稿');
+      await page.evaluate(() => window.setPromptError({ op: 'send', error: { code: 'session/writer-held', message: 'Session in use' } }));
+      assert.equal(await page.locator('[data-host-notice]').textContent(), 'Session in use');
+      assert.equal(await dock.count(), 0);
+    }
+  } finally {
+    await browser.close();
+  }
+});
 
 test('model setup stays attached to the native composer and leaves its draft intact', { skip: !executablePath && 'Chromium/Edge is required' }, async () => {
   const html = await fixture(), browser = await chromium.launch({ headless: true, executablePath });

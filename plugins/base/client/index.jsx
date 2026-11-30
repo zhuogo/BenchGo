@@ -17,6 +17,7 @@ import css from './style.css';
 import chatTypographyCss from '../../shared/client/chat-typography.css';
 import { UIIcon } from './iconsax.jsx';
 import { mountModelPicker, mountNativeActivity } from './model-picker.jsx';
+import { mountComposerNotice } from './composer-notice.jsx';
 import { moduleSource, startModuleLifecycle } from './modules.mjs';
 import { mountProviderSettings } from './provider-settings.jsx';
 import { ResourceCreationDialog, RemoteProjectConnection } from './resource-creation.jsx';
@@ -166,6 +167,7 @@ function mountBaseUi(ctx, onFirstProjects) {
   mountUsageStyle(ctx);
   mountUpdatesStyle(ctx);
   mountModelPicker(ctx);
+  mountComposerNotice(ctx);
   mountProviderSettings(ctx);
   mountMediaSettings(ctx);
   mountDiagnosticsSettings(ctx);

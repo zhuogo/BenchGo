@@ -26,6 +26,20 @@
 
 .bg-model-setup-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
+.bg-model-setup[data-tone="error"] {
+  --bg-model-setup-accent: var(--dsw-alias-state-error-primary, #b42318);
+  --bg-model-setup-line: color-mix(in srgb, var(--bg-model-setup-accent) 30%, var(--dsw-alias-border-l2, #e6e6e6));
+  --bg-model-setup-background: color-mix(in srgb, var(--bg-model-setup-accent) 7%, var(--dsw-specific-input-major, #fff));
+}
+
+.bg-chat-composer { display: contents; }
+
+[data-composer-seat] :has(> .bg-chat-composer > [data-tone="error"]) [data-model-setup-dock] {
+  border-bottom: 1px solid var(--bg-model-setup-line, var(--dsw-alias-border-l2, #e6e6e6));
+  border-radius: 8px;
+  margin-bottom: 0;
+}
+
 .bg-model-setup .bg-model-setup-action {
   flex: none;
   min-height: 28px;

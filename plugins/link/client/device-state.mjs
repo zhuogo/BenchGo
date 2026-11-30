@@ -10,6 +10,9 @@ export function deviceIcon(device) {
 export function deviceKind(device) { return device?.kind === 'local' ? '本机' : ({ computer: '电脑', mobile: '移动设备', server: '服务器', devices: '设备' })[deviceIcon(device)]; }
 export function jobFinished(job) { return ['ready', 'done', 'completed', 'succeeded', 'success', 'failed', 'error', 'cancelled'].includes(job?.state); }
 export function jobFailed(job) { return ['failed', 'error'].includes(job?.state); }
+export function isTerminalJobResponse(job, jobId) {
+  return typeof jobId === 'string' && jobId.length > 0 && job?.id === jobId && jobFinished(job);
+}
 export function sshInput(form) {
   const port = Number(form.port);
   if (!form.host.trim() || !form.username.trim()) throw new Error('请填写服务器地址和用户名');

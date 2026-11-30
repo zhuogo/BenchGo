@@ -41,7 +41,7 @@ export function SessionMascotFrame({ hero, children }) {
     if (!hero) { setAnchor(null); return; }
     const findAnchor = () => {
       const card = frame.current?.querySelector('[data-composer-card]');
-      const dock = card?.closest('[data-composer-seat]')?.querySelector('[data-model-setup-dock]');
+      const dock = card?.closest('[data-composer-seat]')?.querySelector('[data-composer-notice-dock]');
       setAnchor(dock ?? card ?? null);
     };
     findAnchor();

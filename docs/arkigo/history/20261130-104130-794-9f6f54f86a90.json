@@ -1,0 +1,42 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T10:41:30.794Z",
+  "by": "codex",
+  "reason": "回写语音超时来源、界面提示和定向测试结果",
+  "base": "810a97453a11",
+  "result": "9f6f54f86a90",
+  "changes": [
+    {
+      "op": "update",
+      "id": "voice.timeout-feedback",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "voice.timeout-feedback",
+        "type": "rule",
+        "title": "通话按失败来源显示提示",
+        "summary": "模型重试期间通话保持进行，语音设置刷新失败留在设置，通话或记录读取超时显示相应的中文提示。",
+        "parent": "voice",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "供应商重试期间保留通话状态，终止的模型回复按对话层归属提示。后台语音设置读取失败只影响配置读取。实际的通话操作和记录读取超时使用对应的提示，保留已经捕获的文字。",
+          "when": "原会话模型请求重试，或语音界面收到超时。"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "voice.timeout-feedback-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.timeout-feedback-check",
+        "to": "voice.timeout-feedback",
+        "type": "verifies"
+      }
+    }
+  ]
+}

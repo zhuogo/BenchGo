@@ -29,13 +29,14 @@ export function conversationModelFailure(reason, route) {
   const code = Object.hasOwn(modelFailures, chosen) ? chosen : 'MODEL_ERROR';
   const text = typeof source.message === 'string' ? source.message : '';
   const prefixStatus = /^(?:HTTP\s+)?([45]\d{2})(?:\s|:|$)/iu.exec(text)?.[1];
-  const status = Number.isInteger(source.status) && source.status >= 400 && source.status <= 599 ? source.status : prefixStatus ? Number(prefixStatus) : undefined;
+  const providerStatus = /^[^\r\n{]{1,128} API error \(([45]\d{2})\):/iu.exec(text)?.[1];
+  const status = Number.isInteger(source.status) && source.status >= 400 && source.status <= 599 ? source.status : Number(prefixStatus || providerStatus) || undefined;
   const requestId = typeof source.requestId === 'string' ? source.requestId
     : /["']request_id["']\s*:\s*["']([a-zA-Z0-9._:-]{1,128})["']/u.exec(text)?.[1];
   const safeRequestId = typeof requestId === 'string' && /^[a-zA-Z0-9._:-]{1,128}$/u.test(requestId) ? requestId : undefined;
   const failure = { kind, code, ...(status ? { status } : {}), ...(safeRequestId ? { requestId: safeRequestId } : {}),
     providerId: route.providerId, model: route.model };
-  const label = modelFailures[code] || '通话模型请求失败，请检查所选供应商与模型';
+  const label = status === 504 ? modelFailures.TIMEOUT : modelFailures[code] || '通话模型请求失败，请检查所选供应商与模型';
   return Object.assign(new VoiceError(`${label}（${code}${status ? '，HTTP ' + status : ''}）`, status || 502), { code, failure });
 }
 

@@ -31,6 +31,14 @@ test('模型失败只公开已知分类和已验证的事实，未知错误不�
   }
 });
 
+test('RouterGo 504 is reported as a model response timeout with its diagnostic status', () => {
+  const route = { providerId: 'routergo', model: 'deepseek-flash' };
+  const failure = conversationModelFailure({ kind: 'error', failure: { code: 'SERVER',
+    message: 'routergo API error (504): {"code":"timeout","message":"signal timed out","request_id":"provider-504"}' } }, route);
+  assert.equal(failure.message, '通话模型响应超时，请稍后再试（SERVER，HTTP 504）');
+  assert.deepEqual(failure.failure, { kind: 'error', code: 'SERVER', status: 504, requestId: 'provider-504', ...route });
+});
+
 test('关闭思考检查拒绝适配器映射，配置状态保留明确失败原因', async () => {
   const route = { providerId: 'routergo', model: 'deepseek-v4.1-flash' }, requests = [];
   const store = { value: { conversation: route, asr: {}, tts: {} }, snapshot() { return publicConfig(this.value); } };

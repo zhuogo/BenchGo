@@ -1,3 +1,5 @@
+import { isTerminalJobResponse } from './device-state.mjs';
+
 const native = () => typeof window !== 'undefined' && window.LinkNative;
 let sequence = 0;
 const pending = new Map();
@@ -19,7 +21,8 @@ if (typeof window !== 'undefined') window.__linkNativeResult = (id, value) => {
       result = typeof envelope.body === 'string' ? JSON.parse(envelope.body) : envelope.body;
       if (!envelope.ok || envelope.status >= 400) throw new Error(result?.error || `连接服务返回 HTTP ${envelope.status}`);
     }
-    if (result?.error) request.reject(new Error(result.error)); else request.resolve(result);
+    if (result?.error && !isTerminalJobResponse(result, request.jobId)) throw new Error(result.error);
+    request.resolve(result);
   } catch (error) { request.reject(error); }
 };
 export const isNative = () => Boolean(native());
@@ -83,9 +86,10 @@ export function nativeDeviceCall(action, args = {}) {
   const bridge = native();
   if (!bridge?.deviceCall) return Promise.reject(new Error('请更新客户端以管理多台设备'));
   const id = `device-${Date.now()}-${++sequence}`;
+  const jobId = action === 'job' ? args.jobId || args.targetId : undefined;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { pending.delete(id); reject(new Error('设备操作超时，请重试')); }, 30000);
-    pending.set(id, { resolve, reject, timer });
+    pending.set(id, { resolve, reject, timer, jobId });
     try { bridge.deviceCall(JSON.stringify({ ...args, action, ...(args.id === undefined ? {} : { operationId: args.id }), id })); }
     catch (error) { pending.delete(id); clearTimeout(timer); reject(error); }
   });

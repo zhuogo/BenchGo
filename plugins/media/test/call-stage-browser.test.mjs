@@ -27,6 +27,7 @@ async function fixture() {
         window.requests.push(options.before||'latest');
         if(scenario==='loading')return new Promise(()=>{});
         if(scenario==='error')throw Error('连接暂时不可用');
+        if(scenario==='timeout')throw Error('signal timed out');
         if(options.before)return {items:[{id:'older',role:'user',text:'这是更早的一次通话。',callId:'old',requestId:'old'}],hasMore:false};
         return {items:['empty','live'].includes(scenario)?[]:scenario==='native'?[{...user,id:'durable-user',sourceId:'user:one'},{...assistant,sourceId:'assistant:1:0'}]:[{...user,id:'durable-user'},assistant],hasMore:scenario==='data',nextBefore:20};
       }};
@@ -35,7 +36,9 @@ async function fixture() {
     };
   ` }, bundle: true, write: false, outdir: join(root, 'artifacts/unused-call-stage'), format: 'iife', jsx: 'automatic',
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
-    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
+    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')),
+      '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
+      '@deepseek-ai/dsh-client-ui-primitives/client': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' }, define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const script = result.outputFiles.find(file => file.path.endsWith('.js')).text;
   const css = (await readFile(new URL('../client/style.css', import.meta.url), 'utf8')) + result.outputFiles.filter(file=>file.path.endsWith('.css')).map(file=>file.text).join('\n');
@@ -51,7 +54,7 @@ test('call stage renders four record states, theme, mobile, audio levels and usa
     const html = await fixture(); await page.route('**/*', route => route.request().url() === 'http://localhost/' ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort()); await page.goto('http://localhost/');
     for (const width of [1440, 390]) for (const dark of [false, true]) {
       await page.setViewportSize({ width, height: 800 }); await page.evaluate(dark => document.documentElement.dataset.dark = dark, dark);
-      for (const scenario of ['empty', 'loading', 'error', 'data']) {
+      for (const scenario of ['empty', 'loading', 'error', 'timeout', 'data']) {
         await page.evaluate(scenario => window.renderScenario(scenario), scenario);
         await page.getByRole('dialog').waitFor();
         await settleAnimations(page);
@@ -60,6 +63,10 @@ test('call stage renders four record states, theme, mobile, audio levels and usa
         if (scenario === 'loading') await page.getByText('正在读取语音记录…').waitFor();
         if (scenario === 'empty') await page.getByText('对话从这里开始').waitFor();
         if (scenario === 'error') { await page.getByText('连接暂时不可用').waitFor(); await page.getByRole('button', { name: '重新加载', exact: true }).click(); }
+        if (scenario === 'timeout') {
+          await page.getByText('读取语音记录超时，请重新加载').waitFor();
+          assert.equal(await page.getByText('signal timed out', { exact: true }).count(), 0);
+        }
         if (scenario === 'data') {
           await page.getByText(userText, { exact: true }).waitFor();
           assert.equal(await page.getByText(userText, { exact: true }).count(), 1);
@@ -174,7 +181,7 @@ test('direct call explains the wait only while the session model is thinking', {
     await page.evaluate(() => window.patchCall({ phase: 'thinking' })); await settings.click();
     assert.deepEqual(await page.evaluate(() => window.actions), ['settings']);
     await page.evaluate(() => { window.settingsUnavailable = true; }); await settings.click();
-    assert.equal((await hint.innerText()).replace(/\s+/g, ''), reason + '请从侧栏设置→媒体→语音打开配置。'); assert.equal(await settings.count(), 0);
+    assert.equal((await hint.innerText()).replace(/\s+/g, ''), reason + '请打开设置→媒体→语音。'); assert.equal(await settings.count(), 0);
     // A downgrade that settings cannot resolve is explained without the shortcut.
     const unsupported = '子 Agent 会话未启用通话交接，请从原工作会话进入';
     await render({ ...direct, conversationConfigurable: false, conversationReason: unsupported }, '正在想一想');

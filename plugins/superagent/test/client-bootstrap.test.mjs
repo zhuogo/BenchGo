@@ -81,16 +81,17 @@ test('assistant conversation retains the official composer without a replacement
 });
 
 test('Router composer uses steering for every send gesture and preserves the official composer', () => {
-  let home = { channel: false };
-  const conversation = load('../client/conversation.jsx', { react: {
-    createContext: () => ({}), createElement: (component, props) => ({ component, props }),
-    useContext: () => home, useMemo: read => read(),
+  let options = { submitMode: 'steer' };
+  const conversation = load('../../base/client/composer-notice.jsx', { react: {
+    createContext: () => ({}), createElement: (component, props, ...children) => ({ component, props, children }),
+    useContext: () => options, useMemo: read => read(), useCallback: callback => callback,
+    useLayoutEffect() {}, useState: initial => [initial, () => {}],
   } });
   const OfficialComposer = () => {};
   const entry = { component: OfficialComposer, children: { 'conversation.input.attachments': {} } };
   const effects = [], entries = [];
   let changed;
-  conversation.mountAssistantConversation({
+  conversation.mountComposerNotice({
     effect: effect => effects.push(effect),
     slots: { entries: () => entries, subscribe: (_name, callback) => { changed = callback; return () => {}; } },
   });
@@ -99,17 +100,19 @@ test('Router composer uses steering for every send gesture and preserves the off
   changed();
   const calls = [];
   const keyboard = { submit: (...args) => calls.push(args) };
-  const props = { keyboard, useBusyEnter: select => select('queue') };
-  const router = entry.component(props);
+  const empty = select => select(undefined);
+  const props = { keyboard, useBusyEnter: select => select('queue'), useSession: empty, useInput: empty, useNotices: empty };
+  const renderComposer = () => entry.component(props).children[1];
+  const router = renderComposer();
   assert.equal(router.component, OfficialComposer);
   assert.equal(router.props.useBusyEnter(value => value), 'steer');
   router.props.keyboard.submit('queue', 'enter');
   router.props.keyboard.submit('steer', 'click');
   assert.deepEqual(calls, [['steer', 'enter'], ['steer', 'click']]);
-  home = { channel: true };
-  assert.equal(entry.component(props).props.keyboard, keyboard);
-  home = null;
-  assert.equal(entry.component(props).props.useBusyEnter(value => value), 'queue');
+  options = {};
+  assert.equal(renderComposer().props.keyboard, keyboard);
+  options = null;
+  assert.equal(renderComposer().props.useBusyEnter(value => value), 'queue');
   dispose();
   assert.equal(entry.component, OfficialComposer);
 });

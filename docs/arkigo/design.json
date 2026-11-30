@@ -59,14 +59,14 @@
     {
       "id": "assistant.chat-connection-error",
       "type": "rule",
-      "title": "聊天连接失败居中显示",
-      "summary": "无法打开聊天时，在聊天区域中央提供失败提示和重新连接入口。",
+      "title": "聊天连接和超时提示",
+      "summary": "聊天打开后，提交、停止请求和总助手加载的连接故障沿用模型配置提示条。无可用输入框时在聊天区居中提供重新连接。",
       "parent": "assistant",
       "status": "accepted",
       "origin": "user",
       "body": {
-        "constraint": "提示及重试操作显示在聊天区域中央，已打开的聊天遇到局部加载错误时保留现有内容。",
-        "when": "SuperAgent 主聊或旁聊无法建立会话连接。"
+        "constraint": "提示条贴住输入框上沿，左右内收。提交失败保留草稿，结果未确认时提示送达状态。总助手可重试加载。首次连接失败可在聊天区中央重连。",
+        "when": "打开聊天失败，或已打开的聊天出现连接失败、超时或局部加载错误。"
       },
       "sources": [
         {
@@ -76,25 +76,29 @@
         {
           "kind": "file",
           "ref": "docs/06-superagent/对话交互.md"
+        },
+        {
+          "kind": "conversation",
+          "ref": "用户要求超时和连接失败沿用贴在输入框上沿且更窄的模型配置提示。"
         }
       ],
       "implementation": {
         "evidence": [
           {
-            "checkedAt": "2026-11-29T05:00:17.845Z",
-            "hash": "b73bffee3e5bcf2e04e1b1d9305e1a9b13029d6b0ab295e3375c313eb7d29a28",
-            "path": "plugins/superagent/client/chat-notice.jsx",
-            "symbol": "ChatConnectionState"
+            "checkedAt": "2026-11-30T11:32:40.149Z",
+            "hash": "431c22b0ac8176ce636942842c29f991510774f6575bee7790a596801eb116a5",
+            "path": "plugins/base/client/composer-notice.jsx",
+            "symbol": "mountComposerNotice"
           },
           {
-            "checkedAt": "2026-11-29T05:00:17.845Z",
-            "hash": "f58a2329e504c89a681a5efbe42cb7a9f7a0cd0ccc173571cf5ab64bfa65bca1",
-            "path": "plugins/superagent/client/index.jsx",
-            "symbol": "AssistantPage"
+            "checkedAt": "2026-11-30T11:32:40.149Z",
+            "hash": "90a510815909b0f7cd2ed32e89740aa9a110be6d34bac968f8f86eb58e5bf037",
+            "path": "plugins/shared/client/model-setup-notice.jsx",
+            "symbol": "ComposerNotice"
           },
           {
-            "checkedAt": "2026-11-29T05:00:17.845Z",
-            "hash": "60d30085135b08fb5bf89eb9529511d3cbebb1ea5e1b4d4eda050d29b7a68aa5",
+            "checkedAt": "2026-11-30T11:32:40.149Z",
+            "hash": "847519b2ef50438ac94914a56545c63325b13128859ec986c867416f3b07c9d1",
             "path": "plugins/superagent/client/conversation.jsx",
             "symbol": "AssistantConversation"
           }
@@ -106,20 +110,21 @@
       "id": "assistant.chat-opening-check",
       "type": "acceptance",
       "title": "聊天配置提示和连接失败布局",
-      "summary": "桌面与窄屏校验输入框上的模型提示及居中的重试入口。",
+      "summary": "桌面与窄屏校验输入框上沿的配置和错误提示，以及首次连接的重试入口。",
       "parent": "assistant",
       "status": "accepted",
       "origin": "user",
       "body": {
         "then": [
           "吉祥物动效与配置入口分开，配置入口可点击。",
-          "主聊与旁聊的提示贴在输入框上沿，配置生效后消失，输入草稿保留。",
-          "无法连接时提示组在聊天区居中，重连成功后恢复对话。"
+          "主聊与旁聊的配置和连接错误提示位于输入框上沿，提示条比输入框窄。",
+          "超时和断连用中文提示，关闭或重新加载后草稿保留，加载重试只恢复读取。",
+          "首次无法连接时提示在聊天区居中，重连成功后恢复对话。"
         ],
-        "when": "打开无可用模型的新会话、未配置身份模型的主聊与旁聊，或模拟聊天连接失败。"
+        "when": "打开无可用模型的新会话或未配置身份模型的总助手聊天，或模拟首次连接、发送和加载失败。"
       },
       "verification": {
-        "checkedAt": "2026-11-29T05:00:17.845Z",
+        "checkedAt": "2026-11-30T11:32:40.149Z",
         "evidence": [
           {
             "kind": "file",
@@ -134,7 +139,7 @@
             "ref": "plugins/superagent/test/chat-opening-browser.test.mjs"
           }
         ],
-        "note": "基础层模型选择器与吉祥物浏览器回归 2 项通过。SuperAgent 聊天浏览器与界面回归 59 项通过，追加验证点击重新连接后恢复聊天。覆盖桌面与窄屏、明暗主题、提示条与动效间距、设置跳转、草稿保留和失败居中。安装版桌面受本地版本差异影响，未同步本次重建产物。",
+        "note": "浏览器回归验证桌面和 390px 窄屏、贴合与宽度、草稿保留、HTTP 504 与 Failed to fetch 提示、加载重试、配置入口和首次重连。源码产物已重建，安装版桌面因插件版本不一致未同步。",
         "status": "passed"
       }
     },
@@ -879,20 +884,26 @@
       "implementation": {
         "evidence": [
           {
-            "checkedAt": "2026-11-28T13:01:59.097Z",
-            "hash": "0cf42caf37150745c975cd061732f845633205fcf2276891bf393bad4c250d74",
-            "path": "plugins/superagent/client/conversation.jsx",
-            "symbol": "mountAssistantConversation"
+            "checkedAt": "2026-11-30T11:33:42.570Z",
+            "hash": "431c22b0ac8176ce636942842c29f991510774f6575bee7790a596801eb116a5",
+            "path": "plugins/base/client/composer-notice.jsx",
+            "symbol": "withComposerNotice"
           },
           {
-            "checkedAt": "2026-11-28T13:01:59.097Z",
+            "checkedAt": "2026-11-30T11:33:42.570Z",
+            "hash": "847519b2ef50438ac94914a56545c63325b13128859ec986c867416f3b07c9d1",
+            "path": "plugins/superagent/client/conversation.jsx",
+            "symbol": "AssistantConversation"
+          },
+          {
+            "checkedAt": "2026-11-30T11:33:42.570Z",
             "hash": "5dbe8f540eef493567f600f4f01e14838888487f38bc9724be8b2533004e5f3d",
             "path": "plugins/superagent/src/engine.mjs",
             "symbol": "nativePrompt"
           },
           {
-            "checkedAt": "2026-11-28T13:01:59.097Z",
-            "hash": "e46bb7c4522cf6f7788dfc7363891520d252ccaadaca9f10a7bd02dc2268e666",
+            "checkedAt": "2026-11-30T11:33:42.570Z",
+            "hash": "60c13621b7ba7f65b71ada12f7cb6fc6d31debe16d6ad71318ab5360688114d3",
             "path": "plugins/superagent/src/router-session-setup.mjs",
             "symbol": "createRouterSessionSetup"
           }
@@ -1518,6 +1529,76 @@
           "symbol": "定向命令、执行事实与恢复"
         }
       ]
+    },
+    {
+      "id": "assistant.state-recovery",
+      "type": "rule",
+      "title": "SuperAgent 状态文件崩溃恢复",
+      "summary": "状态和配置刷盘后原子发布，启动时从有效副本恢复损坏主文件。",
+      "parent": "assistant",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "启动保留有效主文件。主文件损坏时保留原件，并从通过校验的副本恢复。恢复的未确认请求先核对官方会话，避免自动重放。无有效副本时报告具体文件。",
+        "when": "SuperAgent 启动或保存配置、逻辑会话映射与收件状态。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "用户要求 SuperAgent 在突然重启造成状态损坏后自动修复。"
+        },
+        {
+          "kind": "file",
+          "ref": "docs/06-superagent/服务契约.md"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-30T09:49:21.630Z",
+            "hash": "9b13b18815735ed42bc2b69357c6abe3e54e0bcad5ee9fc21884ec83c344ee92",
+            "path": "plugins/superagent/src/durable-json.mjs"
+          },
+          {
+            "checkedAt": "2026-11-30T09:49:21.630Z",
+            "hash": "89b1bf2b6d49e76f5e94cb02fd7fdff2e934461e8885456ea4f6e74839f48daf",
+            "path": "plugins/superagent/src/store.mjs",
+            "symbol": "createAssistantStore"
+          }
+        ],
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "assistant.state-recovery-check",
+      "type": "acceptance",
+      "title": "异常重启后恢复配置与原会话",
+      "summary": "模拟主文件损坏与丢失，核对副本恢复和收件状态。",
+      "parent": "assistant",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "given": [
+          "已经保存模型、主旁聊和收件记录。"
+        ],
+        "then": [
+          "基于有效副本恢复原配置和会话。",
+          "保留损坏字节，收件状态不明时先核对。",
+          "无有效副本时给出具体文件诊断。"
+        ],
+        "when": "主文件被截断、变成全零或丢失，随后启动 SuperAgent。"
+      },
+      "verification": {
+        "checkedAt": "2026-11-30T09:49:21.630Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/store.test.mjs"
+          }
+        ],
+        "note": "SuperAgent 存储、Router 恢复和消息收件定向测试 42 项通过，覆盖全零、截断、配置丢失、无有效副本与未来版本。",
+        "status": "passed"
+      }
     },
     {
       "id": "assistant.stop-reply",
@@ -2719,6 +2800,42 @@
       }
     },
     {
+      "id": "link.manage.update-failure",
+      "type": "acceptance",
+      "title": "服务器更新失败可见并恢复操作",
+      "summary": "设备中心根据服务器返回的任务终态结束加载。",
+      "parent": "link.manage",
+      "status": "accepted",
+      "origin": "code",
+      "body": {
+        "given": [
+          "已从设备中心发起服务器插件更新"
+        ],
+        "then": [
+          "匹配当前任务的失败终态显示服务器返回的原因，停止轮询并恢复操作按钮",
+          "查询失败时继续重试"
+        ],
+        "when": "Web 或 Android 查询任务状态"
+      },
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "plugins/link/client/device-center.jsx"
+        }
+      ],
+      "verification": {
+        "checkedAt": "2026-11-30T07:16:08.926Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/link/test/device-center-ui.test.mjs"
+          }
+        ],
+        "note": "设备中心与管理 API 定向测试共 47 项通过。回归测试经 Web 请求与 Android 桥接验证查询失败重试、任务失败停止轮询与恢复操作。",
+        "status": "passed"
+      }
+    },
+    {
       "id": "link.resources",
       "type": "interface",
       "title": "共享设备资源与执行接口",
@@ -2958,20 +3075,20 @@
       "implementation": {
         "evidence": [
           {
-            "checkedAt": "2026-11-29T05:00:17.845Z",
-            "hash": "cc797aee92f4251315f575bba1e0d750925cd4c736323236094088357f9f376e",
+            "checkedAt": "2026-11-30T11:32:40.149Z",
+            "hash": "90a510815909b0f7cd2ed32e89740aa9a110be6d34bac968f8f86eb58e5bf037",
             "path": "plugins/shared/client/model-setup-notice.jsx",
             "symbol": "ModelSetupNotice"
           },
           {
-            "checkedAt": "2026-11-29T05:00:17.845Z",
-            "hash": "82a4bbca89f3daba3b1ef47d8f4269cdead5d37bd7096958c6d08b1410a3392b",
+            "checkedAt": "2026-11-30T11:32:40.149Z",
+            "hash": "7ab5f5c4096b53f192eada478497c311bd5e17bfb9ba60e2858b194d81fd50cb",
             "path": "plugins/base/client/session-mascot.jsx",
             "symbol": "SessionMascotFrame"
           },
           {
-            "checkedAt": "2026-11-29T05:00:17.845Z",
-            "hash": "60d30085135b08fb5bf89eb9529511d3cbebb1ea5e1b4d4eda050d29b7a68aa5",
+            "checkedAt": "2026-11-30T11:32:40.149Z",
+            "hash": "847519b2ef50438ac94914a56545c63325b13128859ec986c867416f3b07c9d1",
             "path": "plugins/superagent/client/conversation.jsx",
             "symbol": "ModelSetupDock"
           }
@@ -5261,6 +5378,82 @@
       }
     },
     {
+      "id": "voice.timeout-feedback",
+      "type": "rule",
+      "title": "通话按失败来源显示提示",
+      "summary": "模型重试期间通话保持进行，语音设置刷新失败留在设置，通话或记录读取超时显示相应的中文提示。",
+      "parent": "voice",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "供应商重试期间保留通话状态，终止的模型回复按对话层归属提示。后台语音设置读取失败只影响配置读取。实际的通话操作和记录读取超时使用对应的提示，保留已经捕获的文字。",
+        "when": "原会话模型请求重试，或语音界面收到超时。"
+      },
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-30T10:41:30.794Z",
+            "hash": "54d80c0689049ec019ced9cf0eba75d8a8df6c6b56f53cc38f3a839b9ce4df8e",
+            "path": "plugins/media/client/controller.mjs",
+            "symbol": "createVoiceController"
+          },
+          {
+            "checkedAt": "2026-11-30T10:41:30.794Z",
+            "hash": "ab2ace31f14e6137886e636810b78e58755d4c14fc9173fb0ef33b1c6f8ddcd1",
+            "path": "plugins/media/client/call-stage.jsx",
+            "symbol": "CallStage"
+          },
+          {
+            "checkedAt": "2026-11-30T10:41:30.794Z",
+            "hash": "a5ee094ca30891dfa6e0e0ad3bd442821ec87330663bc1b174c9b387399bbb71",
+            "path": "plugins/media/src/conversation-model.mjs",
+            "symbol": "conversationModelFailure"
+          }
+        ],
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "voice.timeout-feedback-check",
+      "type": "acceptance",
+      "title": "模拟 504 重试与通话超时",
+      "summary": "验证模型重试期间通话继续，语音界面只提示相应操作的超时。",
+      "parent": "voice",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "given": [
+          "通话已建立，RouterGo 对原会话模型请求返回 HTTP 504。"
+        ],
+        "then": [
+          "模型重试期间通话保持进行。",
+          "后台读取语音设置超时只影响设置。",
+          "通话连接和语音记录读取超时各显示对应的中文提示。",
+          "通话交互模型最终返回 504 时说明模型响应超时，并保留 HTTP 状态供排查。"
+        ],
+        "when": "原会话重试，或语音界面随后遇到实际请求超时。"
+      },
+      "verification": {
+        "checkedAt": "2026-11-30T10:41:30.794Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/media/test/controller.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/media/test/conversation-model.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/media/test/call-stage-browser.test.mjs"
+          }
+        ],
+        "note": "语音控制器、模型、通话、呈现和事件订阅测试 155 项通过，通话界面与语音设置浏览器测试 12 项通过。桌面安装插件版本不同，未做实际通话验收。",
+        "status": "passed"
+      }
+    },
+    {
       "id": "workbench",
       "type": "module",
       "title": "工作台与 Agent",
@@ -5591,6 +5784,71 @@
         ],
         "note": "三个定向测试文件共七项通过，覆盖两种顶部布局的触屏点按、打开设备中心的原生消息、键盘焦点与背景隔离。网页产物已构建。未连接 Android 真机，未核对实际手机显示。",
         "status": "passed"
+      }
+    },
+    {
+      "id": "workbench.base.native-activity-check",
+      "type": "acceptance",
+      "title": "???????????",
+      "summary": "Verify the composer dock across desktop and narrow layouts.",
+      "parent": "workbench.base",
+      "status": "accepted",
+      "origin": "code",
+      "body": {
+        "given": [
+          "A native session reports activity."
+        ],
+        "then": [
+          "Use the themed, centered activity panel while running.",
+          "Remove the activity panel on completion."
+        ],
+        "when": "Render desktop and narrow layouts and then report completion."
+      },
+      "verification": {
+        "checkedAt": "2026-11-30T09:55:54.532Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/model-picker-browser.test.mjs"
+          }
+        ],
+        "note": "The Playwright model picker fixture passed at desktop and 320 px, and the activity dock disappeared on completion.",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "workbench.base.native-activity-dock",
+      "type": "rule",
+      "title": "运行中的原生工具活动贴合输入框",
+      "summary": "原生工具活动采用输入框上方的状态区域，结束后收起。",
+      "parent": "workbench.base",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "活动区域随输入框宽度居中，当前状态与列表采用工作台主题样式。会话结束后收起。",
+        "when": "本机会话收到原生工具活动。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "用户指出左下角 Codex 活动显示成纯文本。"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-30T09:49:21.630Z",
+            "hash": "e70e379e784fc5ab2917b6a118b53a34e9f69153977f9ee80d668e461cd7cc43",
+            "path": "plugins/base/client/model-picker.jsx",
+            "symbol": "NativeActivity"
+          },
+          {
+            "checkedAt": "2026-11-30T09:49:21.630Z",
+            "hash": "81304ace96ceca6df8c1c373d5a772c5f48519dc4ad101298564c90a878ddd4c",
+            "path": "plugins/base/client/model-picker.css"
+          }
+        ],
+        "status": "implemented"
       }
     },
     {
@@ -6117,36 +6375,40 @@
       "status": "accepted",
       "origin": "user",
       "body": {
-        "constraint": "右侧浏览器提供瞄准按钮。桌面指针位于浏览器面板时可按 Ctrl+E 开关选取，Esc 退出。支持直接选择普通网页主文档的元素，命中同源 iframe（包括 srcdoc）时继续定位其中的元素。通过所属会话的草稿服务插入紧凑的单行标签，长元素名省略，悬停可查看完整名称和定位信息。插入后聚焦草稿，光标落在标签后，可直接继续输入。引用保留页面、iframe 链和定位信息。使用 SelfGo /fde/info 验证。"
+        "constraint": "右侧浏览器提供瞄准按钮。桌面指针位于浏览器面板时可按 Ctrl+E 开关选取，Esc 退出。支持直接选择普通网页主文档的元素，命中同源 iframe（包括 srcdoc）时继续定位其中的元素。通过所属会话的草稿服务插入紧凑的单行标签，长元素名省略，悬停可查看完整名称和定位信息。插入后聚焦草稿，光标落在标签后，可直接继续输入。引用保留页面、iframe 链和定位信息。使用 SelfGo /fde/info 验证。已发送消息和历史消息继续在正文中显示相同的单行网页元素标签，悬停查看定位信息。消息正文和发给模型的定位信息保持完整。"
       },
       "sources": [
         {
           "kind": "conversation",
           "ref": "2026-11-29 用户要求"
+        },
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户要求已发送消息气泡内联显示网页元素标签"
         }
       ],
       "implementation": {
         "evidence": [
           {
-            "checkedAt": "2026-11-30T02:18:23.962Z",
-            "hash": "059795d82f297ae817ebb7607302ab83f5c66016a001474a141a421cbfa53074",
+            "checkedAt": "2026-11-30T08:17:24.713Z",
+            "hash": "a548e2bad87c777888e8e28e27c080f00c80155169b4d8ee4a9355f65cbf7230",
             "path": "plugins/base/workbench/client/browser-picker.jsx",
-            "symbol": "BrowserPicker"
+            "symbol": "mountBrowserPicker"
           },
           {
-            "checkedAt": "2026-11-30T02:18:23.962Z",
-            "hash": "88d0f54ce1c956c65d1a1409e9ec94a72ba6863618b145729c4a2d077fb33dfd",
-            "path": "plugins/base/workbench/client/browser-picker.css",
-            "symbol": "data-bg-browser-quote"
-          },
-          {
-            "checkedAt": "2026-11-30T02:18:23.962Z",
-            "hash": "d4281fcb5f42be4077c3b9de5d18242382f1e9b0f52b68b2e190f148a80b88b4",
+            "checkedAt": "2026-11-30T08:17:24.713Z",
+            "hash": "6055dfbf66dc0a247f2c6f069bfb4cb8dc99686cd9136d8d4b35bac209ee34fe",
             "path": "plugins/base/workbench/client/browser-element.mjs",
-            "symbol": "browserElementAt"
+            "symbol": "browserQuoteRule"
+          },
+          {
+            "checkedAt": "2026-11-30T08:17:24.713Z",
+            "hash": "9cd4d36784e60f1728b7eb3b41b64c4229b93b54c8adae779252a62ebb9c571c",
+            "path": "plugins/base/workbench/client/browser-picker.css",
+            "symbol": "bg-browser-message-quote"
           }
         ],
-        "note": "复用官方的同一会话草稿服务插入网页引用，保留草稿前后文。选取层关闭时交还键盘焦点，光标保持在引用标签后。",
+        "note": "草稿使用官方引用组件。发送与存储沿用原始 Markdown 引用，用户消息通过官方 UserText 扩展点显示同样的内联标签，历史消息按相同格式渲染。",
         "status": "implemented"
       }
     },
@@ -6183,6 +6445,42 @@
       }
     },
     {
+      "id": "workbench.session.browser-reference-message-check",
+      "type": "acceptance",
+      "title": "验证消息中的网页元素标签",
+      "summary": "发送新消息与重载历史时，网页元素在正文中显示为紧凑标签。",
+      "parent": "workbench.session",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "given": [
+          "聊天草稿含网页元素及前后正文，历史消息也包含同格式的网页元素引用。"
+        ],
+        "then": [
+          "网页元素标签和前后文字保持顺序，长名称可省略，悬停查看名称和定位信息。",
+          "发送到模型的原始引用仍含页面、iframe 链和选择器。"
+        ],
+        "when": "发送草稿并重新打开会话历史。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户要求已发送消息气泡内联显示网页元素标签"
+        }
+      ],
+      "verification": {
+        "checkedAt": "2026-11-30T08:17:24.713Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/browser-element-picker.test.mjs"
+          }
+        ],
+        "note": "开启 BENCHGO_TEST_SELFGO 运行 browser-element-picker 定向测试，两项通过。使用官方输入服务捕获实际发送文本并使用正式消息组件渲染，覆盖历史格式、多引用、非引用文本、悬停详情、明暗及窄气泡。工作区前端已构建，桌面安装版因插件版本不一致未热同步。",
+        "status": "passed"
+      }
+    },
+    {
       "id": "workbench.session.browser-tools",
       "type": "rule",
       "title": "右侧浏览器工具",
@@ -6206,25 +6504,25 @@
       "implementation": {
         "evidence": [
           {
-            "checkedAt": "2026-11-30T02:18:23.962Z",
-            "hash": "059795d82f297ae817ebb7607302ab83f5c66016a001474a141a421cbfa53074",
+            "checkedAt": "2026-11-30T08:15:45.095Z",
+            "hash": "a548e2bad87c777888e8e28e27c080f00c80155169b4d8ee4a9355f65cbf7230",
             "path": "plugins/base/workbench/client/browser-picker.jsx",
             "symbol": "BrowserPicker"
           },
           {
-            "checkedAt": "2026-11-30T02:18:23.962Z",
+            "checkedAt": "2026-11-30T08:15:45.095Z",
             "hash": "6ad1c156f4cc3844569bc50b0613f0fe1583c048b0c6602c85c054eb7d1a63e8",
             "path": "plugins/base/workbench/client/browser-preview.jsx",
             "symbol": "useDevicePreview"
           },
           {
-            "checkedAt": "2026-11-30T02:18:23.962Z",
+            "checkedAt": "2026-11-30T08:15:45.095Z",
             "hash": "6b057efc3674cf32081338653a42da713dfae030ce77258c4c1ebaeb569bd3f1",
             "path": "plugins/base/workbench/client/browser-devtools.jsx",
             "symbol": "BrowserDevToolsDock"
           },
           {
-            "checkedAt": "2026-11-30T02:18:23.962Z",
+            "checkedAt": "2026-11-30T08:15:45.095Z",
             "hash": "f98eac325cb60ff53716c4304bc613704dcd04cc29a7b614a693daf11beb0f7e",
             "path": "scripts/desktop/prepare-browser-tools.mjs",
             "symbol": "registerBrowserTools"
@@ -6466,6 +6764,11 @@
       "type": "verifies"
     },
     {
+      "from": "assistant.state-recovery-check",
+      "to": "assistant.state-recovery",
+      "type": "verifies"
+    },
+    {
       "from": "assistant.stop-reply-check",
       "to": "assistant.stop-reply",
       "type": "verifies"
@@ -6533,6 +6836,11 @@
       "to": "link.resources",
       "type": "calls",
       "label": "按设备查询与管理"
+    },
+    {
+      "from": "link.manage.update-failure",
+      "to": "link.manage",
+      "type": "verifies"
     },
     {
       "from": "link.workbench-scope-check",
@@ -6692,6 +7000,11 @@
       "type": "verifies"
     },
     {
+      "from": "voice.call",
+      "to": "voice.timeout-feedback",
+      "type": "governed_by"
+    },
+    {
       "from": "voice.call#capture",
       "to": "voice.pipeline",
       "type": "calls",
@@ -6721,6 +7034,11 @@
       "label": "复用原 Router 对话"
     },
     {
+      "from": "voice.timeout-feedback-check",
+      "to": "voice.timeout-feedback",
+      "type": "verifies"
+    },
+    {
       "from": "workbench.base.faults",
       "to": "workbench.base.faults.review",
       "type": "governed_by"
@@ -6738,6 +7056,11 @@
     {
       "from": "workbench.base.mobile-device-entry-check",
       "to": "workbench.base.mobile-device-entry",
+      "type": "verifies"
+    },
+    {
+      "from": "workbench.base.native-activity-check",
+      "to": "workbench.base.native-activity-dock",
       "type": "verifies"
     },
     {
@@ -6794,6 +7117,11 @@
     {
       "from": "workbench.session.browser-reference-check",
       "to": "workbench.session.toolbar-text",
+      "type": "verifies"
+    },
+    {
+      "from": "workbench.session.browser-reference-message-check",
+      "to": "workbench.session.browser-reference",
       "type": "verifies"
     },
     {

@@ -16,7 +16,7 @@ const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH || [chromium.executa
 test('model picker fits the composer, renders four states and refreshes changed permissions', { skip: !executablePath }, async () => {
   const bundle = await build({ stdin: { resolveDir: root, loader: 'jsx', contents: `
     import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';
-    import {mountModelPicker} from './plugins/base/client/model-picker.jsx';
+    import {mountModelPicker,mountNativeActivity} from './plugins/base/client/model-picker.jsx';
     import {SessionMascotFrame} from './plugins/base/client/session-mascot.jsx';
     import {moduleSource} from './plugins/base/client/modules.mjs';
     import {UIIcon} from './plugins/base/client/iconsax.jsx';
@@ -33,11 +33,12 @@ test('model picker fits the composer, renders four states and refreshes changed 
       effect:fn=>cleanups.push(fn()),on:(event,fn)=>events[event]=fn,remote:{$on:(event,fn)=>events[event]=fn},
       modelDirectories:{directoryFor:()=>({})},
       sessions:{subagentAddress:()=>undefined,binding:()=>({session:{projections:{faceOf:key=>key==='modelSelection'?selectionProjection:undefined}}})},
-      slots:{inject:(_slot,fn)=>fn(),register:(entry,Component)=>{entries[entry.name]=entry;components[entry.name]=Component}},
+      slots:{inject:(_slot,fn)=>fn(),register:(entry,Component)=>{const key=entry.id==='commander-native-activity'?entry.id:entry.name;entries[key]=entry;components[key]=Component}},
     };
-    installIconSprite(ctx);mountModelPicker(ctx);moduleSource.update({base:true,harness:true});
+    installIconSprite(ctx);mountModelPicker(ctx);mountNativeActivity(ctx);moduleSource.update({base:true,harness:true});
     const groups=[{id:'Provider:Exact',name:'精确供应商',models:[{id:'Exact:Model/01',name:'测试模型',reasoning:{defaultEffort:'high',efforts:[{id:'off',name:'关闭'},{id:'low',name:'低'},{id:'high',name:'高'}]}}]}];
     const Picker=components['conversation.input.model'],Banner=components['conversation.input.dock'];
+    const Activity=components['commander-native-activity'];
     const projectionListeners=new Set();
     let projected;
     const selectionProjection={
@@ -97,6 +98,7 @@ test('model picker fits the composer, renders four states and refreshes changed 
       return <><style>{tokens}{hostCss}{voiceCss}{mobileCss}</style><SessionMascotFrame hero><main data-composer-seat>
         <div data-fixture-composer-stack style={{display:'flex',flexDirection:'column',gap:6}}>
         <Banner {...props}/>
+        <Activity sessionId={props.sessionId}/>
         <div className={input.card} data-composer-card>
           <textarea className={input.input} aria-label="消息草稿" placeholder="输入消息" />
           <div className={input.row} data-fixture-row>
@@ -124,7 +126,7 @@ test('model picker fits the composer, renders four states and refreshes changed 
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
     alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')) },
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' }, plugins: [{ name: 'official-picker-primitives', setup(build) {
-      build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
+      build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives(\/client)?$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
       build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx';export * from './deepseek-harness/packages/client/ui-primitives/src/client/icons/index.tsx';` }));
     } }, sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const composerCss = bundle.outputFiles.find(file => file.path.endsWith('.css')).text;
@@ -135,13 +137,20 @@ test('model picker fits the composer, renders four states and refreshes changed 
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     const errors = []; page.on('pageerror', error => errors.push(error.message)); page.setDefaultTimeout(7000);
-    let requests = 0, fail = false, empty = false, release;
+    let requests = 0, fail = false, empty = false, release, activityRunning = true;
     let gate = new Promise(resolve => { release = resolve; });
     await page.route('**/*', async route => {
       if (route.request().url() === 'http://localhost/') return route.fulfill({ contentType: 'text/html', body: html });
       if (route.request().url().endsWith('/api/commander/tooling')) {
         requests++; await gate;
         return route.fulfill(fail ? { status: 503, json: { error: '目录服务暂时不可用' } } : { json: { tools: [], routes: [], providers: empty ? [] : [{ id: 'Provider:Exact', name: '精确供应商', tools: ['deepseek'] }] } });
+      }
+      if (route.request().url().endsWith('/api/commander')) {
+        const { action, after } = route.request().postDataJSON();
+        return route.fulfill({ json: action === 'binding' ? { bound: true, id: 'native' } : {
+          cursor: 1, session: { provider: 'codex', status: activityRunning ? 'running' : 'completed' },
+          events: after ? [] : [{ type: 'item', data: { item: { type: 'reasoning' } } }],
+        } });
       }
       return route.abort();
     });
@@ -150,6 +159,20 @@ test('model picker fits the composer, renders four states and refreshes changed 
     const row = page.locator('[data-fixture-row]');
     const trigger = page.locator('.cmd-model-trigger');
     await trigger.waitFor();
+    const activity = page.getByRole('region', { name: '原生工具活动' });
+    await activity.getByText('运行中').waitFor();
+    for (const width of [1100, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      const layout = await activity.evaluate(panel => {
+        const bounds = panel.getBoundingClientRect();
+        const stack = panel.parentElement.getBoundingClientRect();
+        return { inset: bounds.left - stack.left, centered: Math.abs(bounds.left - stack.left - (stack.right - bounds.right)) < 1,
+          styled: getComputedStyle(panel).borderTopWidth === '1px' && getComputedStyle(panel.querySelector('ol')).overflowY === 'auto' };
+      });
+      assert(layout.inset > 0 && layout.centered && layout.styled, JSON.stringify({ width, ...layout }));
+    }
+    activityRunning = false;
+    await activity.waitFor({ state: 'hidden' });
     const longModel = 'opaque:deepseek-v4.1-flash-with-a-very-long-provider-model-id';
     for (const { width, zoom, name, locked = false } of [
       { width: 680, zoom: 1, name: '测试模型' },

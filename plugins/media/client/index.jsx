@@ -627,7 +627,7 @@ function VoiceSettings({ controller, catalog, visible }) {
       setDirty(false); setClearKeys({}); setSaved(true);
     } catch (failure) { setError(failure.message || '保存失败'); } finally { setBusy(false); }
   };
-  if (!draft) return <section className="voice-settings-content">{state.error ? <div className="media-settings-state" role="status"><UIIcon name="mic" size={24} /><strong>暂时无法加载语音设置</strong><p>{state.error}</p><button type="button" className="voice-text-button" onClick={() => controller.load().catch(failure => setError(failure.message))}>重新加载</button></div> : <Loading label="正在加载语音设置…" />}{error && <p role="alert" className="voice-settings-error">{error}</p>}</section>;
+  if (!draft) return <section className="voice-settings-content">{state.configError ? <div className="media-settings-state" role="status"><UIIcon name="mic" size={24} /><strong>暂时无法加载语音设置</strong><p>{state.configError}</p><button type="button" className="voice-text-button" onClick={() => controller.load().catch(() => {})}>重新加载</button></div> : <Loading label="正在加载语音设置…" />}</section>;
   const current = voiceTabs.find(item => item.id === tab);
   const providerSettings = name => <ProviderSettings key={name} name={name} draft={draft[name]} config={state.config?.[name]} catalog={catalog} update={patch => endpoint(name, patch)} clearKey={clearKeys[name]} toggleClear={() => { setClearKeys(value => ({ ...value, [name]: !value[name] })); endpoint(name, { apiKey: '' }); }} disabled={busy} visible={visible} hideTitle={tab === 'call'} requirement={tab === 'call' ? 'streaming' : 'any'} formDraft={draft} justSaved={saved} />;
   return <form className="voice-settings-content" onSubmit={save}>

@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { browserQuoteLabel, elementQuote, inspectBrowserElement } from './browser-element.mjs';
+import { QuotePreview } from '@deepseek-ai/dsh-client-ui-primitives';
+import { browserQuoteLabel, browserQuoteRule, elementQuote, inspectBrowserElement } from './browser-element.mjs';
 import { defaultDevice, DeviceControls, useDevicePreview } from './browser-preview.jsx';
 import { BrowserDevToolsDock } from './browser-devtools.jsx';
 import css from './browser-picker.css';
@@ -16,6 +17,12 @@ const noShortcut = () => undefined;
 const quotePreview = '[data-quote-preview]';
 const composerQuote = '[data-composer-quote]';
 const browserQuoteMarker = 'data-bg-browser-quote';
+const userTextSlot = 'conversation.user.text.node';
+
+function SentBrowserQuote({ node, raw }) {
+  const { summary, before, after } = node.data;
+  return <>{before && ' '}<span className="bg-browser-message-quote"><QuotePreview text={raw} summary={summary} /></span>{after && ' '}</>;
+}
 
 function markBrowserQuotes() {
   // The native editor renders the same preview for every quote, including restored drafts.
@@ -320,6 +327,10 @@ function BrowserPicker({ ctx, Original, pickers, shortcuts, ...props }) {
 }
 
 export function mountBrowserPicker(ctx) {
+  ctx.effect(() => ctx.uiConversation.userText.register(browserQuoteRule));
+  ctx.effect(() => ctx.slots.inject(userTextSlot, () => ctx.slots.register({
+    name: userTextSlot, key: browserQuoteRule.id,
+  }, SentBrowserQuote)));
   const pickers = new Set();
   const resolve = mode => ({ modal, source }) => {
     const picker = modal === null && source !== 'menu' && [...pickers].find(item => item.hovered() && (mode === 'quote' || item.screenshot));

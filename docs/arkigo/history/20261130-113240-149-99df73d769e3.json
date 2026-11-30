@@ -1,0 +1,172 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T11:32:40.149Z",
+  "by": "ai",
+  "reason": "统一聊天连接失败和超时的输入框提示",
+  "base": "9f6f54f86a90",
+  "result": "99df73d769e3",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.chat-connection-error",
+      "fields": [
+        "body.constraint",
+        "body.when",
+        "implementation.evidence",
+        "sources",
+        "summary",
+        "title"
+      ],
+      "before": {
+        "id": "assistant.chat-connection-error",
+        "type": "rule",
+        "title": "聊天连接失败居中显示",
+        "summary": "无法打开聊天时，在聊天区域中央提供失败提示和重新连接入口。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "提示及重试操作显示在聊天区域中央，已打开的聊天遇到局部加载错误时保留现有内容。",
+          "when": "SuperAgent 主聊或旁聊无法建立会话连接。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "用户确认未配置模型时的吉祥物避让、主聊与旁聊的配置提示以及连接失败居中。"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/对话交互.md"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T05:00:17.845Z",
+              "hash": "b73bffee3e5bcf2e04e1b1d9305e1a9b13029d6b0ab295e3375c313eb7d29a28",
+              "path": "plugins/superagent/client/chat-notice.jsx",
+              "symbol": "ChatConnectionState"
+            },
+            {
+              "checkedAt": "2026-11-29T05:00:17.845Z",
+              "hash": "f58a2329e504c89a681a5efbe42cb7a9f7a0cd0ccc173571cf5ab64bfa65bca1",
+              "path": "plugins/superagent/client/index.jsx",
+              "symbol": "AssistantPage"
+            },
+            {
+              "checkedAt": "2026-11-29T05:00:17.845Z",
+              "hash": "60d30085135b08fb5bf89eb9529511d3cbebb1ea5e1b4d4eda050d29b7a68aa5",
+              "path": "plugins/superagent/client/conversation.jsx",
+              "symbol": "AssistantConversation"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.chat-opening-check",
+      "fields": [
+        "body.then",
+        "body.when",
+        "summary",
+        "verification.checkedAt",
+        "verification.note"
+      ],
+      "before": {
+        "id": "assistant.chat-opening-check",
+        "type": "acceptance",
+        "title": "聊天配置提示和连接失败布局",
+        "summary": "桌面与窄屏校验输入框上的模型提示及居中的重试入口。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "then": [
+            "吉祥物动效与配置入口分开，配置入口可点击。",
+            "主聊与旁聊的提示贴在输入框上沿，配置生效后消失，输入草稿保留。",
+            "无法连接时提示组在聊天区居中，重连成功后恢复对话。"
+          ],
+          "when": "打开无可用模型的新会话、未配置身份模型的主聊与旁聊，或模拟聊天连接失败。"
+        },
+        "verification": {
+          "checkedAt": "2026-11-29T05:00:17.845Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/base/test/model-picker-browser.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/superagent/test/channel-quiet-chat-browser.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/superagent/test/chat-opening-browser.test.mjs"
+            }
+          ],
+          "note": "基础层模型选择器与吉祥物浏览器回归 2 项通过。SuperAgent 聊天浏览器与界面回归 59 项通过，追加验证点击重新连接后恢复聊天。覆盖桌面与窄屏、明暗主题、提示条与动效间距、设置跳转、草稿保留和失败居中。安装版桌面受本地版本差异影响，未同步本次重建产物。",
+          "status": "passed"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.chat-setup-dock",
+      "fields": [
+        "implementation.evidence"
+      ],
+      "before": {
+        "id": "models.chat-setup-dock",
+        "type": "rule",
+        "title": "聊天输入框上沿的模型配置提示",
+        "summary": "普通新会话与 SuperAgent 主聊、旁聊共用贴在输入框上沿的模型配置提示。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "配置入口打开对应模型设置，配置生效后提示消失。普通新会话的吉祥物有提示时在提示条上方活动。",
+          "when": "普通新会话缺少可用模型，或 SuperAgent 的身份模型列表为空。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "用户确认未配置模型时的吉祥物避让、主聊与旁聊的配置提示以及连接失败居中。"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/对话交互.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/身份与形象.md"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T05:00:17.845Z",
+              "hash": "cc797aee92f4251315f575bba1e0d750925cd4c736323236094088357f9f376e",
+              "path": "plugins/shared/client/model-setup-notice.jsx",
+              "symbol": "ModelSetupNotice"
+            },
+            {
+              "checkedAt": "2026-11-29T05:00:17.845Z",
+              "hash": "82a4bbca89f3daba3b1ef47d8f4269cdead5d37bd7096958c6d08b1410a3392b",
+              "path": "plugins/base/client/session-mascot.jsx",
+              "symbol": "SessionMascotFrame"
+            },
+            {
+              "checkedAt": "2026-11-29T05:00:17.845Z",
+              "hash": "60d30085135b08fb5bf89eb9529511d3cbebb1ea5e1b4d4eda050d29b7a68aa5",
+              "path": "plugins/superagent/client/conversation.jsx",
+              "symbol": "ModelSetupDock"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    }
+  ]
+}

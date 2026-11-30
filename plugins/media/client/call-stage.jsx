@@ -2,9 +2,11 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'reac
 import { createPortal } from 'react-dom';
 import { IconMicrophoneOutlineMedium, IconStopFillRegular, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives';
 import { Loading } from '../../shared/client/ui/loading.jsx';
+import { voiceErrorMessage } from './voice-error.mjs';
 
 const labels = { idle: '通话已结束', starting: '正在连接', listening: '我在听', transcribing: '正在听清你的话', thinking: '正在想一想', speaking: '正在回应', waiting: '等待你的确认' };
 const markdownLabels = { code: { copyLabel: '复制', copiedLabel: '已复制' }, footnotes: '脚注' };
+const recordErrorMessage = error => voiceErrorMessage(error, '读取语音记录超时，请重新加载', '语音记录加载失败');
 export function CallOrb({ state }) {
   const phase = state.muted && state.phase === 'listening' ? 'muted' : state.phase;
   const level = Math.max(0, Math.min(1, Number(state.phase === 'speaking' ? state.playbackLevel || 0 : state.muted ? 0 : state.level || 0)));
@@ -67,7 +69,7 @@ export function CallStage({ state, controller, sessionId, open, historyOnly = fa
       if (abort.signal.aborted) return;
       setHistory(previous => mergeCallMessages(previous, result.items));
       setPage(previous => previous?.loadedOlder ? previous : { hasMore: result.hasMore, before: result.nextBefore ?? result.before });
-    }).catch(failure => { if (!abort.signal.aborted) setHistoryError(failure.message || '语音记录加载失败'); }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
+    }).catch(failure => { if (!abort.signal.aborted) setHistoryError(recordErrorMessage(failure)); }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => { abort.abort(); historyAbort.current?.abort(); };
   }, [open, showRecords, sessionId, controller, state.conversationMode, state.conversationRevision, revision]);
   useLayoutEffect(() => {
@@ -97,7 +99,7 @@ export function CallStage({ state, controller, sessionId, open, historyOnly = fa
       setHistory(previous => mergeCallMessages(result.items, previous));
       setPage({ hasMore: result.hasMore, before: result.nextBefore ?? result.before, loadedOlder: true });
       requestAnimationFrame(() => { if (scroll?.isConnected) scroll.scrollTop = previousTop + scroll.scrollHeight - previousHeight; });
-    } catch (failure) { if (!abort.signal.aborted) setHistoryError(failure.message || '语音记录加载失败'); }
+    } catch (failure) { if (!abort.signal.aborted) setHistoryError(recordErrorMessage(failure)); }
     finally { paging.current = false; if (!abort.signal.aborted) setLoading(false); }
   };
   const keyboard = event => {

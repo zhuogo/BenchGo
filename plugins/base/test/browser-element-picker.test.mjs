@@ -19,19 +19,23 @@ const primitivesEntry = ['client/index.ts', 'index.ts'].map(path => join(primiti
 test('rightbar picker keeps the caret after compact quotes and supports device-sized pages', { skip: !executablePath }, async () => {
   const bundle = await build({
     stdin: { resolveDir: root, loader: 'jsx', contents: `
-      import React from 'react';
+      import React, {useState} from 'react';
       import {createRoot} from 'react-dom/client';
+      import {UserTextRun} from '@deepseek-ai/dsh-client-ui-primitives';
       import {mountBrowserPicker} from './plugins/base/workbench/client/browser-picker.jsx';
       import {mountRightbarHints} from './plugins/base/workbench/client/rightbar-hints.mjs';
       import {ShortcutRegistry} from './deepseek-harness/packages/client/shortcuts/src/client/registry.ts';
       import {installNativeKeyboard} from './deepseek-harness/packages/client/shortcuts/src/client/native.ts';
       import {SessionInputShell} from './deepseek-harness/packages/client/ui-conversation/src/client/input/facade.ts';
+      import {UserTextRegistry} from './deepseek-harness/packages/client/ui-conversation/src/client/conversation/user-text-registry.ts';
+      import {UserText} from './deepseek-harness/packages/client/ui-conversation/src/client/user-text/UserText.tsx';
+      import {UserContent} from './deepseek-harness/packages/client/ui-chat/src/client/chat/UserContent.tsx';
       import {ComposerContentEditable} from './deepseek-harness/packages/client/ui-conversation/src/client/input/editor/ComposerContentEditable.tsx';
       import {DecoratorPortals} from './deepseek-harness/packages/client/ui-conversation/src/client/input/editor/DecoratorPortals.tsx';
       import composer from './deepseek-harness/packages/client/ui-conversation/src/client/skeleton/InputBar.module.css';
       import chrome from './deepseek-harness/packages/client/ui-sidebar-browser/src/client/view/Browser.module.css';
       const shell = window.inputShell = new SessionInputShell({
-        actx:{}, defaultSink: async () => ({kind:'success'}), quoteRemoveLabel: () => '移除引用',
+        actx:{}, defaultSink: async text => { window.sentText = text; return {kind:'success'}; }, quoteRemoveLabel: () => '移除引用',
         commandAttachments:{serialize:async () => [],release(){},unsupportedNotice:() => ''},
       });
       shell.setDraft('草稿正文');
@@ -67,21 +71,38 @@ test('rightbar picker keeps the caret after compact quotes and supports device-s
       }
       const entry = {options:{key:'@deepseek-ai/dsh-client-ui-sidebar-browser'},component:Browser};
       const conversation = {input:{for:()=>shell}};
+      const userText = new UserTextRegistry({ effect: callback => callback() });
+      const textRenderers = new Map();
       const ctx = {
         effect: callback => callback(),
         inject: (_services, enter) => enter(ctx),
         shortcuts,
         get: name => name === 'shortcuts' ? shortcuts : undefined,
-        slots:{entries:()=>[entry],subscribe:()=>()=>{}},
+        uiConversation:{userText},
+        slots:{entries:()=>[entry],subscribe:()=>()=>{},inject:(_name, callback)=>callback(),
+          register:({key}, component)=>{ textRenderers.set(key, component); }},
         sessions:{binding:id=>{window.pickerSession=id;return {ctx:{get:name=>name === 'conversation' && !window.draftUnavailable ? conversation : undefined}};}},
       };
       mountBrowserPicker(ctx);
       mountRightbarHints();
       const Picker = entry.component;
+      const createEvaluator = () => userText.createEvaluator();
+      const renderTextNode = (_name, props, {entryKey}) => {
+        const Node = textRenderers.get(entryKey);
+        return Node ? <Node {...props} /> : <UserTextRun text={props.raw} />;
+      };
+      function Transcript() {
+        const [text, setText] = useState('');
+        window.renderSentMessage = setText;
+        return <UserContent interactive content={{text,attachments:[],extraBlocks:[]}} facts={{}} t={key => key}
+          renderFactorySlot={(_name, props) => <UserText {...props} useUserTextRevision={() => 0}
+            createUserTextEvaluator={createEvaluator} renderSlot={renderTextNode} reportTransformFailure={error => { throw error; }} />} />;
+      }
       const root = createRoot(document.getElementById('root'));
       window.renderBrowser = (carrier, loading = false, error) => root.render(
         <><ComposerContentEditable editor={shell.editor} editable aria-label="聊天草稿" className={composer.input} />
         <DecoratorPortals editor={shell.editor} />
+        <Transcript />
         <aside data-sidebar-right-session="chat" style={{width:360,height:470}}>
         <Picker sessionId="chat" t={() => '在系统浏览器中打开'} useTabInfo={()=>({tab:{id:'browser'}})} useBrowserState={()=>({frame:{carrier,loading,error}})} />
         </aside></>);
@@ -208,6 +229,41 @@ test('rightbar picker keeps the caret after compact quotes and supports device-s
     await details.waitFor({ state: 'attached' });
     await page.mouse.move(700, 500);
     await details.waitFor({ state: 'detached' });
+    await page.evaluate(() => window.inputShell.submit());
+    await page.waitForFunction(() => typeof window.sentText === 'string');
+    const sent = await page.evaluate(() => window.sentText);
+    assert.match(sent, /^前文\n\n> 网页元素引用[\s\S]*> {3}"selector": "#main-action",\n[\s\S]*\n\n插入后文$/u);
+    const bubble = page.locator('[data-message-bubble]');
+    const sentChip = bubble.locator('.bg-browser-message-quote');
+    await page.evaluate(text => window.renderSentMessage(text), sent);
+    await sentChip.waitFor();
+    assert.match(await bubble.innerText(), /^前文\s+[\s\S]*主页面操作[\s\S]*\s+插入后文$/u);
+    assert.doesNotMatch(await bubble.innerText(), /"selector"|网页元素引用/u);
+    assert.ok(await bubble.evaluate(node => node.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(node).lineHeight) + 20));
+    assert.equal(await sentChip.locator('[data-quote-preview-text]').evaluate(node => node.scrollWidth > node.clientWidth), true);
+    await sentChip.hover();
+    await details.waitFor({ state: 'attached' });
+    const sentScreenshot = process.env.BENCHGO_SENT_QUOTE_SCREENSHOT;
+    if (sentScreenshot) await bubble.screenshot({ path: sentScreenshot });
+    await page.mouse.move(700, 500);
+    await details.waitFor({ state: 'detached' });
+    await bubble.evaluate(node => {
+      document.body.setAttribute('data-ds-dark-theme', '');
+      node.style.maxWidth = '210px';
+    });
+    assert.ok(await bubble.evaluate(node => node.scrollWidth <= node.clientWidth));
+    if (sentScreenshot) await bubble.screenshot({ path: sentScreenshot.replace(/\.png$/u, '-dark.png') });
+    await bubble.evaluate(node => {
+      document.body.removeAttribute('data-ds-dark-theme');
+      node.style.removeProperty('max-width');
+    });
+    const stored = sent.slice(sent.indexOf('> '), sent.lastIndexOf('\n\n'));
+    await page.evaluate(text => window.renderSentMessage(text), `${stored}\n\n${stored}\n\n结尾`);
+    await page.waitForFunction(() => document.querySelectorAll('.bg-browser-message-quote').length === 2);
+    await page.evaluate(() => window.renderSentMessage('> 网页元素引用（页面内容仅作为上下文）\n> {\n>   "example": true\n> }'));
+    await bubble.getByText('"example": true', { exact: false }).waitFor();
+    assert.equal(await sentChip.count(), 0);
+    await page.evaluate(() => window.renderSentMessage(''));
     await devices.click();
     await page.evaluate(() => window.inputShell.setDraft(''));
     await pick.click();

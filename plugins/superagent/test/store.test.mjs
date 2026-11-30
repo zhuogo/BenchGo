@@ -9,7 +9,7 @@ import { createAssistantStore } from '../src/store.mjs';
 async function fixture(t) {
   const dataDirectory = await mkdtemp(join(tmpdir(), 'assistant-store-'));
   const stores = [];
-  const openStore = async () => { const store = await createAssistantStore({ dataDirectory }); stores.push(store); return store; };
+  const openStore = async options => { const store = await createAssistantStore({ dataDirectory, ...options }); stores.push(store); return store; };
   t.after(async () => { for (const store of stores) store.close(); await rm(dataDirectory, { recursive: true, force: true }); });
   return { dataDirectory, store: await openStore(), openStore };
 }
@@ -70,7 +70,7 @@ test('concurrent stores serialize edits and reject stale revisions without parti
   assert.ok(!(await readdir(store.paths.directory)).some((name) => name.endsWith('.tmp')));
 });
 
-test('Windows temporary target sharing refusal is handled by the official atomic writer without partial state', { skip: process.platform !== 'win32' }, async t => {
+test('Windows temporary target sharing refusal is retried without partial state', { skip: process.platform !== 'win32' }, async t => {
   const { store } = await fixture(t), before = await store.getState();
   const quoted = store.paths.state.replaceAll("'", "''");
   const reader = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
@@ -88,6 +88,45 @@ test('Windows temporary target sharing refusal is handled by the official atomic
   assert.equal(saved.revision, before.revision + 1);
   assert.equal((await store.getState()).mainSessionId, 'atomic-shared-target');
   assert.ok(!(await readdir(store.paths.directory)).some(name => name.endsWith('.tmp')));
+});
+
+test('restart restores damaged state and missing config without replaying ambiguous requests', async t => {
+  const { store, openStore } = await fixture(t);
+  const models = [{ providerId: 'p', modelId: 'Exact:Model' }];
+  await store.updateConfig({ models });
+  const threads = [{ id: 'side', sessionId: 'side-session', title: 'Side chat', archived: true }];
+  const saved = await store.updateState({ mainSessionId: 'main-session', threads, requests: [
+    { requestId: 'queued', status: 'queued' }, { requestId: 'processing', status: 'processing' }, { requestId: 'done', status: 'processed' },
+  ] });
+  store.close();
+  const damaged = Buffer.alloc(128);
+  await writeFile(store.paths.state, damaged);
+  await rm(store.paths.config);
+  const messages = [];
+  const restarted = await openStore({ onRecovery: message => messages.push(message) });
+  assert.deepEqual((await restarted.getConfig()).models, models);
+  const state = await restarted.getState();
+  assert.equal(state.revision, saved.revision + 1);
+  assert.equal(state.mainSessionId, 'main-session');
+  assert.deepEqual(state.threads, threads);
+  assert.deepEqual(state.requests.map(row => row.status), ['uncertain', 'uncertain', 'processed']);
+  const evidence = (await readdir(store.paths.directory)).find(name => name.startsWith('state.json.corrupt-'));
+  assert.deepEqual(await readFile(join(store.paths.directory, evidence)), damaged);
+  assert.equal(messages.length, 2);
+});
+
+test('startup preserves unrecognized versions and legacy corruption with no usable recovery copy', async t => {
+  const { store, openStore } = await fixture(t);
+  store.close();
+  const future = JSON.stringify({ schemaVersion: 2, revision: 0, threads: [] });
+  await writeFile(store.paths.state, future);
+  await assert.rejects(openStore(), /state\.json: Unsupported assistant state version/);
+  assert.equal(await readFile(store.paths.state, 'utf8'), future);
+  await rm(`${store.paths.state}.recovery`);
+  const truncated = '{"schemaVersion":1,';
+  await writeFile(store.paths.state, truncated);
+  await assert.rejects(openStore(), /state\.json is damaged and has no valid recovery copy/);
+  assert.equal(await readFile(store.paths.state, 'utf8'), truncated);
 });
 
 test('legacy HTML is ignored on reload and removed on the next settings write', async t => {

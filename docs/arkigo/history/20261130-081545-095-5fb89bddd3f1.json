@@ -1,0 +1,155 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T08:15:45.095Z",
+  "by": "codex",
+  "reason": "???????????????????",
+  "base": "c8b70eaf2eb0",
+  "result": "5fb89bddd3f1",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.session.browser-reference",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "workbench.session.browser-reference",
+        "type": "rule",
+        "title": "网页元素内联引用",
+        "summary": "点选右侧浏览器内的网页元素并将定位信息插入当前聊天草稿。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "右侧浏览器提供瞄准按钮。桌面指针位于浏览器面板时可按 Ctrl+E 开关选取，Esc 退出。支持直接选择普通网页主文档的元素，命中同源 iframe（包括 srcdoc）时继续定位其中的元素。通过所属会话的草稿服务插入紧凑的单行标签，长元素名省略，悬停可查看完整名称和定位信息。插入后聚焦草稿，光标落在标签后，可直接继续输入。引用保留页面、iframe 链和定位信息。使用 SelfGo /fde/info 验证。??????????????????????????????????????????????????????????"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 ?????????????????????"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-30T02:18:23.962Z",
+              "hash": "059795d82f297ae817ebb7607302ab83f5c66016a001474a141a421cbfa53074",
+              "path": "plugins/base/workbench/client/browser-picker.jsx",
+              "symbol": "BrowserPicker"
+            },
+            {
+              "checkedAt": "2026-11-30T02:18:23.962Z",
+              "hash": "88d0f54ce1c956c65d1a1409e9ec94a72ba6863618b145729c4a2d077fb33dfd",
+              "path": "plugins/base/workbench/client/browser-picker.css",
+              "symbol": "data-bg-browser-quote"
+            },
+            {
+              "checkedAt": "2026-11-30T02:18:23.962Z",
+              "hash": "d4281fcb5f42be4077c3b9de5d18242382f1e9b0f52b68b2e190f148a80b88b4",
+              "path": "plugins/base/workbench/client/browser-element.mjs",
+              "symbol": "browserElementAt"
+            }
+          ],
+          "note": "复用官方的同一会话草稿服务插入网页引用，保留草稿前后文。选取层关闭时交还键盘焦点，光标保持在引用标签后。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.session.browser-reference-message-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "workbench.session.browser-reference-message-check",
+        "type": "acceptance",
+        "title": "????????????",
+        "summary": "????????????????????????????",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "?????????????????????????????????"
+          ],
+          "then": [
+            "???????????????????????????????????",
+            "???????????????iframe ??????"
+          ],
+          "when": "??????????????"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 ?????????????????????"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.session.browser-tools",
+      "fields": [
+        "implementation.evidence"
+      ],
+      "before": {
+        "id": "workbench.session.browser-tools",
+        "type": "rule",
+        "title": "右侧浏览器工具",
+        "summary": "从浏览器工具栏切换预览设备、截图网页元素和打开开发者工具。",
+        "parent": "workbench.session",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "在系统浏览器中打开的入口位于地址栏最右端。设备预览可选择手机、平板、桌面并调整视口宽高，手机预览带外壳。支持截图和开发者工具的桌面版本始终在浏览器工具栏显示对应按钮，打开网页前按钮置灰。网页加载后，从工具栏或在指针位于浏览器面板时按 Alt+Q 开关截图模式。普通网页或同源 iframe 内的元素只截取视口中的可见区域，复制到系统剪贴板。复制成功后关闭选取层，键盘焦点回到左侧同一会话的聊天输入框。开发者工具默认停靠在被检查网页右侧，可通过面板上的独立窗口按钮移动到另一个窗口。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户要求点选元素后将输入光标移回左侧聊天框"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-30T02:18:23.962Z",
+              "hash": "059795d82f297ae817ebb7607302ab83f5c66016a001474a141a421cbfa53074",
+              "path": "plugins/base/workbench/client/browser-picker.jsx",
+              "symbol": "BrowserPicker"
+            },
+            {
+              "checkedAt": "2026-11-30T02:18:23.962Z",
+              "hash": "6ad1c156f4cc3844569bc50b0613f0fe1583c048b0c6602c85c054eb7d1a63e8",
+              "path": "plugins/base/workbench/client/browser-preview.jsx",
+              "symbol": "useDevicePreview"
+            },
+            {
+              "checkedAt": "2026-11-30T02:18:23.962Z",
+              "hash": "6b057efc3674cf32081338653a42da713dfae030ce77258c4c1ebaeb569bd3f1",
+              "path": "plugins/base/workbench/client/browser-devtools.jsx",
+              "symbol": "BrowserDevToolsDock"
+            },
+            {
+              "checkedAt": "2026-11-30T02:18:23.962Z",
+              "hash": "f98eac325cb60ff53716c4304bc613704dcd04cc29a7b614a693daf11beb0f7e",
+              "path": "scripts/desktop/prepare-browser-tools.mjs",
+              "symbol": "registerBrowserTools"
+            }
+          ],
+          "note": "Alt+Q 在可用桌面浏览器面板内打开截图选取。区域截图失败后，从完整网页视口裁切，首帧不可用时重试一次。始终核对网页和窗口租约，再写剪贴板。复制成功后关闭选取层并将焦点移回原会话的草稿。",
+          "status": "implemented"
+        }
+      }
+    }
+  ]
+}

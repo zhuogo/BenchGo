@@ -68,8 +68,10 @@ export function mountNativeActivity(ctx) {
   ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
     name: 'conversation.input.dock', id: 'commander-native-activity', order: -20,
     inject: sessionId => ({ sessionId }),
-  }, NativeActivity));
+  }, props => <NativeActivity key={props.sessionId} {...props} />));
 }
+
+const nativeActivityStatus = { running: '运行中', waiting: '等待确认', connecting: '连接中' };
 
 function NativeActivity({ sessionId }) {
   const [activity, setActivity] = useState(null);
@@ -93,9 +95,10 @@ function NativeActivity({ sessionId }) {
         cursor = value.cursor;
         events = [...events, ...(value.events || [])].slice(-20);
         const rows = events.map(nativeActivityLabel).filter(Boolean).slice(-8);
-        if (rows.length) setActivity({ provider: value.session.provider, status: value.session.status, rows });
-        if (['running', 'waiting', 'connecting'].includes(value.session.status)) timer = setTimeout(tick, 700);
-        else if (!rows.length) setActivity(null);
+        const { provider, status } = value.session;
+        const running = Object.hasOwn(nativeActivityStatus, status);
+        setActivity(running && rows.length ? { provider, status, rows } : null);
+        if (running) timer = setTimeout(tick, 700);
       } catch { if (active) timer = setTimeout(tick, 2500); }
     };
     void tick();
@@ -103,7 +106,7 @@ function NativeActivity({ sessionId }) {
   }, [sessionId]);
   if (!activity) return null;
   return <section className="cmd-native-activity" aria-label="原生工具活动" aria-live="polite">
-    <header><span>{activity.provider === 'codex' ? 'Codex' : activity.provider} 活动</span><span>{activity.status === 'running' ? '运行中' : activity.status === 'waiting' ? '等待确认' : activity.status === 'connecting' ? '连接中' : '已完成'}</span></header>
+    <header><span>{activity.provider === 'codex' ? 'Codex' : activity.provider} 活动</span><span>{nativeActivityStatus[activity.status]}</span></header>
     <ol>{activity.rows.map((row, index) => <li key={index} data-state={row.state}><span>{row.label}</span>{row.detail && <code>{row.detail}</code>}</li>)}</ol>
   </section>;
 }

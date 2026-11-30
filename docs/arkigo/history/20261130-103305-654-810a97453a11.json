@@ -1,0 +1,22 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T10:33:05.654Z",
+  "by": "codex",
+  "reason": "记录用户要求，语音通话按失败来源显示超时",
+  "base": "0d695356960a",
+  "result": "810a97453a11",
+  "changes": [
+    {
+      "op": "add",
+      "id": "voice.timeout-feedback"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.call",
+        "to": "voice.timeout-feedback",
+        "type": "governed_by"
+      }
+    }
+  ]
+}

@@ -502,6 +502,36 @@ test('native user interruption does not report the cancelled turn as a failure',
   await h.api.dispose();
 });
 
+test('an upstream 504 retry keeps native voice active even when a background settings read times out', async t => {
+  const config = { call: true, asr: { configured: true, protocol: 'transcriptions-sse' }, tts: { configured: true, protocol: 'speech' } };
+  let settingsTimeout = false;
+  const h = setup({ json: async action => {
+    if (action === 'config') {
+      if (settingsTimeout) throw new DOMException('signal timed out', 'TimeoutError');
+      return { config };
+    }
+    if (action === 'call.start') return { call: { callId: 'lease' }, conversation: { mode: 'native' } };
+    return {};
+  } });
+  t.after(() => h.api.dispose());
+  await h.api.startCall({ sessionId: 's' });
+  h.status = { running: true, pendingInteraction: false };
+  h.publish('turn/start', { turn: 1 });
+  h.publish('llm/retry', { turn: 1, step: 1, provider: 'routergo', failure: { code: 'SERVER', message: 'routergo API error (504)' } });
+  settingsTimeout = true;
+  await assert.rejects(h.api.load(), { name: 'TimeoutError' });
+  assert.equal(h.api.state.getSnapshot().configError, '读取语音设置超时，请重新加载');
+  assert.equal(h.api.state.getSnapshot().error, '');
+  assert.equal(h.api.state.getSnapshot().phase, 'thinking');
+  assert.equal(h.captures[0].disposed, undefined);
+  h.publish('turn/end', { turn: 1, reason: { kind: 'completed' } });
+  h.status = { running: false, pendingInteraction: false };
+  assert.equal(h.api.state.getSnapshot().phase, 'listening');
+  settingsTimeout = false;
+  await h.api.load();
+  assert.equal(h.api.state.getSnapshot().configError, '');
+});
+
 test('saved matched dictation starts without protocol detection and preserves the exact selected transport', async () => {
   const config = { dictation: true, asr: { configured: true, protocol: 'stepfun-sse', model: 'Step Name/@opaque' }, tts: {} };
   const h = setup({ json: async () => ({ config }) });
@@ -600,6 +630,17 @@ test('session switch discards pending transcript and ignores old playback and fa
  assert.deepEqual(h.sent,[{sessionId:'s',text:'旧输入'},{sessionId:'s2',text:'新会话输入'}]);assert.equal(h.api.state.getSnapshot().error,'');assert.equal(h.api.state.getSnapshot().sessionId,'s2');await h.api.dispose();
 });
 test('heartbeat failure hangs up while retaining actionable error',async()=>{let heartbeat,cleared=false;const h=setup({setInterval:fn=>{heartbeat=fn;return 7;},clearInterval:()=>{cleared=true;},heartbeat:async()=>{throw Error('连接已失效');}});await h.api.startCall({sessionId:'s'});heartbeat();await flush();assert.equal(h.api.state.getSnapshot().mode,'idle');assert.equal(h.api.state.getSnapshot().error,'连接已失效');assert.equal(cleared,true);assert.equal(h.captures[0].disposed,true);await h.api.dispose();});
+
+test('a real heartbeat timeout tells the user to reconnect', async t => {
+  let heartbeat;
+  const h = setup({ setInterval: fn => { heartbeat = fn; return 7; }, clearInterval() {},
+    async heartbeat() { throw Error('signal timed out'); } });
+  t.after(() => h.api.dispose());
+  await h.api.startCall({ sessionId: 's' });
+  heartbeat(); await flush();
+  assert.equal(h.api.state.getSnapshot().mode, 'idle');
+  assert.equal(h.api.state.getSnapshot().error, '通话连接超时，请重新开始通话');
+});
 test('already sent segment is not merged again while previous send promise remains pending',async()=>{const gate=deferred();let sends=0;const h=setup({send:()=>++sends===1?gate.promise:undefined});await h.api.startCall({sessionId:'s'});const c=h.captures[0].callbacks;c.onSpeechStart(1);c.onFinal('第一条',{utteranceId:1});await flush();c.onSpeechStart(2);c.onFinal('第二条',{utteranceId:2});await flush();assert.deepEqual(h.texts(),['第一条','第二条']);gate.resolve();await h.api.dispose();});
 test('real un-injected Cordis session scope uses explicit get for send and cancel',async()=>{const h=setup({cordisScope:true});await h.api.startCall({sessionId:'s'});h.status={running:true,pendingInteraction:false};const c=h.captures[0].callbacks;c.onSpeechStart(1);c.onFinal('测试会话服务',{utteranceId:1});await flush();assert.ok(h.cancelCalls>0);assert.deepEqual(h.texts(),['测试会话服务']);await h.api.dispose();});
 test('dictation revisions replace captured span and refuse overwriting manually edited draft',async()=>{

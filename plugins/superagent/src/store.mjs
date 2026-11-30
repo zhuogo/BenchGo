@@ -1,7 +1,7 @@
 import { validatePetProfile } from './pet-profile.mjs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write';
+import { mkdir, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
+import { initializeDurableJson, writeDurableJson } from './durable-json.mjs';
 import { ASSISTANT_DOCUMENTS, isAssistantDocument, createAssistantDocuments, documentHash } from './documents.mjs';
 import { createAssistantMemory } from './memory.mjs';
 import { createAssistantReview } from './review.mjs';
@@ -75,7 +75,7 @@ export function validateAssistantAuxiliary(value) {
     || new Set(value.capabilities).size !== value.capabilities.length) throw new Error('Invalid auxiliary model capabilities');
 }
 function validateConfig(value) {
-  if (value.schemaVersion !== 1 || !Number.isSafeInteger(value.revision) || value.revision < 0) throw new Error('Unsupported assistant configuration version');
+  validateVersion(value, 'configuration');
   delete value.cardHtml;
   delete value.cardMotion;
   delete value.workerConcurrency;
@@ -111,13 +111,21 @@ function validateConfig(value) {
   }
 }
 function validateState(value) {
-  if (value.schemaVersion !== 1 || !Number.isSafeInteger(value.revision) || value.revision < 0) throw new Error('Unsupported assistant state version');
+  validateVersion(value, 'state');
+  if (!Array.isArray(value.threads) || value.requests !== undefined && !Array.isArray(value.requests)) {
+    throw Object.assign(new Error('Invalid assistant state'), { code: 'INVALID_ASSISTANT_JSON' });
+  }
 }
-async function json(path, fallback) {
-  try { return JSON.parse(await readFile(path, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return copy(fallback); throw error; }
+function validateVersion(value, name) {
+  if (Number.isSafeInteger(value?.schemaVersion) && value.schemaVersion !== 1) throw new Error(`Unsupported assistant ${name} version`);
+  if (value?.schemaVersion !== 1 || !Number.isSafeInteger(value.revision) || value.revision < 0) {
+    throw Object.assign(new Error(`Invalid assistant ${name} version`), { code: 'INVALID_ASSISTANT_JSON' });
+  }
 }
-async function atomic(path, content) {
-  await writeFileAtomic(path, content, { mode: 0o600 });
+function restoreState(value) {
+  return { ...value, revision: value.revision + 1, ...(value.requests ? { requests: value.requests.map(row =>
+    ['queued', 'prepared', 'processing'].includes(row.status)
+      ? { ...row, status: 'uncertain', error: '已恢复总助手状态，原消息待核实。' } : row) } : {}) };
 }
 function serialize(key, operation) {
   const previous = queues.get(key) || Promise.resolve();
@@ -134,7 +142,7 @@ function checkRevision(value, revision) {
   }
 }
 
-export async function createAssistantStore({ dataDirectory } = {}) {
+export async function createAssistantStore({ dataDirectory, onRecovery } = {}) {
   if (typeof dataDirectory !== 'string' || !dataDirectory) throw new Error('dataDirectory is required');
   const rootDirectory = resolve(dataDirectory, 'assistant');
   const directory = rootDirectory;
@@ -142,35 +150,32 @@ export async function createAssistantStore({ dataDirectory } = {}) {
   await Promise.all([mkdir(paths.workspace, { recursive: true }), loadChannelModules()]);
   const defaults = { schemaVersion: 1, revision: 0, name: '', models: [], workerHarness: 'official', tts: null, asr: null, capabilities: { proactive: false } };
   const initialState = { schemaVersion: 1, revision: 0, mainSessionId: null, threads: [] };
-  async function readVersioned(path, fallback, validate) {
-    const value = await json(path, fallback);
+  async function readVersioned(path, validate) {
+    const value = JSON.parse(await readFile(path, 'utf8'));
     validate(value);
     return value;
   }
-  function update(path, fallback, validate, patch, { revision } = {}) {
+  const write = (path, value) => writeDurableJson(path, value, onRecovery);
+  function update(path, validate, patch, { revision } = {}) {
     return serialize(directory, async () => {
       if (!object(patch) || 'schemaVersion' in patch || 'revision' in patch) throw new Error('Invalid update');
-      const current = await readVersioned(path, fallback, validate);
+      const current = await readVersioned(path, validate);
       checkRevision(current, revision);
       const next = merge(current, patch);
       next.revision = current.revision + 1;
       validate(next);
-      await atomic(path, JSON.stringify(next, null, 2) + '\n');
+      await write(path, next);
       return copy(next);
     });
   }
   await serialize(directory, async () => {
-    for (const [path, fallback, validate] of [[paths.config, defaults, validateConfig], [paths.state, initialState, validateState]]) {
-      let value = await readVersioned(path, fallback, validate);
-      if (path === paths.state) {
-        const migrated = migrateTaskState(value);
-        if (migrated.changed) {
-          value = { ...migrated.value, revision: value.revision + 1 };
-          validate(value);
-          await atomic(path, JSON.stringify(value, null, 2) + '\n');
-        }
-      }
-      try { await writeFile(path, JSON.stringify(value, null, 2) + '\n', { flag: 'wx', mode: 0o600 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+    await initializeDurableJson(paths.config, { fallback: defaults, validate: validateConfig, onRecovery });
+    const state = await initializeDurableJson(paths.state, { fallback: initialState, validate: validateState, restore: restoreState, onRecovery });
+    const migrated = migrateTaskState(state);
+    if (migrated.changed) {
+      const value = { ...migrated.value, revision: state.revision + 1 };
+      validateState(value);
+      await write(paths.state, value);
     }
   });
   const documents = await createAssistantDocuments({ directory });
@@ -182,7 +187,7 @@ export async function createAssistantStore({ dataDirectory } = {}) {
     }
   } catch (error) { documents.close(); throw error; }
   const configListeners = new Set();
-  const readConfig = () => readVersioned(paths.config, defaults, validateConfig);
+  const readConfig = () => readVersioned(paths.config, validateConfig);
   const identityService = createAssistantIdentity({ documents });
   async function getConfig() {
     const [config, document] = await Promise.all([readConfig(), documents.read('IDENTITY.md')]);
@@ -198,7 +203,7 @@ export async function createAssistantStore({ dataDirectory } = {}) {
       if (image || video) await importLegacyMedia({ image, video });
       next.revision++;
       validateConfig(next);
-      await atomic(paths.config, JSON.stringify(next, null, 2) + '\n');
+      await write(paths.config, next);
       notifySettings(configListeners, { namespace: 'superagent' });
     });
   }
@@ -231,7 +236,7 @@ export async function createAssistantStore({ dataDirectory } = {}) {
       // Keep the config fallback stable; every explicit name write goes through IDENTITY.
       if (Object.hasOwn(patch, 'name')) await identityService.rename(patch.name, { expectedHash: options.expectedHash });
       next.name = current.name;
-      await atomic(paths.config, JSON.stringify(next, null, 2) + '\n');
+      await write(paths.config, next);
       const result = await getConfig(); notifySettings(configListeners, { namespace: 'superagent' }); return result;
     });
   }
@@ -378,8 +383,8 @@ export async function createAssistantStore({ dataDirectory } = {}) {
     updateConfig,
     configurationSnapshot,
     subscribeConfig(listener) { configListeners.add(listener); return () => configListeners.delete(listener); },
-    getState: () => readVersioned(paths.state, initialState, validateState),
-    updateState: (patch, options) => update(paths.state, initialState, validateState, patch, options),
+    getState: () => readVersioned(paths.state, validateState),
+    updateState: (patch, options) => update(paths.state, validateState, patch, options),
     getProfile,
     profileInfo,
     profileExport,
