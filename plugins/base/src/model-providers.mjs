@@ -111,13 +111,15 @@ async function discover(config, signal) {
 
 async function waitForCatalog(pending, signal) {
   if (!signal) return pending;
-  signal.throwIfAborted();
   let abort;
   try {
-    return await Promise.race([pending, new Promise((_, reject) => {
+    const cancelled = new Promise((_, reject) => {
       abort = () => reject(signal.reason);
-      signal.addEventListener('abort', abort, { once: true });
-    })]);
+      if (signal.aborted) abort();
+      else signal.addEventListener('abort', abort, { once: true });
+    });
+    // Observe the shared fetch even if cancellation arrived during startup.
+    return await Promise.race([cancelled, pending]);
   } finally { signal.removeEventListener('abort', abort); }
 }
 

@@ -137,7 +137,7 @@ export function createAssignmentExecutor({ ctx, database, workspaceRoot, readPol
         modelIndex = database.freezeWorkerModelRoute({ assignmentId: assignment.id, runId: run.id, ...ownership, models, index: modelIndex }).index;
         selectModel(agent, models[modelIndex]);
         const planFallback = failure => {
-          if ((!canFallback(failure) && failure.code !== 'NO_ADAPTER') || modelIndex + 1 >= models.length) return false;
+          if (!canFallback(failure) || modelIndex + 1 >= models.length) return false;
           signal.throwIfAborted();
           const events = agent.session.snapshotEvents();
           const id = randomUUID();
@@ -210,7 +210,7 @@ export function createAssignmentExecutor({ ctx, database, workspaceRoot, readPol
             return request;
           } catch (error) {
             signal.throwIfAborted(); requestSignal.throwIfAborted();
-            planFallback(error.failure ?? error);
+            planFallback(error?.failure ?? error);
             throw error;
           }
         });

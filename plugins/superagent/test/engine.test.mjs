@@ -2332,18 +2332,31 @@ test('one message uses the frozen complete queue after a tool step without repla
   assert.ok(f.requests[2].messages.some(message => message.role === 'tool'));
 });
 
-test('model preparation failures exhaust the complete ordered queue', async t => {
-  const f = await fixture(t, () => text('Should not reach third'));
+test('missing models exhaust the ordered Router queue without preventing a later request', async t => {
+  const f = await fixture(t, () => text('Model recovered'));
   f.setConfig({ models: ['first', 'second', 'third'].map(modelId => ({ providerId: 'test', modelId })) });
   const prepared = [];
-  f.ctx.llm.prepareCall = async request => { prepared.push(request.model); throw Object.assign(new Error('No adapter'), { code: 'NO_ADAPTER' }); };
+  const prepareCall = f.ctx.llm.prepareCall.bind(f.ctx.llm);
+  f.ctx.llm.prepareCall = async request => {
+    prepared.push(request.model);
+    const code = { first: 'UNKNOWN_MODEL', second: 'NO_ADAPTER', third: 'MODEL_UNSUPPORTED' }[request.model];
+    if (code) throw Object.assign(new Error('Unavailable route: ' + request.model), { code });
+    return prepareCall(request);
+  };
   await f.engine.send({ text: 'Try once' });
-  await (await f.engine.ensureSession()).whenIdle();
+  const agent = await f.engine.ensureSession();
+  await agent.whenIdle();
   assert.deepEqual(prepared, ['first', 'second', 'third']);
   assert.equal(f.requests.length, 0);
   const chat = await f.engine.history();
-  assert.match(chat.error, /No adapter/);
+  assert.match(chat.error, /Unavailable route: third/);
   assert.deepEqual(chat.failures.map(failure => failure.model.modelId), prepared);
+
+  f.setConfig({ models: [{ providerId: 'test', modelId: 'healthy' }] });
+  await f.engine.send({ text: 'Try the restored route' });
+  await agent.whenIdle();
+  assert.equal((await f.engine.ensureSession()).id, agent.id);
+  assert.equal((await f.engine.history()).messages.at(-1).text, 'Model recovered');
 });
 
 test('Router fallback blocks repeated dispatched effects and still permits repeated configuration reads', async t => {
@@ -2760,8 +2773,20 @@ for (const recover of [false, true]) for (const tamper of [false, true]) test(`e
   assert.match(result.summary, /Continued after explicit resume/);
 });
 
-for (const denied of [false, true]) test(`Worker uses its work-role queue and ${denied ? 'does not bypass permission denial' : 'tries all configured fallbacks in one run'}`, async t => {
+for (const [failure, scenario] of [['stream', 'tries all configured fallbacks in one run'], ['denied', 'does not bypass permission denial'],
+  ['lookup', 'uses the next route when model lookup fails']]) test(`Worker uses its work-role queue and ${scenario}`, async t => {
+  const denied = failure === 'denied';
   const f = await fixture(t, request => request.model === 'third' ? text('Worker completed') : [{ type: 'finish', reason: { kind: 'error', failure: { code: denied ? 'PERMISSION_DENIED' : 'SERVER', status: denied ? 403 : 503 } } }]);
+  const prepared = [];
+  const lookupFailure = failure === 'lookup';
+  if (lookupFailure) {
+    const prepareCall = f.ctx.llm.prepareCall.bind(f.ctx.llm);
+    f.ctx.llm.prepareCall = async request => {
+      prepared.push(request.model);
+      if (request.model === 'second') throw Object.assign(new Error('Configured Worker model missing'), { code: 'UNKNOWN_MODEL' });
+      return prepareCall(request);
+    };
+  }
   const directory = await mkdtemp(join(tmpdir(), 'worker-routes-'));
   const database = createAssistantOrchestrationStore({ directory });
   t.after(async () => { database.close(); await rm(directory, { recursive: true, force: true }); });
@@ -2773,7 +2798,8 @@ for (const denied of [false, true]) test(`Worker uses its work-role queue and ${
     readPolicy: async () => ({ workerModels: ['second', 'third'].map(modelId => ({ providerId: 'test', modelId })), routingConfig: { keyPools: [{ providerId: 'test', candidates: ['hidden'] }] } }) });
   const result = executor(assignment, { task, signal: AbortSignal.timeout(10000), renew: async () => {} });
   if (denied) await assert.rejects(result); else assert.equal((await result).summary, 'Worker completed');
-  assert.deepEqual(f.requests.map(request => request.model), denied ? ['second'] : ['second', 'third']);
+  assert.deepEqual(f.requests.map(request => request.model), lookupFailure ? ['third'] : denied ? ['second'] : ['second', 'third']);
+  if (lookupFailure) assert.deepEqual(prepared, ['second', 'third', 'third']);
   assert.equal(database.runs(assignment.id).length, 1);
 });
 
@@ -2828,9 +2854,13 @@ test('a long-running Worker is never paused by elapsed execution time', async t 
 
 test('execution native prompt delegates cold and completed Worker admission to the official controller', async t => {
   const task = { id: 'execution-task', status: 'running' };
-  const assignment = { id: 'execution-assignment', state: 'claimed' };
-  const run = { id: 'execution-run', sessionId: 'execution-session' };
-  const orchestration = { listTasks: () => [task], assignments: () => [assignment], runs: () => [run] };
+  const assignment = { id: 'execution-assignment', state: 'claimed', taskId: task.id };
+  const run = { id: 'execution-run', sessionId: 'execution-session', assignmentId: assignment.id };
+  const orchestration = {
+    runsForSession: id => id === run.sessionId ? [run] : [],
+    getAssignment: id => id === assignment.id ? assignment : undefined,
+    getTask: id => id === task.id ? task : undefined,
+  };
   const resumed = [];
   const f = await fixture(t, () => text('unused'), { orchestration, resumeExecutionSession: async value => resumed.push(value) });
   const request = { sessionId: run.sessionId, requestId: 'execution-input', mode: 'steer', content: [{ type: 'text', text: 'context' }] };

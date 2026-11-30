@@ -1184,6 +1184,66 @@
       }
     },
     {
+      "id": "assistant.management.resume-ownership",
+      "type": "rule",
+      "title": "续跑指令绑定目标工单",
+      "summary": "同一条可信消息可恢复多个明确选定的工单，各自保留可重试回执。",
+      "parent": "assistant.management",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "按原始消息和明确指定的工单识别续跑，同一工单的重试只应用一次。"
+      },
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-30T12:40:44.176Z",
+            "hash": "afe32209fa0538aa4341897859a8eb5e338e629545767273c3b680146f926603",
+            "path": "plugins/superagent/src/orchestration-store.mjs",
+            "symbol": "deliverSubscribedMessage"
+          },
+          {
+            "checkedAt": "2026-11-30T12:40:44.176Z",
+            "hash": "d4ea9f51be9d47a034180a269643e49339b0740e31dbb5aa401653c071547a70",
+            "path": "plugins/superagent/src/desktop-task-control.mjs",
+            "symbol": "createDesktopTaskControl"
+          }
+        ],
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "assistant.management.resume-ownership-check",
+      "type": "acceptance",
+      "title": "验证同一条指令恢复多个工单",
+      "summary": "验证同一条指令恢复多个工单",
+      "parent": "assistant.management.resume-ownership",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "then": [
+          "每个工单只接收一次原消息并独立恢复。",
+          "重试原指令不会取消后来发生的暂停。"
+        ],
+        "when": "主人用一条消息明确要求恢复多个已经暂停的工单。"
+      },
+      "verification": {
+        "checkedAt": "2026-11-30T12:40:44.176Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/desktop-task-control.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/worker-conversation-resume.test.mjs"
+          }
+        ],
+        "note": "严格拒绝模式下的工单控制、编排、路由和真实 Worker 续接共 92 项通过。",
+        "status": "passed"
+      }
+    },
+    {
       "id": "assistant.management.session-archive",
       "type": "interface",
       "title": "总助手批量归档工作台会话",
@@ -1304,6 +1364,78 @@
           }
         ],
         "note": "本次 80 项定向测试全通过，覆盖官方工具循环中第二次相同参数错误跳过工具体、修正参数后继续、归档保护范围及回执、挂载 Router 回复及下一轮恢复。插件模块构建成功。",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "assistant.model-failure-isolation",
+      "type": "rule",
+      "title": "模型故障在请求内收敛",
+      "summary": "模型配置或获取失败时，宿主保持可用。",
+      "parent": "assistant",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "模型不可用时按已配置顺序使用备选，耗尽后只结束受影响的请求或执行，并保留可诊断状态。"
+      },
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-30T12:40:44.176Z",
+            "hash": "c79f304e038b02ba1789a99e1a70c3dab1959d31e7bb262a6f41b22fe2f32638",
+            "path": "plugins/base/src/model-providers.mjs",
+            "symbol": "waitForCatalog"
+          },
+          {
+            "checkedAt": "2026-11-30T12:40:44.176Z",
+            "hash": "d4d720c59894d382b11a2f3fead799e996a92a53bae7ac4c55dc79cf60232d8e",
+            "path": "plugins/superagent/src/routing.mjs",
+            "symbol": "canFallback"
+          },
+          {
+            "checkedAt": "2026-11-30T12:40:44.176Z",
+            "hash": "62fcf7879a6388b4520132ddf98fe7bb7bd56f6ffc03ff168dd849b856e8c9c8",
+            "path": "plugins/superagent/src/router-session-setup.mjs",
+            "symbol": "createRouterSessionSetup"
+          },
+          {
+            "checkedAt": "2026-11-30T12:40:44.176Z",
+            "hash": "af349260aedb293ab25d3422151b1b02543c42c59564df82f390dd52e9192dc7",
+            "path": "plugins/superagent/src/assignment-executor.mjs",
+            "symbol": "createAssignmentExecutor"
+          }
+        ],
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "assistant.model-failure-isolation-check",
+      "type": "acceptance",
+      "title": "验证模型目录和执行故障隔离",
+      "summary": "验证模型目录和执行故障隔离",
+      "parent": "assistant.model-failure-isolation",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "then": [
+          "目录故障不会产生未处理的拒绝，供应商恢复后能重读。",
+          "Router 候选耗尽后原会话能继续接收请求，Worker 可继续使用已配置备选。"
+        ],
+        "when": "取消模型目录读取后供应商失败，或先后使用不可用的配置模型。"
+      },
+      "verification": {
+        "checkedAt": "2026-11-30T12:40:44.176Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/model-providers.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/engine.test.mjs"
+          }
+        ],
+        "note": "使用 node --unhandled-rejections=strict。模型目录和提供者测试共 25 项通过，Router 和 Worker 模型故障定向回归通过。",
         "status": "passed"
       }
     },
@@ -5852,6 +5984,59 @@
       }
     },
     {
+      "id": "workbench.base.sidebar-panel-alignment",
+      "type": "rule",
+      "title": "侧栏工具与定时任务对齐",
+      "summary": "工具和定时任务入口的图标与标签在各自按钮内居中。",
+      "parent": "workbench.base",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "桌面和展开抽屉中，空的行尾插槽不占空间，图标和文字整体居中。"
+      },
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-30T12:40:44.176Z",
+            "hash": "f6e591952f4334f53968f2d09f7af24a43043d9d4db661091d6aa67abfd22575",
+            "path": "plugins/base/client/style.css"
+          }
+        ],
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "workbench.base.sidebar-panel-alignment-check",
+      "type": "acceptance",
+      "title": "验证侧栏工具和定时任务居中",
+      "summary": "验证侧栏工具和定时任务居中",
+      "parent": "workbench.base.sidebar-panel-alignment",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "then": [
+          "工具和定时任务的图标与文字居中，收起后图标纵向排列。",
+          "真实行尾徽标仍可见。"
+        ],
+        "when": "展开桌面侧栏或移动抽屉，再检查收起窄栏。"
+      },
+      "verification": {
+        "checkedAt": "2026-11-30T12:40:44.176Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/sidebar-icons-browser.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/sidebar-layout-browser.test.mjs"
+          }
+        ],
+        "note": "两项 Chromium 布局回归通过，覆盖官方真实插槽、宽栏、窄栏、移动抽屉和亮暗主题。",
+        "status": "passed"
+      }
+    },
+    {
       "id": "workbench.office-preview",
       "type": "rule",
       "title": "默认使用官方 Office 预览",
@@ -6727,8 +6912,18 @@
       "type": "verifies"
     },
     {
+      "from": "assistant.management.resume-ownership-check",
+      "to": "assistant.management.resume-ownership",
+      "type": "verifies"
+    },
+    {
       "from": "assistant.management.session-archive-check",
       "to": "assistant.management.session-archive",
+      "type": "verifies"
+    },
+    {
+      "from": "assistant.model-failure-isolation-check",
+      "to": "assistant.model-failure-isolation",
       "type": "verifies"
     },
     {
@@ -7061,6 +7256,11 @@
     {
       "from": "workbench.base.native-activity-check",
       "to": "workbench.base.native-activity-dock",
+      "type": "verifies"
+    },
+    {
+      "from": "workbench.base.sidebar-panel-alignment-check",
+      "to": "workbench.base.sidebar-panel-alignment",
       "type": "verifies"
     },
     {

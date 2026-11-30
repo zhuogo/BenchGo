@@ -96,8 +96,8 @@ export function createRouterSessionSetup(runtime, { threadId, record, role, reco
     });
     const queueFallback = (failure, turn, signal) => {
       signal.throwIfAborted();
-      if (!selection || (!canFallback(failure) && failure.code !== 'NO_ADAPTER')) return false;
-      const model = selection.models[selection.index];
+      const model = selection?.models[selection.index];
+      if (!model || !canFallback(failure)) return false;
       cooldowns.set(routeKey(model), now() + cooldownMs);
       selection.failures.push({ model: copy(model), reason: failure.message });
       failures.set(threadId, copy(selection.failures));
@@ -331,7 +331,7 @@ export function createRouterSessionSetup(runtime, { threadId, record, role, reco
           emit({ type: 'model', threadId, model, failures: selection.failures });
           return requestConfig;
         } catch (error) {
-          if (!toolReply()) queueFallback(error.failure ?? error, turn, signal);
+          if (!toolReply()) queueFallback(error?.failure ?? error, turn, signal);
           throw error;
         }
       }

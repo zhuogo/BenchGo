@@ -63,10 +63,13 @@ html[data-benchgo-desktop-embedded] .cmd-narrow .cmd-sidebar-nav { padding-top: 
 /* BenchGo keeps both panel entries pinned on one row, without the official More menu. */
 [class*="_root"]:has(.cmd-projects) [class*="_panelList"] > [class*="_moreAnchor"],
 [class*="_root"]:has(.cmd-projects) [class*="_panelUnpin"] { display: none; }
-.cmd-shell-sidebar .cmd-sidebar-panels [class*="_panelTrailing"] { min-width: 0; }
-.cmd-shell-sidebar .cmd-sidebar-panels [class*="_panelTrailing"]:is(:empty, :has(> [data-slot="sidebar.panellist.trailing"]:only-child:empty)) { display: none; }
+.cmd-shell-sidebar .cmd-sidebar-panels [class*="_panelTrailing"] { min-width: 0; margin: 0; }
+.cmd-shell-sidebar .cmd-sidebar-panels [class*="_panelTrailing"]:is(
+  :empty,
+  :has(> [data-slot="sidebar.panellist.trailing"]:only-child:empty),
+  :has(> [data-slot-factory="sidebar.panel.trailing"]:only-child > [data-slot="sidebar.panellist.trailing"]:only-child:empty)
+) { display: none; }
 [class*="_root"]:has(.cmd-projects:not(.cmd-narrow)) [class*="_panelEntry"] { flex: 1; min-width: 0; border-inline: 0; }
-[class*="_root"]:has(.cmd-projects:not(.cmd-narrow)) [class*="_panelEntryWide"] [class*="_panelRow"] { padding-right: 9px; }
 [class*="_root"]:has(.cmd-projects) [class*="_panelRow"] {
   position: relative;
   flex: 1;

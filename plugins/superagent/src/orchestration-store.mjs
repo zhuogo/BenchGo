@@ -1130,12 +1130,37 @@ export function createAssistantOrchestrationStore({ directory, filename, ownerHo
     },
     deliverSubscribedMessage(triggerId, { taskId, subscribeIfMissing = false, workerMessage = false, text, resume = false } = {}) {
       return tx(() => {
-        const trigger = triggerRow(id(triggerId, 'triggerId'));
+        let trigger = triggerRow(id(triggerId, 'triggerId'));
         if (!trigger) throw fail('TRIGGER_NOT_FOUND', 'Trigger does not exist');
-        const existing = db.prepare('SELECT * FROM sa_message_ownership WHERE trigger_id=?').get(triggerId);
+        const ownership = db.prepare('SELECT * FROM sa_message_ownership WHERE trigger_id=?');
+        let existing = ownership.get(triggerId);
+        const desktopControl = taskId && subscribeIfMissing && parse(trigger.source).channel === 'desktop'
+          && parse(trigger.actor).id === 'desktop-owner';
+        if (desktopControl) {
+          const dedupeKey = 'desktop-resume:' + createHash('sha256').update(json([triggerId, taskId])).digest('hex');
+          const scoped = db.prepare('SELECT * FROM sa_triggers WHERE dedupe_key=?').get(dedupeKey);
+          if (scoped) {
+            trigger = scoped;
+          } else if (resume && existing && existing.task_id !== taskId) {
+            // Subscription ownership remains exclusive. A trusted owner can
+            // explicitly address another Task using the same original message.
+            const original = triggerValue(trigger);
+            const thread = threadValue(threadRow(trigger.thread_id));
+            const scopedInput = api.ingest({ dedupeKey, thread: { id: thread.id, source: thread.source },
+              source: original.source, actor: original.actor, content: original.content, mode: 'direct',
+              gate: { allowed: true, strength: 'explicit', reason: 'desktop-owner-resume' } });
+            trigger = triggerRow(scopedInput.trigger.id);
+          }
+          triggerId = trigger.id;
+          existing = ownership.get(triggerId);
+        }
         if (existing) {
           if (taskId && existing.task_id !== taskId) throw fail('MESSAGE_OWNERSHIP_CONFLICT', 'Trigger already belongs to another Task');
           const input = api.taskInputs(existing.task_id).find(row => row.triggerId === triggerId);
+          if (resume && input?.kind === 'context' && input.snapshot?.resumeRequested === false) {
+            api.resumeTask(existing.task_id, { afterPause: true });
+            db.prepare("UPDATE sa_task_inputs SET snapshot=json_set(snapshot,'$.resumeRequested',json('true')) WHERE id=?").run(input.id);
+          }
           return { triggerId, taskId: existing.task_id, subscriptionId: existing.subscription_id, cursor: existing.cursor_seq,
             duplicate: true, contextOnly: input?.snapshot?.workerMessage !== true };
         }
@@ -1151,8 +1176,10 @@ export function createAssistantOrchestrationStore({ directory, filename, ownerHo
         db.prepare("UPDATE sa_triggers SET intake_stage='admitted' WHERE id=?").run(triggerId);
         const now = new Date().toISOString();
         db.prepare('INSERT INTO sa_message_ownership VALUES (?,?,?,?,?)').run(triggerId, subscription.id, subscription.taskId, trigger.seq, now);
+        const snapshot = { ...(workerMessage ? { workerMessage: true } : {}), ...(text === undefined ? {} : { text }),
+          ...(desktopControl ? { resumeRequested: resume } : {}) };
         api.recordTaskInputInTransaction({ taskId: subscription.taskId, triggerId, kind: 'context', idempotencyKey: `trigger:${triggerId}`,
-          ...(workerMessage || text !== undefined ? { snapshot: { ...(workerMessage ? { workerMessage: true } : {}), ...(text === undefined ? {} : { text }) } } : {}) });
+          ...(Object.keys(snapshot).length ? { snapshot } : {}) });
         db.prepare('UPDATE sa_subscriptions SET cursor_seq=?,updated_at=? WHERE id=?').run(trigger.seq, now, subscription.id);
         db.prepare('INSERT OR IGNORE INTO sa_task_triggers VALUES (?,?)').run(subscription.taskId, triggerId);
         if (resume) api.resumeTask(subscription.taskId, { afterPause: true });

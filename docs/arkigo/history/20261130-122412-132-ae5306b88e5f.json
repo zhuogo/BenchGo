@@ -1,0 +1,22 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T12:24:12.132Z",
+  "by": "codex",
+  "reason": "记录工单续跑、模型故障隔离与侧栏入口的验收约束",
+  "base": "4b435921169b",
+  "result": "ae5306b88e5f",
+  "changes": [
+    {
+      "op": "add",
+      "id": "assistant.management.resume-ownership"
+    },
+    {
+      "op": "add",
+      "id": "assistant.model-failure-isolation"
+    },
+    {
+      "op": "add",
+      "id": "workbench.base.sidebar-panel-alignment"
+    }
+  ]
+}

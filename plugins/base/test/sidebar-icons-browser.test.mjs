@@ -16,7 +16,7 @@ const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH || [chromium.executa
 test('real sidebar keeps panel labels, icons and quick actions usable', { skip: !executablePath }, async () => {
   const result = await build({ stdin: { resolveDir: root, loader: 'jsx', contents: `
     import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
-    import {SlotCore} from './deepseek-harness/packages/client/ui-slots/src/index.ts';
+    import {SlotCore} from './deepseek-harness/packages/client/ui-slots/src/client/index.ts';
     import {createSlotRenderer} from './deepseek-harness/packages/client/ui-renderer/src/client/scoped-slots.tsx';
     import * as panelFactories from './deepseek-harness/packages/client/ui-sidebar/src/client/PanelIcon.tsx';
     import {SidebarRoot} from './deepseek-harness/packages/client/ui-sidebar/src/client/SidebarRoot.tsx';
@@ -69,8 +69,8 @@ test('real sidebar keeps panel labels, icons and quick actions usable', { skip: 
       core.register({name:'sidebar.session.action',id:'import'},({children})=><>{children}<button type='button' onClick={()=>document.body.dataset.importClicked='true'}>导入</button></>);
     }
     createRoot(document.getElementById('app')).render(createSlotRenderer().renderRoot(host,{}));
-  ` }, bundle: true, write: false, format: 'iife', jsx: 'automatic',
-    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), '@deepseek-ai/dsh-client-ui-slots': join(root, 'deepseek-harness/packages/client/ui-slots/src/index.ts') },
+  ` }, bundle: true, write: false, format: 'iife', jsx: 'automatic', outdir: join(root, 'artifacts/unused-sidebar-icons'),
+    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), '@deepseek-ai/dsh-client-ui-slots/client': join(root, 'deepseek-harness/packages/client/ui-slots/src/client/index.ts') },
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')], loader: { '.css': 'text' },
     plugins: [{ name: 'host-primitives-fixture', setup(build) {
       build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'primitives', namespace: 'fixture' }));
@@ -80,10 +80,11 @@ test('real sidebar keeps panel labels, icons and quick actions usable', { skip: 
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 780 } }), errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    const script = result.outputFiles.find(file => file.path.endsWith('.js')).text;
     await page.route('https://sidebar.test/**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Arial,sans-serif;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary);--dsw-specific-sidebar-fill:#f4f5f7;--dsw-alias-label-primary:#242424;--dsw-alias-label-secondary:#666;--dsw-alias-interactive-bg-hover:#e8eaf0}body[data-ds-dark-theme]{color-scheme:dark;--dsw-alias-bg-base:#19191b;--dsw-specific-sidebar-fill:#222225;--dsw-alias-label-primary:#ededee;--dsw-alias-label-secondary:#a3a3a8;--dsw-alias-interactive-bg-hover:#ffffff12}</style></head><body><div id="app"></div></body></html>' }));
     for (const owner of ['published', 'legacy-renderer', 'factory']) {
       await page.goto('https://sidebar.test/?owner=' + owner + (owner === 'published' ? '' : '&link&windows'));
-      await page.addScriptTag({ content: result.outputFiles[0].text });
+      await page.addScriptTag({ content: script });
       for (const theme of ['light', 'dark']) {
         await page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme', dark), theme === 'dark');
         for (const label of ['工具', '定时任务']) {
@@ -97,6 +98,9 @@ test('real sidebar keeps panel labels, icons and quick actions usable', { skip: 
           assert(rect.width >= 16 && rect.height >= 16, 'Panel icon must have visible dimensions');
           const title = button.locator('[class*="_panelTitle"]');
           assert(await title.evaluate(node => node.clientWidth >= node.scrollWidth && node.clientWidth > 0), owner + ': clipped label ' + label);
+          const row = await button.boundingBox(), labelBox = await title.boundingBox();
+          assert(Math.abs((rect.x + labelBox.x + labelBox.width) / 2 - (row.x + row.width / 2)) < 1,
+            owner + ': icon and label must be centered in ' + label + ' ' + JSON.stringify({ rect, labelBox, row }));
           await button.click();
           assert.equal(await button.getAttribute('aria-current'), 'page');
           assert(await icon.evaluate(node => node.classList.contains('is-selected')));
@@ -111,11 +115,11 @@ test('real sidebar keeps panel labels, icons and quick actions usable', { skip: 
     }
     const quickActions = page.locator('.cmd-sidebar-nav');
     await page.goto('https://sidebar.test/?owner=factory&link&windows&no-create');
-    await page.addScriptTag({ content: result.outputFiles[0].text });
+    await page.addScriptTag({ content: script });
     await quickActions.waitFor();
     const withoutOfficialAction = await quickActions.boundingBox();
     await page.goto('https://sidebar.test/?owner=factory&link&windows');
-    await page.addScriptTag({ content: result.outputFiles[0].text });
+    await page.addScriptTag({ content: script });
     await quickActions.waitFor();
     assert.equal((await quickActions.boundingBox()).y, withoutOfficialAction.y, 'Hidden official action must not move Windows quick actions');
     const tools = page.getByRole('button', { name: '工具', exact: true });
@@ -125,14 +129,14 @@ test('real sidebar keeps panel labels, icons and quick actions usable', { skip: 
     assert(toolsBox.x < schedulesBox.x && schedulesBox.x < scopeBox.x && toolsBox.y === schedulesBox.y && schedulesBox.y === scopeBox.y, 'Link navigation must fit in one row');
     if (await page.evaluate(() => window.hasSidebarActions)) {
       await page.goto('https://sidebar.test/?owner=factory&link&windows&actions');
-      await page.addScriptTag({ content: result.outputFiles[0].text });
+      await page.addScriptTag({ content: script });
       await page.getByRole('button', { name: '导入', exact: true }).click();
       assert.equal(await page.locator('body').getAttribute('data-import-clicked'), 'true');
       assert(await schedules.locator('[data-schedule-badge]').isVisible());
       assert(await schedules.locator('[class*="_panelTitle"]').evaluate(node => node.clientWidth >= node.scrollWidth));
     }
     await page.goto('https://sidebar.test/?owner=factory&link');
-    await page.addScriptTag({ content: result.outputFiles[0].text });
+    await page.addScriptTag({ content: script });
     await page.locator('[data-sidebar-toggle]').click();
     await page.locator('.cmd-projects.cmd-narrow').waitFor();
     const [railTools, railSchedules] = await Promise.all([tools.boundingBox(), schedules.boundingBox()]);

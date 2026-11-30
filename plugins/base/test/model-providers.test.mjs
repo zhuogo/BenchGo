@@ -100,6 +100,22 @@ test('media catalog shares discovery across callers and refreshes after explicit
   assert.equal((await read())[0].name, 'Image 3');
   assert.deepEqual(auth, ['Bearer fixture-secret-value', 'Bearer fixture-secret-value', 'Bearer rotated-fixture-value']);
 });
+
+test('a cancelled catalog caller does not leave an unhandled provider rejection', async t => {
+  const { service } = fixture(), original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const controller = new AbortController();
+  const upstream = Promise.withResolvers();
+  globalThis.fetch = () => {
+    controller.abort();
+    return upstream.promise;
+  };
+  await assert.rejects(service.models('routergo', controller.signal, { cache: true }), { name: 'AbortError' });
+  upstream.reject(new Error('provider unavailable'));
+  await new Promise(resolve => setImmediate(resolve));
+  globalThis.fetch = async () => Response.json({ data: [{ id: 'restored' }] });
+  assert.deepEqual((await service.models('routergo', undefined, { cache: true })).map(model => model.id), ['restored']);
+});
 test('voice discovery preserves custom chat model parameters and omits unknown capabilities', async t => {
   const { service, doc } = fixture(), original = globalThis.fetch; t.after(() => { globalThis.fetch = original; });
   doc.value.providers.routergo.models = [{ id: 'chat-custom', contextWindow: 12000, maxTokens: 2000, reasoningEfforts: false, input: ['text', 'image'] }];

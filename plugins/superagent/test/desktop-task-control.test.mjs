@@ -141,6 +141,27 @@ test('a message is saved during pause and a later continue request waits for the
   assert.deepEqual(f.database.pendingTaskInputs(task.id).map(input => input.snapshot.text), ['完成后附上出处', '现在继续']);
 });
 
+test('the same owner message resumes each selected task once, even after an ordinary supplement', t => {
+  const f = fixture(t), a = f.task(), b = f.task();
+  f.database.pauseTask(a.id);
+  f.database.pauseTask(b.id);
+  const supplement = f.control(a.id);
+  const first = f.control(a.id, 'supplement', {}, { resume: true });
+  const second = f.control(b.id, 'supplement', {}, { text: '继续动效任务', resume: true });
+  assert.equal(first.triggerId, supplement.triggerId);
+  assert.notEqual(second.triggerId, first.triggerId);
+  for (const row of [a, b]) {
+    assert.deepEqual(f.database.getTask(row.id).executionControl, {});
+    assert.equal(f.database.pendingSubscriptionMessages(row.id).length, 1);
+    const [input] = f.database.taskInputs(row.id);
+    assert.equal(input.source.messageId, 'followup');
+    f.database.pauseTask(row.id);
+    assert.equal(f.control(row.id, 'supplement', {}, { resume: true }).duplicate, true);
+    assert.equal(f.database.getTask(row.id).executionControl.paused, true);
+    assert.equal(f.database.taskInputs(row.id).length, 1);
+  }
+});
+
 for (const operation of ['pause', 'cancel']) test(`one explicit owner message can ${operation} multiple selected tasks without input collisions`, async t => {
   const f = fixture(t), a = f.task(), b = f.task({ channel: 'feishu', sourceType: 'group', conversationId: 'group' });
   const managementScope = await desktopTaskManagementScope({ ctx: f.ctx, store: { getState: async () => ({ mainSessionId: f.ownerAgent.id }) }, agent: f.ownerAgent });

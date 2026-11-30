@@ -1,0 +1,103 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T12:40:44.176Z",
+  "by": "codex",
+  "reason": "回写续跑、模型故障隔离和侧栏对齐的实现与回归结果",
+  "base": "ae5306b88e5f",
+  "result": "498d6cd4d970",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.management.resume-ownership",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "assistant.management.resume-ownership",
+        "type": "rule",
+        "title": "续跑指令绑定目标工单",
+        "summary": "同一条可信消息可恢复多个明确选定的工单，各自保留可重试回执。",
+        "parent": "assistant.management",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "按原始消息和明确指定的工单识别续跑，同一工单的重试只应用一次。"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "assistant.management.resume-ownership-check"
+    },
+    {
+      "op": "update",
+      "id": "assistant.model-failure-isolation",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "assistant.model-failure-isolation",
+        "type": "rule",
+        "title": "模型故障在请求内收敛",
+        "summary": "模型配置或获取失败时，宿主保持可用。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "模型不可用时按已配置顺序使用备选，耗尽后只结束受影响的请求或执行，并保留可诊断状态。"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "assistant.model-failure-isolation-check"
+    },
+    {
+      "op": "update",
+      "id": "workbench.base.sidebar-panel-alignment",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "workbench.base.sidebar-panel-alignment",
+        "type": "rule",
+        "title": "侧栏工具与定时任务对齐",
+        "summary": "工具和定时任务入口的图标与标签在各自按钮内居中。",
+        "parent": "workbench.base",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "桌面和展开抽屉中，空的行尾插槽不占空间，图标和文字整体居中。"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "workbench.base.sidebar-panel-alignment-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.management.resume-ownership-check",
+        "to": "assistant.management.resume-ownership",
+        "type": "verifies"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.model-failure-isolation-check",
+        "to": "assistant.model-failure-isolation",
+        "type": "verifies"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.base.sidebar-panel-alignment-check",
+        "to": "workbench.base.sidebar-panel-alignment",
+        "type": "verifies"
+      }
+    }
+  ]
+}

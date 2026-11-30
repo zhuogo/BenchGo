@@ -2,6 +2,7 @@ const transientStatuses = new Set([408, 429, 500, 502, 503, 504]);
 const credentialStatuses = new Set([401, 402, 404]);
 const networkCodes = new Set(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT']);
 const credentialCodes = new Set(['AUTHENTICATION', 'MISSING_CREDENTIAL', 'INVALID_CREDENTIAL']);
+const unavailableRouteCodes = new Set(['NO_ADAPTER', 'UNKNOWN_MODEL', 'MODEL_NOT_FOUND', 'MODEL_UNSUPPORTED', 'ROUTERGO_MODEL_UNAVAILABLE']);
 const refusalCodes = new Set(['CONTENT_FILTER', 'CONTENT_POLICY_VIOLATION', 'POLICY_DENIED', 'REFUSAL', 'PERMISSION_DENIED']);
 const statusOf = error => Number(error?.status ?? error?.statusCode ?? error?.response?.status);
 
@@ -17,6 +18,7 @@ export function canFallback(error) {
   // Bare 403 is ambiguous. Only an adapter's structured authentication class
   // permits failover; never infer permission to bypass a refusal from prose.
   if (status === 403) return credentialCodes.has(error?.code);
+  if (unavailableRouteCodes.has(error?.code)) return true;
   if (status === 400) return false;
   return isTransientFailure(error) || credentialStatuses.has(status) || credentialCodes.has(error?.code) || error?.code === 'QUOTA';
 }

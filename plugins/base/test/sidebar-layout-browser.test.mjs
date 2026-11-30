@@ -30,7 +30,7 @@ test('sidebar keeps panel navigation below quick actions across rail, drawer and
           <section className={'cmd-projects '+(props.wide?'':'cmd-narrow')}><nav className='cmd-sidebar-nav' aria-label='快捷工具栏'>{['连接','新对话','搜索'].map(label=><button aria-label={label} key={label}>{label.slice(0,1)}</button>)}</nav><div className='cmd-sidebar-navigation'>{props.panelNavigation}<div className='cmd-resource-scope'><button aria-label='显示范围' aria-haspopup='menu'><UIIcon name="filter" size={16}/><span className="cmd-resource-scope-label">显示</span></button></div></div>{props.wide&&<div className='cmd-sidebar-content'>{mode==='data'?Array.from({length:60},(_,i)=><p key={i}>会话 {i+1}</p>):<p role={mode==='error'?'alert':'status'}>{mode==='loading'?'正在加载':mode==='error'?'连接失败，请重试':'暂无对话'}</p>}</div>}</section>:
           name==='sidebar.settings'?<button aria-label='设置'>设置</button>:null}/></div></>;
     }createRoot(document.getElementById('app')).render(<App/>);
-  ` }, bundle: true, write: false, format: 'iife', jsx: 'automatic',
+  ` }, bundle: true, write: false, format: 'iife', jsx: 'automatic', outdir: join(root, 'artifacts/unused-sidebar-layout'),
     alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')) },
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')], loader: { '.css': 'text' },
     plugins: [{name:'host-primitives-fixture',setup(build){
@@ -41,7 +41,7 @@ test('sidebar keeps panel navigation below quick actions across rail, drawer and
   try{
     const page=await browser.newPage(),errors=[];page.setDefaultTimeout(5000);page.on('pageerror',error=>errors.push(error.message));
     await page.setContent('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Arial,sans-serif;--dsw-specific-sidebar-fill:#f4f5f7;--dsw-alias-label-primary:#242424;--dsw-alias-label-secondary:#666;--dsw-alias-interactive-bg-hover:#e8eaf0}</style></head><body><div id="app"></div></body></html>');
-    await page.addScriptTag({content:result.outputFiles[0].text});
+    await page.addScriptTag({content:result.outputFiles.find(file => file.path.endsWith('.js')).text});
     for(const [width,collapsed,drawer] of [[1440,false,false],[1440,true,false],[390,false,true]]){
       await page.setViewportSize({width,height:900});
       for(const mode of ['loading','error','empty','data']){

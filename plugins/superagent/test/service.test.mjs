@@ -50,6 +50,7 @@ test('mounted assistant HTTP routes execute real Harness and register scoped too
   t.after(async () => { await ctx.fiber.dispose(); await settingsManagement.close(); hook.deregister(); await rm(directory, { recursive: true, force: true }); await rm(projectRoot, { recursive: true, force: true }); });
   await ctx.plugin(LlmRuntime);
   for (let i = 0; i < modules.length; i++) await ctx.plugin(modules[i].default, i === modules.length - 1 ? { agents: [] } : undefined);
+  await ctx.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   await ctx.plugin(TypertRegistry);
   await installRoleHost(ctx);
   await ctx.plugin((await loadRolePackage('fs/fs-local', '@deepseek-ai/dsh-fs-local')).default);
@@ -243,7 +244,11 @@ test('mounted assistant HTTP routes execute real Harness and register scoped too
   assert.equal(systemFile.status, 404);
   let response = await call({ action: 'config', patch: { models: [{ providerId: 'mounted', modelId: 'exact' }], workerModels: [{ providerId: 'mounted', modelId: 'exact' }] }, revision: 0 }); assert.equal(response.status, 200);
   response = await call({ action: 'config', patch: { name: 'conflict' }, revision: 0 }); assert.equal(response.status, 409);
-  response = await call({ action: 'ensure' }); const { sessionId } = await response.json(); assert.ok(sessionId);
+  response = await call({ action: 'ensure' });
+  const ensured = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(ensured));
+  const { sessionId } = ensured;
+  assert.ok(sessionId);
   const agent = await app.engine.ensureSession();
   const deviceStatusTool = ctx.tools.get('assistant_device_status', agent);
   assert.ok(deviceStatusTool);
