@@ -1,0 +1,22 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T03:58:28.159Z",
+  "by": "codex",
+  "reason": "适配官方引擎升级后的发行门禁并记录本地验收",
+  "base": "e420d164bdfa",
+  "result": "049cbb595d42",
+  "changes": [
+    {
+      "op": "add",
+      "id": "release.upstream-alpha3-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "release.upstream-alpha3-check",
+        "to": "release.upstream-alpha3",
+        "type": "verifies"
+      }
+    }
+  ]
+}

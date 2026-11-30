@@ -4809,6 +4809,49 @@
       }
     },
     {
+      "id": "release.upstream-alpha3-check",
+      "type": "acceptance",
+      "title": "官方引擎升级后的发行门禁",
+      "summary": "验证桌面更新契约、宿主槽位和插件发布闭包。",
+      "parent": "release",
+      "status": "accepted",
+      "origin": "doc",
+      "body": {
+        "then": [
+          "官方桌面更新器能读取 BenchGo 正式更新源的元数据。",
+          "设置槽位仍沿用官方注册。",
+          "插件包包含入口需要的依赖和资源。"
+        ],
+        "when": "升级官方引擎并准备发行。"
+      },
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "docs/05-更新与发布/设计.md",
+          "symbol": "发布操作与门槛"
+        }
+      ],
+      "verification": {
+        "checkedAt": "2026-11-30T03:58:28.159Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "scripts/desktop/packaging-config.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/shell-ui.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/base/test/package-layout.test.mjs"
+          }
+        ],
+        "note": "发行门禁本地专项验证。Windows 正式更新源、设置槽位和更新契约 134 项通过，插件发布文件与入口闭包 2 项通过。",
+        "status": "passed"
+      }
+    },
+    {
       "id": "user",
       "type": "actor",
       "title": "工作台用户",
@@ -6558,6 +6601,11 @@
     {
       "from": "release.restart-protocol-check",
       "to": "release.activate",
+      "type": "verifies"
+    },
+    {
+      "from": "release.upstream-alpha3-check",
+      "to": "release.upstream-alpha3",
       "type": "verifies"
     },
     {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {transform} from 'esbuild';
+import {SlotCore} from '../../../deepseek-harness/packages/client/ui-slots/src/client/index.ts';
 import {shellUi} from '../scripts/shell-ui.mjs';
 import {createResponsiveLayoutActions} from '../client/responsive-layout.mjs';
 import * as settingsShell from '../client/settings-shell.mjs';
@@ -87,10 +88,7 @@ test('the settings shell and native badge adapt to both Host layouts and late re
   const react = { createElement: (type, props) => ({ type, props }) };
   runInNewContext(transformSync(source,{loader:'jsx',format:'cjs'}).code,{module,exports:module.exports,Error,require:id=>id==='react'?react:id==='./tools-page.jsx'?{mountToolsPage(){}}:id==='./settings-shell.mjs'?settingsShell:{AppFrame(){},SidebarRoot(){},SettingsRoot}});
   const native=()=> '重试更新',other=()=> '其它提示',cleanups=[];
-  const coreModule={exports:{}};
-  const coreSource=await readFile(new URL('../../../deepseek-harness/packages/client/ui-slots/src/index.ts',import.meta.url),'utf8');
-  runInNewContext(transformSync(coreSource,{loader:'ts',format:'cjs'}).code,{module:coreModule,exports:coreModule.exports,queueMicrotask,require:()=>({})});
-  const core=new coreModule.exports.SlotCore();
+  const core=new SlotCore();
   const single={kind:'single',scope:'root'};
   core.register({name:'root',children:{sidebar:single}},()=>null);
   core.register({name:'sidebar',children:{'sidebar.toggle.badge':single,'sidebar.settings':single,'sidebar.workspaces':single}},()=>null);
@@ -159,15 +157,11 @@ test('the settings shell and native badge adapt to both Host layouts and late re
 test('BenchGo skips only the browser preview notice and completes it once per mount', async () => {
   const { runInNewContext } = await import('node:vm');
   const shellSource = await readFile(new URL('../client/shell-ui.jsx', import.meta.url), 'utf8');
-  const coreSource = await readFile(new URL('../../../deepseek-harness/packages/client/ui-slots/src/index.ts', import.meta.url), 'utf8');
   const shellCode = (await transform(shellSource, { loader: 'jsx', format: 'cjs' })).code;
-  const coreCode = (await transform(coreSource, { loader: 'ts', format: 'cjs' })).code;
-  const coreModule = { exports: {} };
-  runInNewContext(coreCode, { module: coreModule, exports: coreModule.exports, queueMicrotask, require: () => ({}) });
   const slot = 'settings.onboarding';
 
   for (const desktop of [false, true]) {
-    const core = new coreModule.exports.SlotCore();
+    const core = new SlotCore();
     core.register({ name: 'root', children: { [slot]: { kind: 'list', scope: 'root' } } }, () => null);
     const notice = () => 'Preview notice';
     const credential = () => 'Credentials';

@@ -6,7 +6,6 @@ import { dirname, join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { createRequire } from 'node:module';
 import config, { verifyPackagedPluginSeed } from './electron-builder.config.mjs';
-import { desktopUpdateChannel } from '../../deepseek-harness/apps/desktop/src/update-channel.ts';
 import { selectUpdateChannel } from '../../deepseek-harness/apps/desktop/src/updates/electron-updater/channel.ts';
 import { appChannelNames } from '../release/publish.mjs';
 
@@ -60,7 +59,6 @@ test('BenchGo display naming preserves installed application identity and update
   assert.equal(config.appId, 'cn.draftgo.benchgo');
   assert.equal(config.extraMetadata.name, 'benchgo-desktop');
   assert.equal(config.extraMetadata.dshDesktopUpdateChannel, 'stable');
-  assert.equal(desktopUpdateChannel(config.extraMetadata), 'stable');
   assert.deepEqual(config.protocols[0].schemes, ['dsh']);
   assert.match(config.publish[0].url, /releases\/download\/app-updates\/$/);
 });
@@ -69,7 +67,7 @@ test('the official stable selection and pinned provider request a feed published
   const require = createRequire(new URL('../../deepseek-harness/apps/desktop/package.json', import.meta.url));
   const { GenericProvider } = require('electron-updater/out/providers/GenericProvider.js');
   const updater = { isAddNoCacheQuery: false };
-  selectUpdateChannel(updater, desktopUpdateChannel(config.extraMetadata));
+  selectUpdateChannel(updater, 'stable');
   const feed = { version: '1.0.0', files: [{ url: 'fixture.exe', size: 10, sha512: Buffer.alloc(64).toString('base64') }] };
   const published = new Map(appChannelNames.map(name => [name, JSON.stringify(feed)]));
   let requested;

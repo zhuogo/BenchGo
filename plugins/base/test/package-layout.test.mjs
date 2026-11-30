@@ -59,7 +59,11 @@ test('published server entries include their relative module closure and native 
     assert.ok(published.has(`lib/modules/${module}/package.json`));
     if (module === 'harness') assert.equal([...published].some(path => path.startsWith(`lib/modules/${module}/shared/`)), false, 'unrelated shared source is not copied into modules');
   }
-  const sharedMedia = ['lib/modules/media/shared/generation-result.mjs', 'lib/modules/media/shared/protocol-catalog.mjs'];
+  const sharedMedia = [
+    'lib/modules/media/shared/generation-result.mjs',
+    'lib/modules/media/shared/model-reference.mjs',
+    'lib/modules/media/shared/protocol-catalog.mjs',
+  ];
   assert.deepEqual([...published].filter(path => path.startsWith('lib/modules/media/shared/')).sort(), sharedMedia);
   for (const path of sharedMedia) assert.ok(checked.has(path), `published entry graph must reach ${path}`);
   assert.ok(published.has('lib/modules/superagent/shared/pet-catalog.mjs'), 'pet composition catalog ships with the server');
