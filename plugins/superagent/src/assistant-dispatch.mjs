@@ -55,7 +55,7 @@ export function createAssistantDispatch(runtime) {
         }
         queryOptions.signal.throwIfAborted();
         return resolveReplyFileSource({ database: store.orchestration, state: snapshot, threadId,
-          sessionId: input.sessionId, requestId: input.requestId, requestSource: source });
+          sessionId: input.sessionId, requestId: input.requestId, requestSource: source, resultIndex: input.resultIndex });
       }
       case 'petCatalog': return pet.catalog();
       case 'petUpload': return pet.upload(input);

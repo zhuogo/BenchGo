@@ -1,0 +1,142 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T14:17:23.690Z",
+  "by": "用户",
+  "reason": "按用户确认收窄前置回应去重，并按现有调度合并已排队结果",
+  "base": "97410c6f9375",
+  "result": "18fceed8a8e9",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.dispatch.completion-digest",
+      "fields": [
+        "body.constraint",
+        "sources"
+      ],
+      "before": {
+        "id": "assistant.dispatch.completion-digest",
+        "type": "rule",
+        "title": "集中完成的工单汇成一次回复",
+        "summary": "单个工单完成后及时汇报，同一对话集中完成的多个工单由 Router 在一条消息里交付。",
+        "parent": "assistant.dispatch",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "工单各自进入真实完成态并持久保存结果。同一来源对话在汇报前集中到达的有效完成信号交给 Router 一并表达，每项结果和产物仍可追溯。只有一项时及时报告，仍在执行的工单不延迟本次汇报。",
+          "exceptions": [
+            "需用户当下处理的审批、提问或紧急阻塞沿现有独立通道即时呈现。"
+          ],
+          "when": "一个或多个工单已有结果，等候原 Router 告知时。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户要求有工单完成时及时汇报，多个工单同时完成时汇成一次回复。"
+          }
+        ],
+        "implementation": {
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.dispatch.completion-digest-check",
+      "fields": [
+        "body.given",
+        "body.then",
+        "sources"
+      ],
+      "before": {
+        "id": "assistant.dispatch.completion-digest-check",
+        "type": "acceptance",
+        "title": "集中完成的工单只产生一条汇报",
+        "summary": "集中完成的工单只产生一条汇报",
+        "parent": "assistant.dispatch",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "同一对话的多个工单集中完成，另有工单仍在执行。"
+          ],
+          "then": [
+            "集中完成的工单只产生一条公开回复，逐项可以找到结果和产物。",
+            "单项完成时及时汇报，仍在执行的工单不阻塞当前汇报。",
+            "其他对话的结果仍回到各自来源，重试不重复告知已交付结果。"
+          ],
+          "when": "Router 开始汇报可交付结果。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户确认的前置回应与完成汇报口径。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.dispatch.pre-tool-ack",
+      "fields": [
+        "body.constraint",
+        "sources"
+      ],
+      "before": {
+        "id": "assistant.dispatch.pre-tool-ack",
+        "type": "rule",
+        "title": "每条用户请求最多一次工具前回应",
+        "summary": "需要调用工具时可立即流式回应一句，后续工具步骤不重复受理。",
+        "parent": "assistant.dispatch",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "同一请求最多发布一次前置回应，首次回应后立即执行。后续步骤凭实际结果、阻塞或必要的用户决定更新。重试沿用原请求身份，收到新的用户请求时重新计数。派单回执仅证明工单已受理。",
+          "when": "当前用户请求需要查询、调用工具或委派工单时。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户确认工具前先快速回应，继续调用工具或派单时避免重复。"
+          }
+        ],
+        "implementation": {
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.dispatch.pre-tool-ack-check",
+      "fields": [
+        "body.then",
+        "sources"
+      ],
+      "before": {
+        "id": "assistant.dispatch.pre-tool-ack-check",
+        "type": "acceptance",
+        "title": "多步工具调用只出现一次前置回应",
+        "summary": "多步工具调用只出现一次前置回应",
+        "parent": "assistant.dispatch",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "同一条请求经过查图、查询和派单，可涉及自动重试。"
+          ],
+          "then": [
+            "首句及时显示。",
+            "工具步骤、自动重试和历史接管都不会再显示一次受理话术。",
+            "有可交付结果时仍能回复，新的用户请求可以有自己的前置回应。"
+          ],
+          "when": "Router 继续调用工具并收到实际回执。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户确认的前置回应与完成汇报口径。"
+          }
+        ]
+      }
+    }
+  ]
+}

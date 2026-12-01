@@ -1,0 +1,99 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T14:25:53.171Z",
+  "by": "用户",
+  "reason": "记录提示词去重与朋友式简洁表达的用户决定",
+  "base": "18fceed8a8e9",
+  "result": "403d72a0e404",
+  "changes": [
+    {
+      "op": "add",
+      "id": "assistant.context.concise-replies"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.concise-replies-check"
+    },
+    {
+      "op": "update",
+      "id": "assistant.dispatch.pre-tool-ack",
+      "fields": [
+        "body.constraint",
+        "sources"
+      ],
+      "before": {
+        "id": "assistant.dispatch.pre-tool-ack",
+        "type": "rule",
+        "title": "每条用户请求最多一次工具前回应",
+        "summary": "需要调用工具时可立即流式回应一句，后续工具步骤不重复受理。",
+        "parent": "assistant.dispatch",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "同一原用户请求最多发布一次明确标记的工具前回应，首句可即时流式显示，随后立即执行。真正的新进展继续正常显示，包括与后续工具调用同一步的结果、阻塞或需要用户决定的事项。重试沿用原请求身份。派单回执只确认受理，已有前置回应时无需重复告知。",
+          "when": "当前用户请求需要查询、调用工具或委派工单时。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户确认工具前先快速回应，继续调用工具或派单时避免重复。"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户确认仅限制重复受理话术，保留真实进展；只合并已排队的完成结果，单项及时汇报。"
+          }
+        ],
+        "implementation": {
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.dispatch.pre-tool-ack-check",
+      "fields": [
+        "body.then",
+        "sources"
+      ],
+      "before": {
+        "id": "assistant.dispatch.pre-tool-ack-check",
+        "type": "acceptance",
+        "title": "多步工具调用只出现一次前置回应",
+        "summary": "多步工具调用只出现一次前置回应",
+        "parent": "assistant.dispatch",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "同一条请求经过查图、查询和派单，可涉及自动重试。"
+          ],
+          "then": [
+            "首句及时显示。",
+            "工具步骤、自动重试和历史接管对同一请求只显示一次受理回应。",
+            "工具失败后说明阻塞或改用其他核查途径，即使同一步继续调用工具也能显示该进展。",
+            "收到派单回执时准确表述受理，取得证据后才能汇报核实结果。新用户请求可有自己的前置回应。"
+          ],
+          "when": "Router 继续调用工具并收到实际回执。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户确认的前置回应与完成汇报口径。"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户确认仅限制重复受理话术，保留真实进展；只合并已排队的完成结果，单项及时汇报。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.concise-replies-check",
+        "to": "assistant.context.concise-replies",
+        "type": "verifies"
+      }
+    }
+  ]
+}

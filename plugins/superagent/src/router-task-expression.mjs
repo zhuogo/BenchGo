@@ -10,10 +10,11 @@ import { hostReplyPublicationOf, isHostReplyRequest, isTaskResultReplyRequest } 
 /** Admit task facts into the existing Router inbox; replies use ordinary conversation history. */
 export function createTaskExpression(runtime) {
   const { ctx, store, now, thread, taskOwnerScope, replaySessionIds, updateState, ensureSourceThread, readWatchdogFacts, assertOpen, isStopped } = runtime;
-  async function mayReplyToTask(threadId, messageId) {
-    const [state, policy, ownerScope, currentThread] = await Promise.all([
+  const replyContext = threadId => Promise.all([
       store.getState(), readAssessmentPolicy(store, ctx.workspaceRegistry, threadId), taskOwnerScope(threadId), thread(threadId),
-    ]);
+  ]);
+  async function mayReplyToTask(threadId, messageId, context) {
+    const [state, policy, ownerScope, currentThread] = context ?? await replyContext(threadId);
     const request = (state.requests || []).find(row => row.messageId === messageId && row.threadId === threadId);
     if (!request?.taskReply || request.suppressed || request.status === 'cancelled' || currentThread.archived) return false;
     if (request.taskReply.kind === 'watchdog') {
@@ -39,6 +40,19 @@ export function createTaskExpression(runtime) {
       && ownerScope.sessionIds.includes(signal.source.sessionId) && (signal.source.threadId || 'main') === threadId;
     return currentThread.sourceKey === channelSessionKey(signal.source)
       && channelSessionKey(currentThread.source) === currentThread.sourceKey;
+  }
+  async function mayPublishTaskReply(threadId, request) {
+    const bindings = request.source?.resultBatch;
+    if (!bindings) return mayReplyToTask(threadId, request.id);
+    const context = await replyContext(threadId);
+    const { requests = [] } = context[0];
+    const members = requests.filter(row => row.threadId === threadId && row.batchMessageId === request.id);
+    if (members.length !== bindings.length) return false;
+    const checks = await Promise.all(bindings.map(({ taskId, eventKey }) => {
+      const row = members.find(item => item.taskReply.taskId === taskId && item.taskReply.eventKey === eventKey);
+      return row && mayReplyToTask(threadId, row.messageId, context);
+    }));
+    return checks.every(Boolean);
   }
   async function inspectWatchdog(signal) {
     try { return inspectWatchdogRouterSignal(store.orchestration, signal, await readWatchdogFacts?.(), { now: now() }); }
@@ -151,18 +165,25 @@ export function createTaskExpression(runtime) {
     if (isStopped() || !row.taskReply || row.replyNotified || row.suppressed
       || !row.sessionId || !['processed', 'failed'].includes(row.status) || (row.replyRetryAt || 0) > now()) return Promise.resolve(false);
     if (completing.has(row.messageId)) return completing.get(row.messageId);
+    const requestId = row.batchMessageId || row.messageId;
     const operation = (async () => {
       try {
         const session = ctx.sessions.get(row.sessionId);
         if (session) await ctx.sessions.flush(session);
         const { events } = await ctx.sessionQuery.readSession(row.sessionId);
-        const request = events.find(event => event.type === 'user/message' && event.data?.id === row.messageId)?.data;
-        if (!isHostReplyRequest(request) || request.source.eventKey !== row.taskReply.eventKey) return false;
+        const request = events.find(event => event.type === 'user/message' && event.data?.id === requestId)?.data;
+        if (!isHostReplyRequest(request) || (row.batchMessageId
+          ? !request.source.resultBatch?.some(item => item.taskId === row.taskReply.taskId && item.eventKey === row.taskReply.eventKey)
+          : request.source.eventKey !== row.taskReply.eventKey)) return false;
         const hidden = events.find(event => hostReplyPublicationOf(event, request));
         const suppressed = hidden?.data.suppressed || events.some(event => event.type === 'plugin:benchgo-plugin/chat-publication'
-          && event.ignorable === true && event.data?.requestId === row.messageId && event.data.suppressed);
-        if (suppressed || !await mayReplyToTask(row.threadId, row.messageId)) {
+          && event.ignorable === true && event.data?.requestId === requestId && event.data.suppressed);
+        if (!await mayReplyToTask(row.threadId, row.messageId) || suppressed && !row.batchMessageId) {
           await patchReply(row, { suppressed: true, replyNotified: true });
+          return true;
+        }
+        if (suppressed) {
+          await runtime.inbox.enqueueTaskReply({ threadId: row.threadId, signal: row.taskReply, retry: true, retryMessageId: row.messageId });
           return true;
         }
         if (row.taskReply.kind === 'result' && !isTaskResultReplyRequest(request)) {
@@ -171,13 +192,24 @@ export function createTaskExpression(runtime) {
           await runtime.inbox.enqueueTaskReply({ threadId: row.threadId, signal: row.taskReply, retry: true, retryMessageId: row.messageId });
           return true;
         }
-        let messages = projectChatMessages(events).filter(message => message.role === 'assistant' && message.requestId === row.messageId);
+        let messages = projectChatMessages(events).filter(message => message.role === 'assistant' && message.requestId === requestId);
         // State/approval history keeps its existing publication identity.
         if (!messages.length && !isTaskResultReplyRequest(request) && hidden?.data.text) messages = [{
           id: `reply:${row.messageId}`, requestId: row.messageId, seq: hidden.seq, role: 'assistant', text: hidden.data.text,
         }];
         if (!messages.length) return false;
-        await runtime.onTaskReply?.({ signal: row.taskReply, sessionId: row.sessionId, requestId: row.messageId, messages });
+        let signals;
+        if (row.batchMessageId && row.taskReply.source.channel !== 'desktop') {
+          const members = ((await store.getState()).requests || []).filter(item => item.batchMessageId === requestId);
+          signals = request.source.resultBatch.map(binding => members.find(item => item.taskReply.eventKey === binding.eventKey)?.taskReply);
+          if (signals.some(signal => !signal)) return false;
+        }
+        try {
+          await runtime.onTaskReply?.({ signal: row.taskReply, signals, sessionId: row.sessionId, requestId, messages });
+        } catch (error) {
+          if (signals?.some(signal => !currentTaskReplySignal(store.orchestration, signal))) return false;
+          throw error;
+        }
         await patchReply(row, { replyNotified: true, replyRetryAt: undefined, replyError: undefined });
         return true;
       } catch (error) {
@@ -190,7 +222,7 @@ export function createTaskExpression(runtime) {
     return operation;
   }
   return {
-    mayReplyToTask, settleTaskReply, retryUnsentTaskResult,
+    mayPublishTaskReply, settleTaskReply, retryUnsentTaskResult,
     async disposeTaskReplies() { await Promise.allSettled([...completing.values()]); },
     async notifyWatchdogSignal(observation, { principal } = {}) {
       assertOpen();
@@ -215,7 +247,15 @@ export function createTaskExpression(runtime) {
     },
     async retryTaskReplies() {
       if (isStopped()) return;
-      for (const row of ((await store.getState()).requests || []).filter(item => ['result', 'state', 'watchdog'].includes(item.taskReply?.kind) && !item.suppressed && !item.replyNotified)) {
+      for (const row of ((await store.getState()).requests || []).filter(item => ['result', 'state', 'watchdog'].includes(item.taskReply?.kind) && !item.suppressed)) {
+        if (row.batchMessageId && row.taskReply.source.channel !== 'desktop'
+          && store.orchestration.routerReplyBatchSuperseded(row.batchMessageId)) {
+          if (await mayReplyToTask(row.threadId, row.messageId))
+            await runtime.inbox.enqueueTaskReply({ threadId: row.threadId, signal: row.taskReply, retry: true, retryMessageId: row.messageId });
+          else await patchReply(row, { suppressed: true, replyNotified: true });
+          continue;
+        }
+        if (row.replyNotified) continue;
         if ((row.replyRetryAt || 0) > now()) continue;
         if (await settleTaskReply(row)) continue;
         // Only a known failed/completed expression may retry. Ambiguous and

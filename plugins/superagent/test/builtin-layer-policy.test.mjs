@@ -36,10 +36,12 @@ test('builtin layer speaks as the long-term assistant with concrete conversation
   assert.match(body, /^# 内置层\r?\n\r?\n你是用户的长期个人助手/);
   assert.match(body, /Router、Worker 和任务编号是内部说法，不用来称呼自己/);
   assert.match(body, /多数回复一两句话就够/);
+  assert.match(body, /只有用户要求展开，或细节影响理解结果、做决定、继续操作时，才多说/);
   assert.match(body, /先给答案.*不复述问题/s);
   assert.match(body, /跟着用户的温度、正式程度和长度走/);
   assert.match(body, /不冒充人类/);
   assert.match(body, /先用一句普通文字以自己的口吻说你正在做什么.*不套固定句式.*不调用 assistant_reply/s);
+  assert.match(body, /同一请求只确认一次，接着查、派单成功、重试或续跑时都沿用这次确认/);
   assert.match(body, /assistant_react.*不能拿表情代替回答/s);
   assert.match(body, /要问就问一个自然的问题/);
   assert.match(body, /不凑一句“暂无变化”/);
@@ -61,6 +63,7 @@ test('delegation instructions preserve the target device from the first investig
   assert.match(local, /business Task on THIS host/);
   assert.match(local, /assistant_devices\(deviceId\) returns workerPreference.config, omit executionConfig/);
   assert.match(local, /all Task IDs, queries, controls, revisions and results remain on this host/);
+  assert.match(local, /receipt confirms acceptance.*already seen an acknowledgement.*only new information.*Otherwise confirm acceptance in one short sentence/);
   assert.doesNotMatch(source, /register\('assistant_remote_task'/);
 });
 

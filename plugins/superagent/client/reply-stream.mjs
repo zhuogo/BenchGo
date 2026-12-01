@@ -111,6 +111,8 @@ function ordinaryReply(history, chat, users, published, running, make, publicati
   if (!publication && (turn?.end ? reason?.kind !== 'completed' && !stopped : !running)) return prior;
   const active = activeIdentity(history, rows, turn?.turn ?? rows.partial?.turn, users, turn);
   if (!active || published.has(active.requestId)) return prior;
+  // A batch is displayed only after its shared publication survives the host checks.
+  if ((rows.nodes || []).some(node => node.messageId === active.requestId && node.source?.resultBatch)) return prior;
   if (stopped && active.internal && !publication) return prior;
   // The official interrupted node can arrive before turn/end. Bridge the live
   // partial to that durable node using the same request and step identity.
@@ -168,6 +170,7 @@ export function projectReplyRows({ history = {}, chat, sessionId, running = fals
     const step = turn?.steps?.at(-1);
     if (step && (call.step !== step.step || step.end)) continue;
     const active = activeIdentity(history, rows, call.turn, users, turn), text = replyText(call);
+    if (active?.internal && (rows.nodes || []).some(node => node.messageId === active.requestId && node.source?.resultBatch)) continue;
     if (active && !published.has(active.requestId) && text) return [...ordinaryReply(history, chat, users, published, running, make, call), make(active.requestId, text, true, call.time || users.get(active.requestId)?.time, '', call.seq ?? (rows.nodes?.at(-1)?.seq ?? active.seq ?? -1) + 0.5)]
       .filter(row => !messages.some(message => message.id === row.id));
   }

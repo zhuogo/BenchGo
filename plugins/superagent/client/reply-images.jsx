@@ -26,7 +26,8 @@ function ReplyFile({ file, onPreview, onOpenFile, fileRequestId }) {
   async function open() {
     if (!file.local) { onPreview({ ...file, name: file.filename || file.name }); return; }
     setError(''); setBusy(true);
-    const options = { ...(file.line ? { line: file.line } : {}), ...(fileRequestId === undefined ? {} : { requestId: fileRequestId }) };
+    const options = { ...(file.line ? { line: file.line } : {}), ...(fileRequestId === undefined ? {} : { requestId: fileRequestId }),
+      ...(file.resultIndex ? { resultIndex: file.resultIndex } : {}) };
     try { await onOpenFile(file.path || file.url, Object.keys(options).length ? options : undefined); } catch (cause) { setError(cause.message || '文件暂时无法打开，请重试。'); } finally { setBusy(false); }
   }
   async function copyPath() {

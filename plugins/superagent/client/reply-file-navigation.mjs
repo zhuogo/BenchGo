@@ -15,7 +15,8 @@ export function createReplyFileOpener(ctx, sessionId, { api, threadId } = {}) {
     assertCurrent();
     if (options?.requestId !== undefined) {
       if (typeof api !== 'function' || !threadId || typeof options.requestId !== 'string' || !options.requestId) throw new Error('文件所属回复尚未核实，请回到原聊天后重试。');
-      const source = await api('replyFileSource', { threadId, sessionId, requestId: options.requestId });
+      const source = await api('replyFileSource', { threadId, sessionId, requestId: options.requestId,
+        ...(options.resultIndex === undefined ? {} : { resultIndex: options.resultIndex }) });
       assertCurrent();
       if (!source || typeof source.remote !== 'boolean') throw new Error('文件所属回复无法核实，请刷新原聊天后重试。');
       if (source.remote) {

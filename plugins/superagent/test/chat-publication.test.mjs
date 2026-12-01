@@ -69,6 +69,15 @@ test('task result ordinary completion validates current permission without creat
   }
 });
 
+test('a completion batch projects one durable reply across model steps, or just its explicit publication', () => {
+  const notice = resultNotice({ resultBatch: [{ taskId: 'task', eventKey: 'result:task:1' }, { taskId: 'other', eventKey: 'result:other:1' }] });
+  const events = [start(), notice, answer([{ type: 'text', text: '第一项。' }]),
+    { ...answer([{ type: 'text', text: '第二项。' }]), seq: 3 }];
+  const shape = rows => rows.map(row => [row.id, row.text]);
+  assert.deepEqual(shape(projectChatMessages([...events, { ...end(), seq: 4 }])), [['reply:result-notice', '第一项。\n\n第二项。']]);
+  assert.deepEqual(shape(projectChatMessages([...events, reply(4, { requestId: notice.data.id, text: '一起交付。' }), end()])), [['reply:result-notice', '一起交付。']]);
+});
+
 test('task result assistant_reply stores one ordinary final and rejects stale permission or cancellation', async () => {
   for (const allowed of [true, false]) {
     const events = [start(), resultNotice()]; let tool;

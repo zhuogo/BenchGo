@@ -1,4 +1,4 @@
-import { currentTaskReplySignal } from './task-reply.mjs';
+import { currentTaskReplySignal, sameResultAudience } from './task-reply.mjs';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -37,7 +37,15 @@ export function installDirectReplyStore({ db, tx, api }) {
   }
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS sa_direct_reply_owner_trigger ON sa_direct_replies(trigger_id) WHERE kind='owner'");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS sa_direct_reply_router_identity ON sa_direct_replies(json_extract(gate,'$.requestId')) WHERE kind='router'");
-  const routerCurrent = row => row?.kind === 'router' && currentTaskReplySignal(api, row.gate.signal);
+  const routerSignals = gate => [gate.signal, ...(gate.relatedSignals || [])];
+  const routerReplyForRequest = requestId => db.prepare("SELECT * FROM sa_direct_replies WHERE kind='router' AND json_extract(gate,'$.requestId')=?").get(requestId);
+  const routerCurrent = row => row?.kind === 'router' && routerSignals(row.gate).every(signal => currentTaskReplySignal(api, signal));
+  function confirmRouterResults(row, receipt, now) {
+    const gate = JSON.parse(row.gate);
+    for (const signal of routerSignals(gate)) {
+      if (signal.kind === 'result') api.confirmResultReply({ ...gate, signal, receipt, now }, { inTransaction: true });
+    }
+  }
   const get = id => db.prepare('SELECT * FROM sa_direct_replies WHERE id=?').get(id);
   const value = row => row && ({ id: row.id, candidateId: row.candidate_id, triggerId: row.trigger_id,
     threadId: row.thread_id, text: row.text, kind: row.kind, source: JSON.parse(row.source),
@@ -75,26 +83,37 @@ export function installDirectReplyStore({ db, tx, api }) {
     },
     api: {
       routerReplyCurrent: routerCurrent,
-      enqueueRouterReply({ signal, sessionId, requestId, messages, now = Date.now() }) {
+      routerReplyBatchSuperseded(requestId) {
+        const row = routerReplyForRequest(requestId);
+        return row?.state === 'suppressed' && row.last_error === 'router-result-batch-superseded';
+      },
+      enqueueRouterReply({ signal, signals = [signal], sessionId, requestId, messages, now = Date.now() }) {
         return tx(() => {
-          if (!['result', 'state'].includes(signal?.kind) || !currentTaskReplySignal(api, signal)
-            || ['desktop', 'link'].includes(signal.source.channel) || !sessionId || !requestId
-            || !Array.isArray(messages) || !messages.length || messages.some(row => typeof row.id !== 'string' || typeof row.text !== 'string'))
+          signal = signals[0];
+          if (!signal || !sessionId || !requestId || !Array.isArray(messages) || !messages.length
+            || messages.some(row => typeof row.id !== 'string' || typeof row.text !== 'string'))
             throw new Error('Router reply requires a current original-source signal');
           const text = messages.map(row => row.text).filter(value => value.trim()).join('\n\n');
           if (!text.trim() || text.length > 200000) throw new Error('Router reply requires bounded public text');
-          const existing = db.prepare("SELECT * FROM sa_direct_replies WHERE kind='router' AND json_extract(gate,'$.requestId')=?").get(requestId);
+          const existing = routerReplyForRequest(requestId);
           if (existing) {
-            if (existing.text !== text || !isDeepStrictEqual(JSON.parse(existing.source), signal.source)) throw fail('DIRECT_REPLY_SOURCE_CONFLICT', 'Router reply original changed');
+            const original = routerSignals(JSON.parse(existing.gate));
+            if (existing.text !== text || original.length !== signals.length || original.some((item, index) =>
+              item.eventKey !== signals[index].eventKey || !isDeepStrictEqual(item.source, signals[index].source)))
+              throw fail('DIRECT_REPLY_SOURCE_CONFLICT', 'Router reply original changed');
             return { ...value(existing), duplicate: true };
           }
+          if (!['result', 'state'].includes(signal.kind) || signals.some(item => !currentTaskReplySignal(api, item)
+            || !sameResultAudience(signal.source, item.source)) || ['desktop', 'link'].includes(signal.source.channel))
+            throw new Error('Router reply requires a current original-source signal');
           const task = api.getTask(signal.taskId);
           const source = objectJson(signal.source);
           const trigger = db.prepare(`SELECT t.* FROM sa_triggers t JOIN sa_task_triggers tt ON tt.trigger_id=t.id
             WHERE tt.task_id=? ORDER BY (t.source=?) DESC,t.seq LIMIT 1`).get(task.id, source);
           if (!trigger) throw new Error('Router reply original trigger is unavailable');
           const replyId = randomUUID(), at = new Date(time(now)).toISOString();
-          const gate = { signal, sessionId, requestId, messages: messages.map(row => ({ id: row.id, text: row.text })) };
+          const gate = { signal, ...(signals.length > 1 && { relatedSignals: signals.slice(1) }), sessionId, requestId,
+            messages: messages.map(row => ({ id: row.id, text: row.text })) };
           db.prepare(`INSERT INTO sa_direct_replies(id,candidate_id,trigger_id,thread_id,text,kind,source,actor,gate,policy_version,state,next_at,created_at,updated_at)
             VALUES (?,NULL,?,?,?,'router',?,?,?,?,'queued',?,?,?)`).run(replyId, trigger.id, task.threadId, text,
               source, objectJson({ kind: 'machine', id: 'router' }), objectJson(gate), 'saved-result', now, at, at);
@@ -192,8 +211,7 @@ export function installDirectReplyStore({ db, tx, api }) {
             .run(state, sent ? null : String(error || (suppressed ? 'delivery-suppressed' : 'delivery-failed')).slice(0, 1000), receiptJson,
               state === 'queued' ? now + retryMs : row.next_at, new Date(now).toISOString(), id);
           if (sent && receipt?.status === 'accepted' && row.kind === 'router') {
-            const gate = JSON.parse(row.gate);
-            if (gate.signal.kind === 'result') api.confirmResultReply({ ...gate, receipt, now }, { inTransaction: true });
+            confirmRouterResults(row, receipt, now);
           }
           return value(get(id));
         });
@@ -221,8 +239,7 @@ export function installDirectReplyStore({ db, tx, api }) {
             .run(state, outcome === 'sent' ? null : outcome === 'not_sent' ? 'verified-not-sent' : 'delivery-still-unknown', receiptJson,
               state === 'queued' ? now + 30000 : row.next_at, at, id);
           if (outcome === 'sent' && receipt?.status === 'accepted' && row.kind === 'router') {
-            const gate = JSON.parse(row.gate);
-            if (gate.signal.kind === 'result') api.confirmResultReply({ ...gate, receipt, now }, { inTransaction: true });
+            confirmRouterResults(row, receipt, now);
           }
           return value(get(id));
         });

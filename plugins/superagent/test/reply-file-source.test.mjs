@@ -31,6 +31,16 @@ test('the original official source resolves an old request after receipt cleanup
   assert.equal(resolveReplyFileSource(f.input).deviceId, 'old-device');
 });
 
+test('a consolidated reply resolves each link against its selected result member', () => {
+  const f = fixture();
+  f.source.resultBatch = [{ taskId: 'other', eventKey: 'other' }, { taskId: f.source.taskId, eventKey: f.source.eventKey }];
+  f.state.requests[0].batchMessageId = f.input.requestId;
+  f.state.requests[0].messageId = 'member-request';
+  f.result.reply = { sessionId: 'router', requestId: 'request' };
+  assert.equal(resolveReplyFileSource({ ...f.input, resultIndex: 2 }).deviceId, 'old-device');
+  for (const resultIndex of [undefined, 1, 3]) assert.throws(() => resolveReplyFileSource({ ...f.input, resultIndex }), { code: 'REPLY_FILE_SOURCE_UNAVAILABLE' });
+});
+
 test('a retained request signal works before its public reply is confirmed', () => {
   const f = fixture(); delete f.input.requestSource;
   assert.equal(resolveReplyFileSource(f.input).sessionId, 'old-session');

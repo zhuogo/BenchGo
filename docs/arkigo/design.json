@@ -252,6 +252,71 @@
       }
     },
     {
+      "id": "assistant.context.concise-replies",
+      "type": "rule",
+      "title": "像朋友一样直说重点",
+      "summary": "先给用户要的答案或结果，默认一两句，必要时再展开。",
+      "parent": "assistant.context",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "自然接话，先说重点。只保留用户要求的内容，以及理解结果、做决定或继续操作所需的信息。足够就停。",
+        "when": "Router 聊天、告知进展或交付结果时。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户要求先通过提示词约束重复回应，像朋友一样直说重点，非必要不描述。"
+        },
+        {
+          "kind": "file",
+          "ref": "docs/06-superagent/Router对话准则.md",
+          "symbol": "像朋友一样说话"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-30T14:29:02.045Z",
+            "hash": "88d651b864b0819ae840bbd23872a2f01e9e761269673620f26404ea75a21181",
+            "path": "plugins/superagent/prompts/builtin-layer.md",
+            "symbol": "说话方式"
+          },
+          {
+            "checkedAt": "2026-11-30T14:29:02.045Z",
+            "hash": "e3400ae75cf356dd9928497aeba918cf4bcaf9ded60f5e6c357572fb4758d26d",
+            "path": "plugins/superagent/src/router-language-policy.mjs",
+            "symbol": "routerLanguagePolicy"
+          }
+        ],
+        "note": "内置层、渠道研判和结果表达提示采用简洁口径。提示词、装配与聊天定向回归共 77 项通过，插件模块构建通过。真实模型表现待验。",
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "assistant.context.concise-replies-check",
+      "type": "acceptance",
+      "title": "简短对话与必要细节",
+      "summary": "简短问题直答，任务汇报直接给结论并保留必要依据。",
+      "parent": "assistant.context",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "then": [
+          "简单问题直接自然回答。",
+          "任务结果只包含关键结论、相关产物以及需要用户知道的限制或后续事项。",
+          "用户要求详解时给出所需细节。"
+        ],
+        "when": "给 Router 简单问题、任务结果以及要求详解的请求。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户要求先通过提示词约束重复回应，像朋友一样直说重点，非必要不描述。"
+        }
+      ]
+    },
+    {
       "id": "assistant.context.tool-refresh",
       "type": "rule",
       "title": "Router 工具限制刷新必须收敛",
@@ -656,6 +721,193 @@
         ],
         "status": "implemented"
       }
+    },
+    {
+      "id": "assistant.dispatch.completion-digest",
+      "type": "rule",
+      "title": "集中完成的工单汇成一次回复",
+      "summary": "单个工单完成后及时汇报，同一对话集中完成的多个工单由 Router 在一条消息里交付。",
+      "parent": "assistant.dispatch",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "工单各自完成并持久保存结果。Router 按现有调度获得处理机会时，把此时已排队且来源对话、可见范围相同的有效完成信号一起汇报。只有一项时立即按现有调度开始汇报。用户消息优先；批次领取后到达的结果进入下一次调度。每项结果与产物可追溯，补记与重试按原发布身份恢复。",
+        "exceptions": [
+          "需用户当下处理的审批、提问或紧急阻塞沿现有独立通道即时呈现。"
+        ],
+        "when": "一个或多个工单已有结果，等候原 Router 告知时。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户要求有工单完成时及时汇报，多个工单同时完成时汇成一次回复。"
+        },
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户确认仅限制重复受理话术，保留真实进展；只合并已排队的完成结果，单项及时汇报。"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-30T15:43:19.487Z",
+            "hash": "86dc474d228a296d8a6818f255a681e0cb871c5369b51ad198896afdf27d54b4",
+            "path": "plugins/superagent/src/message-inbox.mjs"
+          },
+          {
+            "checkedAt": "2026-11-30T15:43:19.487Z",
+            "hash": "308ca055a78813b787de911d9492b4f4b215e52faefe15763db51e4fb75d91c3",
+            "path": "plugins/superagent/src/router-task-expression.mjs"
+          },
+          {
+            "checkedAt": "2026-11-30T15:43:19.487Z",
+            "hash": "986979a05b534e46fb7a45ced812abc0ae63ded63c46906920634a956aa2bd04",
+            "path": "plugins/superagent/src/chat-publication.mjs"
+          },
+          {
+            "checkedAt": "2026-11-30T15:43:19.487Z",
+            "hash": "ff2b7dd43475de7d564f05776fc54e20a7cf7e277ba20fc5df9d4805fb797d96",
+            "path": "plugins/superagent/src/reply-file-source.mjs"
+          }
+        ],
+        "note": "复用 Router 收件和发布链路，同一来源和可见范围内已排队的有效完成结果一次领取，单项按原调度处理。各项保留原工单身份和交付回执。",
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "assistant.dispatch.completion-digest-check",
+      "type": "acceptance",
+      "title": "集中完成的工单只产生一条汇报",
+      "summary": "集中完成的工单只产生一条汇报",
+      "parent": "assistant.dispatch",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "given": [
+          "同一来源对话已有多个工单完成并排队，另有工单正在执行。"
+        ],
+        "then": [
+          "当前已排队且可见范围相同的完成结果产生一条公开汇报，逐项可找到结果和产物。",
+          "只有一项结果时按原调度立即进入汇报，仍在运行及批次领取后才到达的工单留待下次调度。",
+          "人类消息优先，提问和审批沿原通道及时呈现。不同来源各自交付，重启或发送重试不会重报已经发布的结果。"
+        ],
+        "when": "Router 开始汇报可交付结果。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户确认的前置回应与完成汇报口径。"
+        },
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户确认仅限制重复受理话术，保留真实进展；只合并已排队的完成结果，单项及时汇报。"
+        }
+      ],
+      "verification": {
+        "checkedAt": "2026-11-30T15:43:19.487Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/engine.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/message-inbox.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/reply-file-source.test.mjs"
+          }
+        ],
+        "note": "定向回归共 170 项通过。官方 AgentLoop 测试验证两项结果合成一条公开回复、保留各自回执和防止重试重复汇报，后续单项独立交付。收件及产物来源回归验证范围和文件归属。模块和客户端构建通过，已安装桌面插件为 0.1.21，源码插件为 0.1.23，安装版尚未验收。",
+        "status": "passed"
+      }
+    },
+    {
+      "id": "assistant.dispatch.pre-tool-ack",
+      "type": "rule",
+      "title": "每条用户请求最多一次工具前回应",
+      "summary": "需要调用工具时可立即流式回应一句，后续工具步骤不重复受理。",
+      "parent": "assistant.dispatch",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "提示词引导 Router 对同一原用户请求只用一句普通正文快速回应，随后立即执行。后续步骤、重试和派单受理沿用本次回应，有影响的新事实、阻塞或需用户决定的事项及时说明。派单回执只确认受理。",
+        "when": "当前用户请求需要查询、调用工具或委派工单时。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户确认工具前先快速回应，继续调用工具或派单时避免重复。"
+        },
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户确认仅限制重复受理话术，保留真实进展；只合并已排队的完成结果，单项及时汇报。"
+        },
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户要求先通过提示词约束重复回应，像朋友一样直说重点，非必要不描述。"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-11-30T14:29:02.045Z",
+            "hash": "88d651b864b0819ae840bbd23872a2f01e9e761269673620f26404ea75a21181",
+            "path": "plugins/superagent/prompts/builtin-layer.md",
+            "symbol": "回合节奏"
+          },
+          {
+            "checkedAt": "2026-11-30T14:29:02.045Z",
+            "hash": "53f652d2209de7e5153a44720fbcbb38588f3ede9af609589ce8388284500302",
+            "path": "plugins/superagent/src/router-session-setup.mjs",
+            "symbol": "benchgo-chat-publication"
+          },
+          {
+            "checkedAt": "2026-11-30T14:29:02.045Z",
+            "hash": "441216f5dda352242610238ac21043c1073f3820f5a326c6da0edd4d9267acb7",
+            "path": "plugins/superagent/src/router-tools.mjs",
+            "symbol": "assistant_delegate"
+          }
+        ],
+        "note": "已通过 Router 内置提示和派单工具说明引导同一请求只确认一次。运行时不新增限次，真实模型稳定性待验。",
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "assistant.dispatch.pre-tool-ack-check",
+      "type": "acceptance",
+      "title": "多步工具调用只出现一次前置回应",
+      "summary": "多步工具调用只出现一次前置回应",
+      "parent": "assistant.dispatch",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "given": [
+          "同一条请求经过查图、查询和派单，可涉及自动重试。"
+        ],
+        "then": [
+          "首句及时显示。",
+          "Router 继续查找、派单或恢复原请求时，回复不重复受理话术，刷新沿用既有回复。",
+          "工具失败且影响当前工作时，可在继续调用工具的同时简短告知。",
+          "派单回执只表明受理，核实后才能给出结论。新用户请求可以有自己的前置回应。"
+        ],
+        "when": "Router 继续调用工具并收到实际回执。"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户确认的前置回应与完成汇报口径。"
+        },
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户确认仅限制重复受理话术，保留真实进展；只合并已排队的完成结果，单项及时汇报。"
+        },
+        {
+          "kind": "conversation",
+          "ref": "2026-11-30 用户要求先通过提示词约束重复回应，像朋友一样直说重点，非必要不描述。"
+        }
+      ]
     },
     {
       "id": "assistant.dispatch.unlimited",
@@ -6806,6 +7058,11 @@
       "type": "verifies"
     },
     {
+      "from": "assistant.context.concise-replies-check",
+      "to": "assistant.context.concise-replies",
+      "type": "verifies"
+    },
+    {
       "from": "assistant.context.tool-refresh-check",
       "to": "assistant.context.tool-refresh",
       "type": "verifies"
@@ -6838,6 +7095,11 @@
       "type": "governed_by"
     },
     {
+      "from": "assistant.dispatch#deliver",
+      "to": "assistant.dispatch.completion-digest",
+      "type": "governed_by"
+    },
+    {
       "from": "assistant.dispatch#own",
       "to": "assistant.task",
       "type": "writes",
@@ -6862,6 +7124,11 @@
       "label": "装配 Router 角色上下文"
     },
     {
+      "from": "assistant.dispatch#route",
+      "to": "assistant.dispatch.pre-tool-ack",
+      "type": "governed_by"
+    },
+    {
       "from": "assistant.dispatch#worker",
       "to": "assistant.remote",
       "type": "calls",
@@ -6874,6 +7141,16 @@
       "type": "calls",
       "label": "启动原生 Worker",
       "when": "选择了外部 Agent"
+    },
+    {
+      "from": "assistant.dispatch.completion-digest-check",
+      "to": "assistant.dispatch.completion-digest",
+      "type": "verifies"
+    },
+    {
+      "from": "assistant.dispatch.pre-tool-ack-check",
+      "to": "assistant.dispatch.pre-tool-ack",
+      "type": "verifies"
     },
     {
       "from": "assistant.dispatch.unlimited-check",

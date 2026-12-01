@@ -1,0 +1,34 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T14:00:31.058Z",
+  "by": "codex",
+  "reason": "补充一次性回应及工单合并汇报的验收场景",
+  "base": "fa088dd49210",
+  "result": "97410c6f9375",
+  "changes": [
+    {
+      "op": "add",
+      "id": "assistant.dispatch.completion-digest-check"
+    },
+    {
+      "op": "add",
+      "id": "assistant.dispatch.pre-tool-ack-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.dispatch.completion-digest-check",
+        "to": "assistant.dispatch.completion-digest",
+        "type": "verifies"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.dispatch.pre-tool-ack-check",
+        "to": "assistant.dispatch.pre-tool-ack",
+        "type": "verifies"
+      }
+    }
+  ]
+}

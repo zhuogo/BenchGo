@@ -200,6 +200,7 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
   }
   function canRecoverResultClaim(state, row, sessionId) {
     if (row.taskReply?.kind !== 'result' || row.suppressed || row.replyNotified) return false;
+    if (row.batchMessageId && row.batchMessageId !== row.messageId) return false;
     const source = row.taskReply.source;
     if (source?.channel !== 'desktop' || (source.threadId || 'main') !== row.threadId
       || !replaySessionIds(state, row.threadId, sessionId)?.includes(source.sessionId)) return false;
@@ -228,8 +229,8 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
           const receipt = current.requests?.find(item => item.requestId === row.requestId);
           if (!receipt || receipt.status !== row.status || receipt.messageId !== row.messageId || receipt.sessionId !== sessionId
             || receipt.recoveredClaim?.turn === turn || !cold() || !canRecoverResultClaim(current, receipt, sessionId)) return {};
-          return { requests: current.requests.map(item => item === receipt ? { ...item, status: 'queued', error: undefined,
-            recoveredClaim: { sessionId, turn }, updatedAt: new Date(now()).toISOString() } : item) };
+          return { requests: current.requests.map(item => item === receipt || receipt.batchMessageId && item.batchMessageId === receipt.batchMessageId
+            ? { ...item, status: 'queued', error: undefined, recoveredClaim: { sessionId, turn }, updatedAt: new Date(now()).toISOString() } : item) };
         });
       } catch (error) {
         ctx.logger?.debug?.(`SuperAgent result claim recovery: ${error.code || error.name}`);
@@ -239,10 +240,10 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
       }
     }
   }
-  const { mayReplyToTask, settleTaskReply, disposeTaskReplies, ...expressionApi } = createTaskExpression({ ctx, store, now, thread, taskOwnerScope, replaySessionIds, updateState, ensureSourceThread, readWatchdogFacts, onTaskReply, assertOpen, isStopped: () => stopped,
+  const { mayPublishTaskReply, settleTaskReply, disposeTaskReplies, ...expressionApi } = createTaskExpression({ ctx, store, now, thread, taskOwnerScope, replaySessionIds, updateState, ensureSourceThread, readWatchdogFacts, onTaskReply, assertOpen, isStopped: () => stopped,
     get inbox() { return inbox; } });
   const sessionRuntime = { ctx, store, now, cooldownMs, builtinLayer, Compaction, appendRecord, appendChatRecord, setupTools, scheduleBridge, onSourceMessage, emit, mark,
-    timings, thread, taskOwnerScope, mayReplyToTask, isStopped: () => stopped, cooldowns, errors, failures, models,
+    timings, thread, taskOwnerScope, mayPublishTaskReply, isStopped: () => stopped, cooldowns, errors, failures, models,
     agentCompaction,
     get inbox() { return inbox; } };
   async function prepareRouterMessage(agent, message, { recovery = false } = {}) {
@@ -274,12 +275,13 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
       return handle && ctx.agents.get(handle.agent.id) === handle.agent && (!handle.current || handle.current()) ? handle.agent : undefined;
     },
     readSession: sessionId => ctx.sessionQuery.readSession(sessionId),
+    currentResult: signal => currentTaskReplySignal(store.orchestration, signal),
     beforeDispatch: async (request, agent) => {
       await liveSessionRole(agent)?.reconcile();
       if (request.recoveredClaim && (request.recoveredClaim.sessionId !== agent.id
         || !canRecoverResultClaim(await store.getState(), request, agent.id)
         || interruptedResultClaim(request, agent.session.snapshotEvents()) !== request.recoveredClaim.turn)) return false;
-      if (request.taskReply && !await mayReplyToTask(request.threadId, request.messageId)) return false;
+      if (request.taskReply && !await mayPublishTaskReply(request.threadId, request.message)) return false;
       if ((await thread(request.threadId)).sourceKey && !request.taskReply) return;
       await prepareRouterMessage(agent, request.message);
       if (!(await thread(request.threadId)).sourceKey) recordDesktopTrigger(store.orchestration, { sessionId: agent.id, threadId: request.threadId, message: request.message });
@@ -554,7 +556,7 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
               || projectChatMessages(events).some(row => row.role === 'assistant' && row.requestId === original.id);
             const prior = [...readModelFallbacks(events).values()].findLast(plan => plan.requestId === original.id && !plan.cancelled);
             const models = events.findLast(event => event.type === modelRouteType && event.ignorable === true && event.data?.messageId === original.id)?.data.models;
-            if (!published && (!models?.length || !await mayReplyToTask('main', original.id))) {
+            if (!published && (!models?.length || !await mayPublishTaskReply('main', original))) {
               recoveryBlocked = true;
               errors.set('main', 'Router 已恢复；原状态说明的状态、授权或模型路由已失效，未续行。');
             } else if (!published && !(prior && !prior.end)) {

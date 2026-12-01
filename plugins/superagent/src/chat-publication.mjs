@@ -98,9 +98,19 @@ export function projectChatMessages(events, { approvalForRequest } = {}) {
   const appendParts = (requestId, { beforeStep = Infinity, stopped = false } = {}) => {
     const parts = publicParts.filter(part => (stopped || !part.data.interrupted)
       && (beforeStep === Infinity || Number.isSafeInteger(part.data.step) && part.data.step < beforeStep));
+    const request = requests.get(requestId);
+    if (request?.source?.resultBatch) {
+      const last = parts.at(-1);
+      if (!last || beforeStep !== Infinity) return false;
+      const text = withMediaFailures(parts.map(part => textBlocks(part.data.message.content).map(block => block.text).join('\n')).join('\n\n'), request);
+      const usage = publicUsage(last.data.usage);
+      rows.push({ seq: last.seq, id: `reply:${requestId}`, role: 'assistant', kind: 'final', requestId, text,
+        content: [{ type: 'text', text }], time: last.time, ...(usage ? { usage } : {}) });
+      return true;
+    }
     for (const part of parts) {
       const original = textBlocks(part.data.message.content).map(block => block.text).join('\n');
-      const text = beforeStep === Infinity && part === parts.at(-1) ? withMediaFailures(original, requests.get(requestId)) : original;
+      const text = beforeStep === Infinity && part === parts.at(-1) ? withMediaFailures(original, request) : original;
       const usage = publicUsage(part.data.usage);
       rows.push({ seq: part.seq, id: `reply:${requestId}:${part.data.turn}:${part.data.step ?? part.data.message.id}`,
         role: 'assistant', kind: 'final', requestId, segment: true, text, content: [{ type: 'text', text }], time: part.time,

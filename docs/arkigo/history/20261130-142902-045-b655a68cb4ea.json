@@ -1,0 +1,80 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T14:29:02.045Z",
+  "by": "codex",
+  "reason": "回写 Router 简洁表达与一次回应的提示词实现和定向验证",
+  "base": "403d72a0e404",
+  "result": "b655a68cb4ea",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.context.concise-replies",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "assistant.context.concise-replies",
+        "type": "rule",
+        "title": "像朋友一样直说重点",
+        "summary": "先给用户要的答案或结果，默认一两句，必要时再展开。",
+        "parent": "assistant.context",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "自然接话，先说重点。只保留用户要求的内容，以及理解结果、做决定或继续操作所需的信息。足够就停。",
+          "when": "Router 聊天、告知进展或交付结果时。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户要求先通过提示词约束重复回应，像朋友一样直说重点，非必要不描述。"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/Router对话准则.md",
+            "symbol": "像朋友一样说话"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.dispatch.pre-tool-ack",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note",
+        "implementation.status"
+      ],
+      "before": {
+        "id": "assistant.dispatch.pre-tool-ack",
+        "type": "rule",
+        "title": "每条用户请求最多一次工具前回应",
+        "summary": "需要调用工具时可立即流式回应一句，后续工具步骤不重复受理。",
+        "parent": "assistant.dispatch",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "提示词引导 Router 对同一原用户请求只用一句普通正文快速回应，随后立即执行。后续步骤、重试和派单受理沿用本次回应，有影响的新事实、阻塞或需用户决定的事项及时说明。派单回执只确认受理。",
+          "when": "当前用户请求需要查询、调用工具或委派工单时。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户确认工具前先快速回应，继续调用工具或派单时避免重复。"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户确认仅限制重复受理话术，保留真实进展；只合并已排队的完成结果，单项及时汇报。"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户要求先通过提示词约束重复回应，像朋友一样直说重点，非必要不描述。"
+          }
+        ],
+        "implementation": {
+          "status": "planned"
+        }
+      }
+    }
+  ]
+}

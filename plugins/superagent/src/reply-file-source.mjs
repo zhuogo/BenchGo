@@ -4,13 +4,17 @@ const same = (left, right, keys) => keys.every(key => left?.[key] === right?.[ke
 
 /** Resolve display provenance from the original admitted request, never a path or latest run.
  * requestSource must come from the authorized session's original user/message event. */
-export function resolveReplyFileSource({ database, state, threadId = 'main', sessionId, requestId, requestSource }) {
+export function resolveReplyFileSource({ database, state, threadId = 'main', sessionId, requestId, requestSource, resultIndex }) {
   if (![sessionId, requestId].every(identity)) throw unavailable();
-  const receipts = (state?.requests || []).filter(row => row.messageId === requestId);
+  const batch = requestSource?.kind === 'benchgo-task-reply' && requestSource.replyKind === 'result' && requestSource.resultBatch;
+  if (batch && (!Array.isArray(batch) || !Number.isSafeInteger(resultIndex) || resultIndex < 1 || resultIndex > batch.length)) throw unavailable();
+  const member = batch && batch[resultIndex - 1];
+  const receipts = (state?.requests || []).filter(row => batch
+    ? row.batchMessageId === requestId && same(row.taskReply, member, ['taskId', 'eventKey']) : row.messageId === requestId);
   if (receipts.some(row => row.threadId !== threadId || row.sessionId !== sessionId)) throw unavailable();
   if (receipts.length > 1) throw unavailable();
   const receipt = receipts[0], signal = receipt?.taskReply;
-  const source = requestSource ?? receipt?.message?.source;
+  const source = batch ? { ...requestSource, ...member } : requestSource ?? receipt?.message?.source;
   if (signal) {
     if (signal.kind !== 'result' || source && (source.kind !== 'benchgo-task-reply' || source.replyKind !== 'result'
       || !same(source, signal, ['taskId', 'eventKey']))) throw unavailable();

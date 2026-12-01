@@ -2,18 +2,21 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { modelRouteType, readModelFallbacks } from './model-fallback.mjs';
 import { readQuestionReply, readBoundQuestionReply } from './question-reply.mjs';
-import { taskReplySource, taskReplyInstruction, taskReplyIdentity } from './task-reply.mjs';
+import { sameResultAudience, taskReplySource, taskReplyInstruction, taskReplyIdentity } from './task-reply.mjs';
 import { watchdogIncidentIdentity, watchdogNoticeCurrent, watchdogNotificationIdentity } from './watchdog-router-signal.mjs';
 import { approvalSignalBinding } from './approval-chat-binding.mjs';
 
 const active = new Set(['queued', 'processing', 'prepared']);
+const queuedForDispatch = (row, threadId) => row.threadId === threadId && row.status === 'queued'
+  && (!row.batchMessageId || row.batchMessageId === row.messageId);
 const fingerprint = (threadId, text, context) => createHash('sha256').update(JSON.stringify(context === undefined ? [threadId, text] : [threadId, text, context])).digest('hex');
-export const taskReplyMessageSource = (signal, threadId) => {
+export const taskReplyMessageSource = (signal, threadId, results = [signal]) => {
   const approval = approvalSignalBinding(signal, threadId);
+  const media = results.flatMap(item => item.media?.files || []), mediaFailures = results.flatMap(item => item.media?.failures || []);
   return { kind: taskReplySource, replyKind: signal.kind, eventKey: signal.eventKey, taskId: signal.taskId,
     ...(signal.kind === 'result' ? { replyMode: 'conversation' } : {}),
-    ...(signal.media?.files.length ? { media: signal.media.files } : {}),
-    ...(signal.media?.failures.length ? { mediaFailures: signal.media.failures } : {}),
+    ...(results.length > 1 ? { resultBatch: results.map(({ taskId, eventKey }) => ({ taskId, eventKey })) } : {}),
+    ...(media.length ? { media } : {}), ...(mediaFailures.length ? { mediaFailures } : {}),
     ...(approval ? { approval } : {}) };
 };
 
@@ -32,7 +35,8 @@ function replySnapshot(value) {
 
 /** Receipt state is reconciled against the host transcript, never an LLM guess. */
 export function messageReceiptFromEvents(request, events) {
-  const plans = [...readModelFallbacks(events).values()].filter(plan => plan.requestId === request.messageId);
+  const messageId = request.batchMessageId || request.messageId;
+  const plans = [...readModelFallbacks(events).values()].filter(plan => plan.requestId === messageId);
   if (plans.length) {
     const latest = plans.at(-1);
     if (latest.cancelled) return { status: 'cancelled' };
@@ -41,11 +45,21 @@ export function messageReceiptFromEvents(request, events) {
     }
     return { status: 'uncertain', error: '正在核实原请求的备用模型续行；未重放用户消息。' };
   }
-  const index = events.findIndex(event => event.type === 'user/message' && event.data?.id === request.messageId);
-  if (index < 0) return { status: 'uncertain', error: '消息提交状态待核实；未自动重放，请检查会话记录。' };
+  const index = events.findIndex(event => event.type === 'user/message' && event.data?.id === messageId);
+  if (index < 0) {
+    if (request.batchMessageId) {
+      const pending = [];
+      for (const { type, data } of events) if (type === 'agent/inbox/spliced' && data.target === 'next-turn') {
+        pending.splice(data.start, data.removedCount || 0, ...(data.inserted || []).map(message => message.id));
+      }
+      if (!pending.includes(messageId)) return { status: 'failed' };
+    }
+    return { status: 'uncertain', error: '消息提交状态待核实；未自动重放，请检查会话记录。' };
+  }
   const end = events.slice(index + 1).find(event => event.type === 'turn/end');
   if (!end) return { status: 'uncertain', error: '原消息已记录，但 Router 回合尚未完成；等待会话恢复。' };
-  return receiptEnding(end.data?.reason);
+  const ending = receiptEnding(end.data?.reason);
+  return request.batchMessageId && ending.status === 'uncertain' ? { status: 'failed' } : ending;
 }
 
 function receiptEnding(reason) {
@@ -96,7 +110,8 @@ export function interruptedResultClaim(request, events) {
 }
 
 /** Reuses state.requests: one durable inbox, one host writer per conversation. */
-export function createMessageInbox({ getState, updateState, ensureSession, getAgent, readSession, beforeDispatch, onDispatch, onSettled, onChange = () => {}, now = Date.now, isStopped = () => false }) {
+export function createMessageInbox({ getState, updateState, ensureSession, getAgent, readSession, beforeDispatch, onDispatch, onSettled,
+  currentResult, onChange = () => {}, now = Date.now, isStopped = () => false }) {
   const drains = new Map();
   const receipt = row => ({ threadId: row.threadId, sessionId: row.sessionId ?? null, requestId: row.requestId, messageId: row.messageId, status: row.status === 'sent' ? 'processed' : row.status, ...(row.error ? { error: row.error } : {}) });
   async function transition(requestId, expectedStatus, change) {
@@ -124,6 +139,37 @@ export function createMessageInbox({ getState, updateState, ensureSession, getAg
       }
     }
   }
+  async function claim(threadId, agent) {
+    let claimed;
+    await updateState(state => {
+      claimed = undefined;
+      const queued = (state.requests || []).filter(row => queuedForDispatch(row, threadId));
+      const row = queued.find(item => !item.taskReply && !item.executionInput)
+        || queued.find(item => item.taskReply?.kind !== 'result' || item.taskReply.outcome !== 'completed') || queued[0];
+      if (!row || isStopped() || agent.status === 'running') return {};
+      const signal = row.taskReply;
+      const members = signal?.outcome === 'completed' && signal.kind === 'result' && !row.recoveredClaim && !row.batchMessageId
+        && currentResult?.(signal) ? queued.filter(item => item.taskReply?.kind === 'result' && item.taskReply.outcome === 'completed'
+          && !item.recoveredClaim && !item.batchMessageId && sameResultAudience(signal.source, item.taskReply.source)
+          && currentResult(item.taskReply)) : [row];
+      const results = members.map(item => item.taskReply);
+      const selected = new Set(members.map(item => item.requestId));
+      const batchMessageId = results.length > 1 ? row.messageId : row.batchMessageId;
+      const message = results.length > 1 ? { ...row.message, source: taskReplyMessageSource(signal, threadId, results),
+        content: [{ type: 'text', text: taskReplyInstruction(signal, results) }] } : row.message;
+      claimed = { ...row, message, batchMessageId, status: 'processing', sessionId: agent.id };
+      return { requests: state.requests.map(item => item === row ? claimed
+        : selected.has(item.requestId) || row.batchMessageId && item.batchMessageId === row.batchMessageId && item.status === 'queued'
+          ? { ...item, batchMessageId, status: 'processing', sessionId: agent.id } : item) };
+    });
+    return claimed;
+  }
+  async function release(row, change) {
+    if (!row.batchMessageId) return transition(row.requestId, 'processing', change);
+    await updateState(state => ({ requests: state.requests.map(item => item.batchMessageId === row.batchMessageId && item.status === 'processing'
+      ? { ...item, ...change, updatedAt: new Date(now()).toISOString() } : item) }));
+    return true;
+  }
   function drain(threadId) {
     if (isStopped()) return Promise.resolve();
     if (drains.has(threadId)) return drains.get(threadId);
@@ -135,30 +181,29 @@ export function createMessageInbox({ getState, updateState, ensureSession, getAg
         agent = getAgent?.(threadId);
         if (isStopped() || agent?.status === 'running') return;
         await reconcile(threadId, agent);
-        const queued = ((await getState()).requests || []).filter(item => item.threadId === threadId && item.status === 'queued');
-        const row = queued.find(item => !item.taskReply && !item.executionInput) || queued[0];
-        if (!row || isStopped()) return;
+        if (!((await getState()).requests || []).some(item => queuedForDispatch(item, threadId)) || isStopped()) return;
         agent ||= await ensureSession({ threadId });
         if (isStopped() || agent.status === 'running') return;
-        if (!await transition(row.requestId, 'queued', { status: 'processing', sessionId: agent.id })) return;
+        const row = await claim(threadId, agent);
+        if (!row) return;
         if (isStopped()) {
-          await transition(row.requestId, 'processing', { status: 'queued' });
+          await release(row, { status: 'queued' });
           return;
         }
         // Cancellation/clear may have committed while the writer was prepared.
         if (!((await getState()).requests || []).some(item => item.requestId === row.requestId && item.status === 'processing')) return;
         try {
-          if (await beforeDispatch?.({ ...row, sessionId: agent.id }, agent) === false) {
-            await transition(row.requestId, 'processing', { status: 'processed', suppressed: true });
+          if (await beforeDispatch?.(row, agent) === false) {
+            await release(row, row.batchMessageId ? { status: 'failed', retryAt: now() } : { status: 'processed', suppressed: true });
             return;
           }
-          if (isStopped()) { await transition(row.requestId, 'processing', { status: 'queued' }); return; }
+          if (isStopped()) { await release(row, { status: 'queued' }); return; }
           if (!((await getState()).requests || []).some(item => item.requestId === row.requestId && item.status === 'processing')) return;
           onDispatch?.(row, agent);
           if (row.recoveredClaim && agent.inbox.nextTurn.some(message => message.id === row.messageId)) agent.inbox.remove(row.messageId);
           agent.followup(row.message);
         } catch (error) {
-          if (await transition(row.requestId, 'processing', { status: 'uncertain', error: `消息分诊提交失败，未自动重放：${error.message}` })) {
+          if (await release(row, { status: 'uncertain', error: `消息分诊提交失败，未自动重放：${error.message}` })) {
             onChange({ type: 'inbox', threadId, status: 'uncertain' });
           }
         }
@@ -173,7 +218,7 @@ export function createMessageInbox({ getState, updateState, ensureSession, getAg
     operation.finally(async () => {
       if (drains.get(threadId) === operation) drains.delete(threadId);
       if (!isStopped() && getAgent?.(threadId)?.status === 'idle'
-        && ((await getState()).requests || []).some(row => row.threadId === threadId && row.status === 'queued')) void drain(threadId);
+        && ((await getState()).requests || []).some(row => queuedForDispatch(row, threadId))) void drain(threadId);
     }).catch(() => {});
     return operation;
   }
@@ -204,11 +249,11 @@ export function createMessageInbox({ getState, updateState, ensureSession, getAg
           if (retry && ['failed', 'processed'].includes(previous.status) && !previous.suppressed) {
             const message = createUserMessage({ source: taskReplyMessageSource(signal, threadId), content: [{ type: 'text', text: taskReplyInstruction(signal) }] });
             return { requests: state.requests.map(row => row.requestId === requestId ? { ...row, messageId: message.id, message,
-              sessionId: null, taskReply: signal, fingerprint: digest, status: 'queued', error: undefined,
+              sessionId: null, batchMessageId: undefined, recoveredClaim: undefined, taskReply: signal, fingerprint: digest, status: 'queued', error: undefined,
               attempt: (row.attempt || 1) + 1, retryAt: undefined, replyNotified: undefined, replyRetryAt: undefined, replyError: undefined,
               updatedAt: new Date(now()).toISOString() } : row) };
           }
-          if (previous.status !== 'queued') return {};
+          if (previous.status !== 'queued' || previous.batchMessageId) return {};
           return { requests: state.requests.map(row => row.requestId === requestId ? { ...row, fingerprint: digest, taskReply: signal,
             message: { ...row.message, source: taskReplyMessageSource(signal, threadId), content: [{ type: 'text', text: taskReplyInstruction(signal) }] } } : row) };
         }

@@ -2985,6 +2985,46 @@ async function stateReportFixture(t, script, options = {}) {
   return { ...f, store, directory, agent, task, assignment, delivery, settle, wait, replies, learningWrites: () => learningWrites };
 }
 
+test('queued task completions get one Router reply, preserve both receipts, and reconcile without re-expression', { timeout: 30000 }, async t => {
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  const f = await stateReportFixture(t, async (_request, count) => {
+    if (count === 1) { entered.resolve(); await release.promise; return text('用户的回复。'); }
+    return text(count === 2 ? '甲完成。[甲](a.pdf#benchgo-result=1)\n乙完成。[乙](b.pdf#benchgo-result=2)' : '丙完成。');
+  }, { workerResult: true });
+  const db = f.store.orchestration;
+  const result = db.results()[0];
+  const completions = ['batch-a', 'batch-b', 'batch-c'].map((id, index) => {
+    const task = { ...f.task, id, title: `工单 ${index + 1}` };
+    const delivery = { ...f.delivery, taskId: id, uniqueKey: `result:${id}` };
+    return { task, delivery, result: { ...result, summary: `可交付结果 ${index + 1}` } };
+  });
+  db.getTask = id => completions.find(item => item.task.id === id)?.task;
+  db.results = id => completions.filter(item => item.task.id === id).map(item => item.result);
+  db.resultNotification = (id, eventKey) => completions.find(item => item.task.id === id && item.delivery.uniqueKey === eventKey)?.delivery;
+
+  try {
+    await f.engine.send({ text: '先回答这一条' });
+    await entered.promise;
+    for (const item of completions.slice(0, 2)) assert.equal((await f.engine.notifyTaskResult(item.delivery)).status, 'accepted');
+    assert.equal(f.requests.length, 1);
+  } finally { release.resolve(); }
+  for (let i = 0; i < 200 && f.replies.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(f.requests.length, 2);
+  assert.match(JSON.stringify(f.requests[1].messages), /可交付结果 1.*可交付结果 2/s);
+  assert.equal(f.replies.length, 2);
+  assert.equal(new Set(f.replies.map(reply => reply.requestId)).size, 1);
+  assert.deepEqual(f.replies.map(reply => reply.signal.taskId), ['batch-a', 'batch-b']);
+  assert.equal((await f.engine.history()).messages.filter(message => message.text.includes('甲完成')).length, 1);
+  for (const item of completions.slice(0, 2)) await f.engine.notifyTaskResult(item.delivery);
+  await f.engine.retryTaskReplies();
+  assert.equal(f.requests.length, 2);
+  assert.equal((await f.engine.notifyTaskResult(completions[2].delivery)).status, 'accepted');
+  for (let i = 0; i < 200 && f.replies.length < 3; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(f.requests.length, 3);
+  assert.equal(f.replies.at(-1).signal.taskId, 'batch-c');
+});
+
 async function approvalReminderFixture(t, script, options) {
   const f = await stateReportFixture(t, script, options);
   const worker = f.ctx.sessions.create();

@@ -1,0 +1,85 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-11-30T15:43:19.487Z",
+  "by": "codex",
+  "reason": "记录 Router 工单合并汇报的实现与回归结果",
+  "base": "b655a68cb4ea",
+  "result": "239501fffaef",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.dispatch.completion-digest",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note",
+        "implementation.status"
+      ],
+      "before": {
+        "id": "assistant.dispatch.completion-digest",
+        "type": "rule",
+        "title": "集中完成的工单汇成一次回复",
+        "summary": "单个工单完成后及时汇报，同一对话集中完成的多个工单由 Router 在一条消息里交付。",
+        "parent": "assistant.dispatch",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "工单各自完成并持久保存结果。Router 按现有调度获得处理机会时，把此时已排队且来源对话、可见范围相同的有效完成信号一起汇报。只有一项时立即按现有调度开始汇报。用户消息优先；批次领取后到达的结果进入下一次调度。每项结果与产物可追溯，补记与重试按原发布身份恢复。",
+          "exceptions": [
+            "需用户当下处理的审批、提问或紧急阻塞沿现有独立通道即时呈现。"
+          ],
+          "when": "一个或多个工单已有结果，等候原 Router 告知时。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户要求有工单完成时及时汇报，多个工单同时完成时汇成一次回复。"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户确认仅限制重复受理话术，保留真实进展；只合并已排队的完成结果，单项及时汇报。"
+          }
+        ],
+        "implementation": {
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.dispatch.completion-digest-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "assistant.dispatch.completion-digest-check",
+        "type": "acceptance",
+        "title": "集中完成的工单只产生一条汇报",
+        "summary": "集中完成的工单只产生一条汇报",
+        "parent": "assistant.dispatch",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "同一来源对话已有多个工单完成并排队，另有工单正在执行。"
+          ],
+          "then": [
+            "当前已排队且可见范围相同的完成结果产生一条公开汇报，逐项可找到结果和产物。",
+            "只有一项结果时按原调度立即进入汇报，仍在运行及批次领取后才到达的工单留待下次调度。",
+            "人类消息优先，提问和审批沿原通道及时呈现。不同来源各自交付，重启或发送重试不会重报已经发布的结果。"
+          ],
+          "when": "Router 开始汇报可交付结果。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户确认的前置回应与完成汇报口径。"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 用户确认仅限制重复受理话术，保留真实进展；只合并已排队的完成结果，单项及时汇报。"
+          }
+        ]
+      }
+    }
+  ]
+}

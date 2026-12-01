@@ -53,6 +53,31 @@ test('external Router reply reuses the direct ledger, deduplicates and confirms 
   assert.deepEqual(f.db.deliveries(f.task.id), []);
 });
 
+test('a consolidated channel reply sends once and attaches the accepted receipt to both saved results', async t => {
+  const f = await fixture(t);
+  const source = { ...f.source, messageId: 'human-2' };
+  const { trigger } = f.db.ingest({ dedupeKey: 'human-2', thread: { id: 'thread', source: { type: 'feishu', id: 'router' } },
+    source, actor: { kind: 'human', id: 'owner' }, content: 'second task', mode: 'direct', gate: { allowed: true, strength: 'explicit' } });
+  const task = f.db.createTask({ threadId: 'thread', target: 'second task', sourceTriggerIds: [trigger.id], mandate: { source } });
+  f.db.createAssignment(task.id, { id: 'work-2' });
+  const [assignment] = f.db.claimAssignments('worker', { validateMandate: () => true });
+  const run = f.db.prepareRun(assignment.id, { ...assignment, sessionId: 'worker-2', directory: 'fixture' });
+  f.db.updateRun(run.id, { ...assignment, state: 'submitted' });
+  f.db.commitResult(task.id, { assignment, uniqueKey: 'result-2', now: 1,
+    result: { summary: 'Second outcome', instructionRevision: 1, runId: run.id, sessionId: run.sessionId, completion: { kind: 'completed' } } });
+  const second = taskReplySignal(f.db, f.db.pendingResultNotifications({ now: 2 }).find(notice => notice.taskId === task.id));
+  const input = { ...f.input, signals: [f.input.signal, second] };
+  const row = f.db.enqueueRouterReply(input);
+  assert.equal(f.db.enqueueRouterReply(input).id, row.id);
+  f.reopen();
+  const claimed = f.db.claimDirectReplies({ owner: 'sender' });
+  assert.deepEqual(claimed.map(item => item.id), [row.id]);
+  assert.equal(f.db.routerReplyCurrent(claimed[0]), true);
+  const receipt = { status: 'accepted', messageId: 'one-channel-message' };
+  f.db.finishDirectReply(row.id, { owner: 'sender', sent: true, receipt });
+  for (const id of [f.task.id, task.id]) assert.deepEqual(f.db.results(id)[0].reply.receipt, receipt);
+});
+
 test('Router sends Markdown with artifact links through the original Feishu thread', async t => {
   const f = await fixture(t, 'feishu', { sourceType: 'topic', topicId: 'discussion', replyInThread: true });
   const text = '### 结果\n\n[下载产物](https://files.example.test/result.zip?version=1&format=zip)';

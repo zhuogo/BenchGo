@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractReplyDeliverables } from '../client/reply-images.mjs';
+
+test('completion links with the same path retain the result and line they belong to', () => {
+  const { files } = extractReplyDeliverables('[甲](reports/a.md#benchgo-result=1)\n\n[乙](reports/a.md#L12&benchgo-result=2)');
+  assert.deepEqual(files.map(({ path, resultIndex, line }) => [path, resultIndex, line]), [['reports/a.md', 1, undefined], ['reports/a.md', 2, 12]]);
+});
 import { galleryImages, groupReplyImages, safeImageUrl } from '../../shared/client/image-gallery-model.mjs';
 
 test('one reply aggregates images across captions and sources in first occurrence order', () => {

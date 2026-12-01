@@ -59,6 +59,28 @@ test('three consecutive requests persist, then dispatch once in order without bl
   assert.deepEqual((await f.inbox.state('main')).map(row => row.status), ['processed', 'processed', 'processed']);
 });
 
+test('results already queued at claim time share one durable request by audience; humans and approvals go first', async () => {
+  const f = fixture({}, { currentResult: signal => signal.taskId !== 'stale' });
+  f.agent.status = 'running';
+  const result = (taskId, source = { channel: 'desktop' }) => ({ taskId, source, eventKey: `result:${taskId}`, kind: 'result', outcome: 'completed' });
+  const a = await f.inbox.enqueueTaskReply({ threadId: 'main', signal: result('a') });
+  const b = await f.inbox.enqueueTaskReply({ threadId: 'main', signal: result('b') });
+  await f.inbox.enqueueTaskReply({ threadId: 'main', signal: result('other-scope', { channel: 'feishu', conversationId: 'other' }) });
+  const approval = await f.inbox.enqueueTaskReply({ threadId: 'main', signal: { kind: 'approval', eventKey: 'approval', taskId: 'pending' } });
+  const human = await f.inbox.enqueue({ text: 'human' });
+  await f.finish(); await f.finish(); await f.finish();
+  assert.deepEqual(f.sent.map(message => message.id), [human.messageId, approval.messageId, a.messageId]);
+  assert.deepEqual(f.sent.at(-1).source.resultBatch.map(item => item.taskId), ['a', 'b']);
+  assert.equal(f.state().requests.find(row => row.messageId === b.messageId).batchMessageId, a.messageId);
+  const c = await f.inbox.enqueueTaskReply({ threadId: 'main', signal: result('c') });
+  f.events.push({ type: 'turn/end', data: { reason: { kind: 'completed' } } });
+  const restored = fixture(f.state(), { events: f.events, currentResult: () => true });
+  await restored.inbox.recover(); await restored.finish();
+  assert.equal(restored.state().requests.find(row => row.messageId === b.messageId).status, 'processed');
+  assert.equal(restored.sent.at(-1).id, c.messageId);
+  assert.equal(restored.sent.at(-1).source.resultBatch, undefined);
+});
+
 test('duplicate pending IDs are acknowledged and mismatched content is rejected', async () => {
   const f = fixture();
   await f.inbox.enqueue({ text: 'A', requestId: 'same' });

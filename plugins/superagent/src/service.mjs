@@ -368,7 +368,7 @@ export async function mountAssistant(ctx, commander, providers) {
         if (!confirmed && store.orchestration.resultNotification(signal.taskId, signal.eventKey)) throw new Error('Public Router reply confirmation unavailable');
         return confirmed || { status: 'suppressed', reason: 'task-superseded' };
       }
-      else if (signal.source.channel !== 'desktop') store.orchestration.enqueueRouterReply(input);
+      else if (signal.source.channel !== 'desktop') return store.orchestration.enqueueRouterReply(input);
     },
     onClearMain: () => database.clearMainChatNotifications() });
   const watchdogTarget = ctx.get('benchgo')?.config?.watchdogTarget;

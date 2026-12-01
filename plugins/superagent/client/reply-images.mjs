@@ -31,9 +31,12 @@ function fileReference(href) {
   if (!/^[a-z]:[\\/]/i.test(href) && /^[a-z][a-z\d+.-]*:/i.test(href)) return null;
   const path = decodePath(href.split('#')[0]).replace(/:\d+(?::\d+|-\d+)?$/, '');
   if (!path || /[?\u0000-\u001f\u007f]/.test(path) || !/\.[\p{L}\p{N}]{1,16}$/u.test(leafName(path))) return null;
-  const location = /(?:#L(\d+)(?:-L?\d+)?|:(\d+)(?:-\d+|:\d+)?)$/.exec(href);
+  const resultIndex = Number(/(?:#|&)benchgo-result=(\d+)$/u.exec(href)?.[1]);
+  const location = /(?:#L(\d+)(?:-L?\d+)?|:(\d+)(?:-\d+|:\d+)?)$/.exec(href.replace(/(?:#|&)benchgo-result=\d+$/u, ''));
   const line = Number(location?.[1] || location?.[2]);
-  return { url: href, path, ...(Number.isSafeInteger(line) && line > 0 ? { line } : {}), name: leafName(path), kind: extensionKind(path) || (/\.html?$/i.test(path) ? 'web' : 'file'), local: true };
+  return { url: href, path, ...(Number.isSafeInteger(line) && line > 0 ? { line } : {}),
+    ...(Number.isSafeInteger(resultIndex) && resultIndex > 0 ? { resultIndex } : {}),
+    name: leafName(path), kind: extensionKind(path) || (/\.html?$/i.test(path) ? 'web' : 'file'), local: true };
 }
 
 function labelText(token) {
