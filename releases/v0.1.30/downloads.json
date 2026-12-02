@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "releaseVersion": "0.1.30",
+  "sourceSha": "333e542373674f99c87a90d8e503b33399c08f16",
+  "files": [
+    {
+      "target": "windows-x64",
+      "version": "0.1.13",
+      "url": "https://github.com/zhuogo/BenchGo/releases/download/v0.1.26/benchgo-0.1.13-win-x64-setup.exe",
+      "sha256": "21e261d7a595f55f97098c6272c6735cfc5289793e417b822b985dbe3b089d48",
+      "size": 430008181
+    },
+    {
+      "target": "android",
+      "version": "0.1.19",
+      "url": "https://github.com/zhuogo/BenchGo/releases/download/v0.1.30/benchgo-0.1.19-android.apk",
+      "sha256": "9e20c2ec39b904354c9ae5ac4b5114aa938852b5681a486f3818b6647112c6e8",
+      "size": 46797023,
+      "versionCode": 31
+    },
+    {
+      "target": "plugin",
+      "version": "0.1.25",
+      "url": "https://github.com/zhuogo/BenchGo/releases/download/v0.1.30/benchgo-0.1.25-plugin.tar.gz",
+      "sha256": "f72d7b07495d0505f6527ce36c92f682e9333704bc7681d1cb65257faffe1257",
+      "size": 139843426
+    },
+    {
+      "target": "mac-arm64",
+      "version": "0.1.30",
+      "url": "https://github.com/zhuogo/BenchGo/releases/download/v0.1.30/benchgo-0.1.30-mac-arm64.dmg",
+      "size": 452067154,
+      "sha256": "640586364bacd95dc34b9b8a51aa81769aba6075f17126eb2e0ad294cd0ace20",
+      "signing": "ad-hoc",
+      "notarized": false
+    },
+    {
+      "target": "mac-arm64",
+      "version": "0.1.30",
+      "url": "https://github.com/zhuogo/BenchGo/releases/download/v0.1.30/benchgo-0.1.30-mac-arm64.zip",
+      "size": 457510154,
+      "sha256": "3cb52e237af027572ef143fdfc2a32a7a298b09f9020a2e37575ce0808b57f41",
+      "signing": "ad-hoc",
+      "notarized": false
+    },
+    {
+      "target": "mac-x64",
+      "version": "0.1.30",
+      "url": "https://github.com/zhuogo/BenchGo/releases/download/v0.1.30/benchgo-0.1.30-mac-x64.dmg",
+      "size": 465358573,
+      "sha256": "c9eaedbc923d61d562ab85f9e17ffc761515a2e4565cc766b993e399a3014458",
+      "signing": "ad-hoc",
+      "notarized": false
+    },
+    {
+      "target": "mac-x64",
+      "version": "0.1.30",
+      "url": "https://github.com/zhuogo/BenchGo/releases/download/v0.1.30/benchgo-0.1.30-mac-x64.zip",
+      "size": 470963559,
+      "sha256": "8548b32d2caca6849837928aa34e6b05434459f406666c7d4442405236c77ed0",
+      "signing": "ad-hoc",
+      "notarized": false
+    },
+    {
+      "target": "linux-server",
+      "version": "0.1.30",
+      "url": "https://github.com/zhuogo/BenchGo/releases/download/v0.1.30/benchgo-0.1.30-linux-server.tar.gz",
+      "size": 39123780,
+      "sha256": "47a55693e4ce12908cef315ec8e45ad8526536740d6c973910c950459c29e3ad",
+      "kind": "server",
+      "arch": "x64",
+      "systems": [
+        "Ubuntu",
+        "Debian"
+      ]
+    }
+  ]
+}
