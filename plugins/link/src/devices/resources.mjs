@@ -9,6 +9,8 @@ export function deviceConnectionFailure(error) {
   const status = error.statusCode ?? error.status;
   if (error.code === 'SSH_AUTH_REQUIRED') return { code: error.code, status: 'unknown', reason: error.message };
   if (error.code === 'ROUTES_COOLDOWN') return { code: 'ROUTES_COOLDOWN', status: 'connecting', reason: '中继连接正在恢复，请稍后重试或在设备中心检查连接' };
+  if (error.code === 'RELAY_TLS_FAILED') return { code: error.code, status: 'offline', reason: error.message };
+  if (error.sshHostKeyMismatch === true) return { code: 'IDENTITY_CHANGED', status: 'failed', reason: error.message };
   if (error.code === 'IDENTITY_CHANGED' || error.code === 'ERR_LINK_CERTIFICATE' || /CERT|TLS/.test(error.code || '')) return { code: 'IDENTITY_CHANGED', status: 'failed', reason: '主机身份或证书变化，请在设备中心重新核验' };
   if (status === 401 || status === 403 && !error.code || error.code === 'UNAUTHORIZED') return { code: 'UNAUTHORIZED', status: 'failed', reason: '授权失效，请在设备中心重新核验' };
   if (networkErrors.has(error.code) || error.name === 'TimeoutError' || [502, 503, 504].includes(status)) return { code: 'OFFLINE', status: 'offline', reason: '设备暂不可达，请检查连接后重试' };

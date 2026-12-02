@@ -32,6 +32,7 @@ import { createFeishuAdapter } from './channels/feishu/index.mjs';
 import { createUnifiedChannelIngress } from './channel-ingress.mjs';
 import { createWorkbenchChannelIngress } from './workbench-channel-ingress.mjs';
 import { createChannelSessionHost, registerChannelSessionProjection } from './channel-session.mjs';
+import { createIntegrationConversationTitles } from './integration-conversation-titles.mjs';
 import { readSessionOwnership, superagentSessionInventory } from './execution-session.mjs';
 import { registerAssistantFetchRoute } from './assistant-fetch-route.mjs';
 import { mountIntegrationApi } from './integration-api.mjs';
@@ -416,7 +417,14 @@ export async function mountAssistant(ctx, commander, providers) {
   reviewWorker.start();
   watchdogRetryTimer = setInterval(() => { engine.retryTaskReplies().catch(error => ctx.logger?.warn?.(`SuperAgent supervision signal: ${error.code || error.name}`)); }, 30_000);
   watchdogRetryTimer.unref?.();
-  const state = async () => ({ config: await store.getConfig(), petExpression: pet.event(), media: await voiceMedia.availability(), profile: await store.getProfile(), memories: await store.listMemories(), state: { ...await store.getState(), notifications: database.notifications().events } });
+  const integrationTitles = createIntegrationConversationTitles({ store, engine, llm: ctx.llm, signal: shutdown.signal });
+  const state = async ({ integrationTitles: withTitles } = {}) => {
+    const config = await store.getConfig(), snapshot = await store.getState();
+    return { config, petExpression: pet.event(), media: await voiceMedia.availability(), profile: await store.getProfile(),
+      memories: await store.listMemories(), state: { ...snapshot,
+        ...(withTitles ? { threads: integrationTitles.project(snapshot.threads, config) } : {}),
+        notifications: database.notifications().events } };
+  };
   const systemFiles = createAssistantSystemFiles({ directory: store.paths.directory, desktop: () => ctx.get?.('sessionController') });
   const readSessionHeader = async (id, signal) => {
     const live = ctx.sessions.get(id);

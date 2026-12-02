@@ -375,6 +375,14 @@ export function createAssistantOrchestrationStore({ directory, filename, ownerHo
     },
     getTrigger(triggerId) { const row = triggerRow(id(triggerId, 'triggerId')); return row?.intake_stage === 'admitted' ? triggerValue(row) : undefined; },
     readIntakeEvent(eventId) { return triggerValue(triggerRow(id(eventId, 'eventId'))); },
+    firstIntegrationRequest(source) {
+      return db.prepare(`SELECT substr(content,1,1600) AS text FROM sa_triggers
+        WHERE thread_id=? AND json_extract(source,'$.channel')='api'
+          AND json_extract(source,'$.accountId')=? AND json_extract(source,'$.conversationId')=?
+          AND COALESCE(json_extract(source,'$.connectionId'),'api')=?
+          AND json_extract(source,'$.messageId') IS NOT NULL
+        ORDER BY seq LIMIT 1`).get(source.threadId, source.accountId, source.conversationId, source.connectionId || 'api')?.text;
+    },
     sourceMessageSuperseded({ source, actor, createdAt }) {
       if (source?.channel !== 'feishu' || !source.appId || !source.chatId || actor?.kind !== 'human' || !actor.id) return false;
       const time = Date.parse(createdAt);

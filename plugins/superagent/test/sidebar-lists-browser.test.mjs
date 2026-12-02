@@ -39,7 +39,7 @@ async function fixture() {
       '@deepseek-ai/dsh-api-gateway/client': requireOfficial.resolve('@deepseek-ai/dsh-api-gateway/client') },
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text', '.woff2': 'dataurl', '.woff': 'dataurl', '.ttf': 'dataurl' }, plugins: [{ name: 'official-sidebar-primitives-source', setup(build) {
       // Use the pinned official components directly when workspace lib outputs are absent.
-      build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
+      build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
       build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `
         export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx';
         export {Modal} from './deepseek-harness/packages/client/ui-primitives/src/client/Modal.tsx';
@@ -59,7 +59,7 @@ test('sidebar switches only its list, preserves source identities and renders al
   const browser = await chromium.launch({ headless: true, executablePath });
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
   const errors = [], calls = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => errors.push(error.stack || error.message));
   const html = await fixture(), screenshots = join(root, 'artifacts', 'sidebar-im-browser');
   await mkdir(screenshots, { recursive: true });
   let mode = 'loading', release;
@@ -71,6 +71,10 @@ test('sidebar switches only its list, preserves source identities and renders al
   const threads = [{ id: 'manual', title: '普通旁聊', sessionId: 'manual-existing' },
     source('固定群聊', 'a', 'chat-a'), source('固定私聊', 'b', 'chat-b', 'direct'),
     source('另一个真实群聊', 'c', 'chat-c'), source('断开渠道历史', 'd', 'chat-d', 'group', 'telegram')];
+  const integrations = [
+    { ...source('api-1', 'e', 'api-chat-a', 'direct', 'api'), integrationSummary: '整理项目进展' },
+    { ...source('api-2', 'f', 'api-chat-b', 'direct', 'api'), integrationSummary: '查找发布记录' },
+  ];
   try {
     await page.addInitScript(() => {
       localStorage.setItem('benchgo.assistant.sidebarExpanded', 'true');
@@ -88,8 +92,12 @@ test('sidebar switches only its list, preserves source identities and renders al
           { id: 'telegram', label: 'Telegram', status: { enabled: true, authentication: 'verified', connection: { state: 'failed' } } },
         ] } });
       }
+      if (input.action === 'archiveIntegrationThreads' && mode === 'integration') {
+        for (const thread of integrations) if (input.threadIds.includes(thread.id)) thread.integrationArchived = input.archived;
+        return route.fulfill({ json: { archived: input.archived } });
+      }
       assert.equal(input.action, 'state', 'list switching never mutates or starts a session');
-      return route.fulfill({ json: { state: { threads: mode === 'empty' ? [] : threads } } });
+      return route.fulfill({ json: { state: { threads: mode === 'empty' ? [] : mode === 'integration' ? [...threads, ...integrations] : threads } } });
     });
     await page.goto('http://localhost/');
     await page.getByLabel('正在加载IM 会话').waitFor();
@@ -199,6 +207,29 @@ test('sidebar switches only its list, preserves source identities and renders al
     assert.ok(background.match(/\d+/g).slice(0, 3).every(value => Number(value) < 80), `expected a real dark background, received ${background}`);
     await page.screenshot({ path: join(screenshots, 'dark-reduced-motion.png') });
     assert.equal(calls.every(input => ['state', 'connectionCatalog'].includes(input.action)), true);
+    mode = 'integration';
+    await page.evaluate(() => document.dispatchEvent(new Event('benchgo:assistant-changed')));
+    const group = page.getByRole('button', { name: '外部集成 2' });
+    await group.waitFor();
+    assert.equal(await group.getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.getByText('整理项目进展', { exact: true }).isVisible(), false);
+    await group.click();
+    await page.getByText('整理项目进展', { exact: true }).waitFor();
+    await page.screenshot({ path: join(screenshots, 'integration.png') });
+    await page.getByRole('button', { name: '全部归档' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '全部归档' }).click();
+    await page.getByRole('button', { name: '外部集成 0' }).waitFor();
+    await page.getByRole('button', { name: '已归档（2）' }).click();
+    await page.getByText('整理项目进展', { exact: true }).hover();
+    await page.getByRole('button', { name: '恢复 整理项目进展' }).click();
+    await page.getByRole('button', { name: '外部集成 1' }).waitFor();
+    await page.getByRole('button', { name: '返回会话' }).click();
+    await page.getByText('整理项目进展', { exact: true }).hover();
+    await page.getByRole('button', { name: '归档 整理项目进展' }).click();
+    await page.getByRole('button', { name: '外部集成 0' }).waitFor();
+    assert.deepEqual(calls.filter(input => input.action === 'archiveIntegrationThreads').map(input => [input.threadIds, input.archived]), [
+      [['api-1', 'api-2'], true], [['api-1'], false], [['api-1'], true],
+    ]);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

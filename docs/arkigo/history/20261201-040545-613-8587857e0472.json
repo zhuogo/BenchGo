@@ -1,0 +1,57 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-01T04:05:45.613Z",
+  "by": "codex",
+  "reason": "回写 SSH 运维工单、原生 Worker 接入和长命令验收",
+  "base": "35f2f34f65a7",
+  "result": "8587857e0472",
+  "changes": [
+    {
+      "op": "update",
+      "id": "link.manage.ssh-worker",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "link.manage.ssh-worker",
+        "type": "rule",
+        "title": "SSH 运维默认交给 Worker",
+        "summary": "Router 受理 SSH 运维后继续对话，保留直接运维入口。",
+        "parent": "link.manage",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "常规运维创建工单，由持有该 SSH 登记的宿主运行配置的 Worker。宿主将目标服务器身份绑定到工单，目标工作台离线时仍可用 SSH 处理。Router 保留查询目标和按用户明确要求直接运维的能力。SSH 命令通道不设固定运行时限，响应取消和断线。",
+          "when": "用户从 SuperAgent 主聊或手动旁聊请求运维已登记的 SSH 服务器"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.manage.ssh-worker-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "link.manage.ssh-worker-check",
+        "type": "acceptance",
+        "title": "SSH 工单委派与长命令验收",
+        "summary": "验证默认委派、目标约束及取消。",
+        "parent": "link.manage",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "宿主登记了一台 SSH 可达、工作台不可用的服务器"
+          ],
+          "then": [
+            "Router 受理后返回对话，Worker 通过该工单的 SSH 目标执行并回传结果。",
+            "官方、Codex、Claude Code Worker 接入同一目标约束。",
+            "SSH 命令可跨越原 60 秒时限，取消或断线仍结束本机等待。"
+          ],
+          "when": "用户在 SuperAgent 请求运维"
+        }
+      }
+    }
+  ]
+}

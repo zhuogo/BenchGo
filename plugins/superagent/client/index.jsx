@@ -103,6 +103,10 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
   const [sidebarList, setSidebarList] = useState(() => readSidebarList(typeof localStorage === 'undefined' ? null : localStorage));
   const [channels, setChannels] = useState([]), [channelsLoaded, setChannelsLoaded] = useState(false), [channelsError, setChannelsError] = useState('');
   const imList = !showArchived && sidebarList === 'im';
+  const [integrationExpanded, setIntegrationExpanded] = useState(false);
+  const [integrationArchive, setIntegrationArchive] = useState(false);
+  const integrationBodyId = useId();
+  const integrationTitlesOpen = imList && assistantExpanded && expanded && integrationExpanded;
   const listLabel = imList ? 'IM 会话' : '旁聊';
   const selectList = value => {
     setSidebarList(value); setExpanded(true); setMenu(null); setError('');
@@ -136,7 +140,7 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
       const request = ++latest;
       pending = (async () => {
         try {
-          const [stateResult, catalogResult] = await Promise.allSettled([api('state', {}, controller.signal), ...(imList ? [api('connectionCatalog', {}, controller.signal)] : [])]);
+          const [stateResult, catalogResult] = await Promise.allSettled([api('state', integrationTitlesOpen ? { integrationTitles: true } : {}, controller.signal), ...(imList ? [api('connectionCatalog', {}, controller.signal)] : [])]);
           if (controller.signal.aborted || request !== latest) return;
           if (imList) {
             if (catalogResult.status === 'fulfilled') { setChannels(previous => structuralShare(previous, catalogResult.value.channels || [])); setChannelsLoaded(true); setChannelsError(''); }
@@ -168,7 +172,7 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
     document.addEventListener('benchgo:assistant-changed', changed);
     document.addEventListener('benchgo:clear-archived-threads', clearArchived);
     return () => { controller.abort(); refreshRef.current = null; clearInterval(timer); clearTimeout(changeTimer); document.removeEventListener('benchgo:assistant-thread', selectedThread); document.removeEventListener('benchgo:assistant-tab', selectedTabChanged); document.removeEventListener('benchgo:assistant-changed', changed); document.removeEventListener('benchgo:clear-archived-threads', clearArchived); document.dispatchEvent(new CustomEvent('benchgo:archived-thread-count', { detail: 0 })); };
-  }, [showArchived, imList]);
+  }, [showArchived, imList, integrationTitlesOpen]);
   useEffect(() => {
     const running = new Set();
     let settled = false;
@@ -191,7 +195,7 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
     } catch (cause) { setError(cause.message); }
     finally { setCreating(false); }
   };
-  const mutate = async operation => { setSaving(true); try { await operation(); document.dispatchEvent(new Event('benchgo:assistant-changed')); setMenu(null); } catch (cause) { setError(cause.message); } finally { setSaving(false); } };
+  const mutate = async operation => { setSaving(true); setError(''); try { await operation(); document.dispatchEvent(new Event('benchgo:assistant-changed')); setMenu(null); } catch (cause) { setError(cause.message); } finally { setSaving(false); } };
   const archiveThread = thread => void mutate(async () => {
     const input = { threadId: thread.id, archived: !showArchived };
     try { await api('archiveThread', input); }
@@ -204,6 +208,23 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
     if (input.archived && selected === thread.id) openAssistantThread(ctx, 'main');
   });
   const visible = sidebarThreads(threads, { list: imList ? 'im' : 'side', archived: showArchived, channels });
+  const integrations = imList ? visible.filter(thread => thread.source.channel === 'api') : [];
+  const activeIntegrations = integrations.filter(thread => !thread.integrationArchived);
+  const archivedIntegrations = integrations.filter(thread => thread.integrationArchived);
+  const shownIntegrations = integrationArchive ? archivedIntegrations : activeIntegrations;
+  const archiveIntegration = async (entries, archived) => {
+    if (entries.length > 1 && !await confirm({
+      title: `归档这 ${entries.length} 个会话？`,
+      description: '归档后可在「外部集成」中恢复，API 仍可继续使用这些会话。',
+      confirmLabel: '全部归档',
+    })) return;
+    const threadIds = entries.map(thread => thread.id);
+    await mutate(async () => {
+      await api('archiveIntegrationThreads', { threadIds, archived });
+      const changed = new Set(threadIds);
+      setThreads(threads => threads.map(thread => changed.has(thread.id) ? { ...thread, integrationArchived: archived } : thread));
+    });
+  };
   const listError = loadError || (imList && channelsError), listLoading = !loaded || imList && !channelsLoaded;
   const hasConnectedChannels = channels.some(channel => channelIsConnected(channel.status));
   useEffect(() => { document.dispatchEvent(new CustomEvent('benchgo:archived-thread-count', { detail: sidebarThreads(threads, { archived: true }).length })); }, [threads]);
@@ -211,8 +232,10 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
   const formatTime = createSidebarThreadTimeFormatter();
   const row = thread => {
     const fixedSource = isFixedChannelThread(thread);
+    const integration = fixedSource && thread.source.channel === 'api';
     const channel = fixedSource && channels.find(item => item.id === thread.source.channel);
-    const sourceLabel = fixedSource ? `${channel?.label || thread.source.channel} · ${{ direct: '私聊', group: '群聊', topic: '话题' }[thread.source.sourceType]} · ${thread.source.topicId || thread.source.conversationId}` : undefined;
+    const sourceLabel = integration ? `外部集成 · ${thread.source.conversationId}`
+      : fixedSource ? `${channel?.label || thread.source.channel} · ${{ direct: '私聊', group: '群聊', topic: '话题' }[thread.source.sourceType]} · ${thread.source.topicId || thread.source.conversationId}` : undefined;
     const title = fixedSource ? channelThreadTitle(thread, channel) : thread.title;
     const active = panel.activePanelId === PANEL && selectedTab === 'chat' && selected === thread.id;
     const session = sessions.byId[thread.sessionId], status = statuses.get(thread.sessionId);
@@ -221,8 +244,15 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
     const stateLabel = { archived: '已归档', pending: '待确认', running: '忙碌', idle: '空闲', unknown: '状态未知' }[state];
     const updatedAt = session?.updatedAt || thread.createdAt;
     const { hasDate, timeLabel, dateTime, detail } = formatTime(updatedAt);
-    return <div className={`cmd-session-row ${showArchived ? 'is-archived' : ''} ${active ? 'is-selected' : ''}`} data-source={fixedSource ? 'im' : 'side'} data-menu-open={menu === thread.id || undefined} key={thread.id}>
-      <Button variant="ghost" type="button" className={`cmd-session ${active ? 'cmd-selected' : ''}`} title={fixedSource ? `${title}，${sourceLabel}` : undefined} aria-label={fixedSource ? `${title}，${sourceLabel}` : undefined} aria-current={active ? 'page' : undefined} onClick={() => { setMenu(null); openAssistantThread(ctx, thread.id); }}><span className="ba-thread-copy">{fixedSource && <ChannelBrandIcon channel={thread.source.channel} available size={14} />}<span className="ba-thread-title">{title}</span><span className="ba-thread-meta"><Hint label={hasDate ? `${session?.updatedAt ? '最近活动' : '创建于'} ${detail}` : '时间暂不可用'}><time className="ba-thread-time" dateTime={dateTime}>{timeLabel}</time></Hint>{!fixedSource && <span className="ba-thread-status" data-status={state}><i aria-hidden="true" />{stateLabel}</span>}</span></span></Button>
+    return <div className={`cmd-session-row ${showArchived ? 'is-archived' : ''} ${active ? 'is-selected' : ''}`} data-source={fixedSource ? 'im' : 'side'} data-integration={integration || undefined} data-menu-open={menu === thread.id || undefined} key={thread.id}>
+      <Button variant="ghost" type="button" className={`cmd-session ${active ? 'cmd-selected' : ''}`} title={fixedSource ? `${title}，${sourceLabel}` : undefined} aria-label={fixedSource ? `${title}，${sourceLabel}` : undefined} aria-current={active ? 'page' : undefined} onClick={() => { setMenu(null); openAssistantThread(ctx, thread.id); }}><span className="ba-thread-copy">{fixedSource && <ChannelBrandIcon channel={thread.source.channel} available={!integration || channelIsConnected(channel?.status)} size={14} />}<span className="ba-thread-title">{title}</span><span className="ba-thread-meta"><Hint label={hasDate ? `${session?.updatedAt ? '最近活动' : '创建于'} ${detail}` : '时间暂不可用'}><time className="ba-thread-time" dateTime={dateTime}>{timeLabel}</time></Hint>{!fixedSource && <span className="ba-thread-status" data-status={state}><i aria-hidden="true" />{stateLabel}</span>}</span></span></Button>
+      {integration && <div className="ba-thread-actions"><Hint label={thread.integrationArchived ? '恢复会话' : '归档会话'}>
+        <Button variant="ghost" type="button" className="cmd-session-more" disabled={saving}
+          aria-label={`${thread.integrationArchived ? '恢复' : '归档'} ${title}`}
+          onClick={() => void archiveIntegration([thread], !thread.integrationArchived)}>
+          {thread.integrationArchived ? <IconArchiveOffOutlineMedium size={16} /> : <IconArchiveOutlineMedium size={16} />}
+        </Button>
+      </Hint></div>}
       {!fixedSource && <div className="ba-thread-actions">
         {!showArchived && <Hint label={thread.pinned ? '取消置顶' : '置顶'}><Button variant="ghost" type="button" className="cmd-session-quick" aria-label={thread.pinned ? '取消置顶' : '置顶会话'} aria-pressed={!!thread.pinned} disabled={saving} onClick={event => { event.stopPropagation(); void mutate(() => api('pinThread', { threadId: thread.id, pinned: !thread.pinned })); }}>{thread.pinned ? <IconPinFillMedium size={16} /> : <IconPinOutlineMedium size={16} />}</Button></Hint>}
         <Hint label={showArchived ? '取消归档' : '归档'}><Button variant="ghost" type="button" className="cmd-session-quick" aria-label={showArchived ? '取消归档对话' : '归档对话'} disabled={saving} onClick={event => { event.stopPropagation(); archiveThread(thread); }}>{showArchived ? <IconArchiveOffOutlineMedium size={16} /> : <IconArchiveOutlineMedium size={16} />}</Button></Hint>
@@ -232,7 +262,25 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
     </div>;
   };
   return <section className="ba-assistant-section" data-collapsed={!showArchived && !assistantExpanded} aria-label={'\u4e2a\u4eba\u52a9\u7406'}>{!showArchived && <div className="ba-card-row"><div className="ba-assistant-heading"><Hint label={mainLabel}><span className="ba-sidebar-main"><AssistantCard avatarSize={32} pet={config?.pet} name={name} action={mainAction} expression={petExpressionForAction(config?.pet, mainAction)} ariaLabel={mainLabel} current={panel.activePanelId === PANEL && selected === 'main' && selectedTab === 'chat'} onOpen={() => { setMenu(null); openAssistantThread(ctx, 'main'); }} /></span></Hint><Hint label="资源"><Button variant="ghost" type="button" className="ba-assistant-resources" aria-label="打开资源" aria-current={panel.activePanelId === PANEL && selectedTab === 'resources' ? 'page' : undefined} onClick={() => { setMenu(null); openAssistantTab(ctx, 'resources'); }}><UIIcon name="cube" size={16} /></Button></Hint><Hint label={assistantExpanded ? '\u6536\u8d77\u52a9\u624b' : '\u5c55\u5f00\u52a9\u624b'}><Button variant="ghost" type="button" className="ba-assistant-toggle" aria-label={assistantExpanded ? '\u6536\u8d77\u52a9\u624b' : '\u5c55\u5f00\u52a9\u624b'} aria-expanded={assistantExpanded} aria-controls={assistantBodyId} onClick={toggleAssistant}><UIIcon name="chevronDown" size={16} /></Button></Hint></div></div>}<div id={assistantBodyId} className="ba-assistant-body" hidden={!showArchived && !assistantExpanded}><div className="cmd-section-title ba-sidebar-toolbar">{!showArchived && <div className="ba-sidebar-tabs"><SegmentedControl options={[{ value: 'side', label: '旁聊' }, { value: 'im', label: 'IM' }]} value={sidebarList} onChange={selectList} label="会话列表" tabIdPrefix={sidebarTabsId} panelId={sidebarTabsId + '-panel'} /></div>}{!showArchived && !imList && <Hint label="新旁聊"><Button variant="ghost" type="button" className="ba-section-add" aria-label="新建旁聊" disabled={creating} onClick={createThread}><UIIcon name="plus" size={16} /></Button></Hint>}<Button variant="ghost" type="button" className="cmd-section-toggle" aria-label={showArchived ? `${expanded ? '收起' : '展开'}已归档旁聊` : `${expanded ? '收起' : '展开'}${listLabel}`} aria-expanded={expanded} aria-controls={sidebarBodyId} onClick={() => { setExpanded(!expanded); setMenu(null); }}>{showArchived && <span>已归档旁聊</span>}<UIIcon name="chevronDown" size={14} /></Button></div><div id={sidebarTabsId + '-panel'} role={showArchived ? undefined : 'tabpanel'} aria-labelledby={showArchived ? undefined : `${sidebarTabsId}-${sidebarList}`}><div id={sidebarBodyId} className="cmd-section-body ba-sidebar-body" data-open={expanded} inert={!expanded}><div className="cmd-section-inner" aria-busy={(listLoading && !listError) || refreshing}>
-      {visible.map(row)}
+      {visible.filter(thread => !imList || thread.source.channel !== 'api').map(row)}
+      {!!integrations.length && <div className="ba-integration-group">
+        <Button variant="ghost" type="button" className="ba-integration-toggle" aria-expanded={integrationExpanded}
+          aria-controls={integrationBodyId} onClick={() => setIntegrationExpanded(open => !open)}>
+          <ChannelBrandIcon channel="api" available={channels.some(channel => channel.id === 'api' && channelIsConnected(channel.status))} size={14} />
+          <span>外部集成</span><span className="ba-integration-count">{activeIntegrations.length}</span>
+          <UIIcon name="chevronDown" size={14} />
+        </Button>
+        <div id={integrationBodyId} hidden={!integrationExpanded}>
+          <div className="ba-integration-toolbar">
+            {(archivedIntegrations.length > 0 || integrationArchive) && <Button variant="ghost" type="button"
+              onClick={() => setIntegrationArchive(value => !value)}>{integrationArchive ? '返回会话' : `已归档（${archivedIntegrations.length}）`}</Button>}
+            {!integrationArchive && activeIntegrations.length > 1 && <Button variant="ghost" type="button" disabled={saving}
+              onClick={() => void archiveIntegration(activeIntegrations, true)}>全部归档</Button>}
+          </div>
+          {shownIntegrations.map(row)}
+          {!shownIntegrations.length && <p className="ba-integration-empty">{integrationArchive ? '暂无已归档会话' : '暂无待归档会话'}</p>}
+        </div>
+      </div>}
       {listLoading && !visible.length && !listError && <Loading label={`正在加载${listLabel}`} compact />}
       {!listLoading && !visible.length && !listError && !error && <div className="ba-sidebar-state" data-kind="empty">{showArchived ? <ResourceState icon="archive" title="暂无归档旁聊" description="归档后的旁聊会保留在这里。" /> : imList ? <ResourceState icon="devices" title={hasConnectedChannels ? '暂无 IM 会话' : '尚未连接渠道'} description={hasConnectedChannels ? '已连接渠道收到消息后，会显示在这里。' : '连接渠道后接收消息，即可在这里查看。'}><Button variant="ghost" type="button" onClick={() => openAssistantTab(ctx, 'connections')}>连接渠道</Button></ResourceState> : <p className="ba-sidebar-quote">“或许你不需要我”</p>}</div>}
       {(listError || error) && <div className="ba-sidebar-state" data-kind="error"><ResourceState kind="error" title={error ? '操作未完成' : listLoading ? `${listLabel}加载失败` : `${listLabel}暂时无法更新`} description={error || (imList && channelsError ? '无法核实渠道连接状态，请重试。已有会话会保留。' : '请检查连接后重试，已有对话会保留。')}><Button variant="ghost" type="button" disabled={refreshing} onClick={() => { setError(''); return refreshRef.current?.(true); }}><UIIcon name="refresh" size={14} />{refreshing ? '正在重试…' : error ? '重新加载' : '重试加载'}</Button></ResourceState></div>}

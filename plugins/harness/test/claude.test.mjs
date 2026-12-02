@@ -9,6 +9,27 @@ const hooks = registerHooks({ resolve(specifier, context, next) { return specifi
 after(() => hooks.deregister());
 const host = { event() {}, failure(error) { throw error; }, approval: async () => ({ allow: false }) };
 
+test('Claude Worker publishes the host execution tool through its in-process MCP server', async () => {
+  reset();
+  const signal = new AbortController().signal;
+  const driver = await new ClaudeProvider().connect({ cwd: process.cwd() }, {
+    ...host,
+    executionTools: [{ name: 'assistant_server_ssh', description: 'Run the task SSH command',
+      inputSchema: { type: 'object', required: ['command'], properties: { command: { type: 'string' } } } }],
+    callExecutionTool(name, args, fromSdk) {
+      assert.equal(name, 'assistant_server_ssh');
+      assert.deepEqual(args, { command: 'true' });
+      assert.equal(fromSdk, signal);
+      return { status: 'completed' };
+    },
+  });
+  try {
+    const [ssh] = calls[0].options.mcpServers.benchgo_task.tools;
+    assert.equal(ssh.schema.command.parse('true'), 'true');
+    assert.deepEqual(await ssh.handler({ command: 'true' }, { signal }), { content: [{ type: 'text', text: '{"status":"completed"}' }] });
+  } finally { await driver.close(); }
+});
+
 test('Claude new independent sessions request the supported Full mode and preserve the native permission callback', async () => {
   reset();
   const requests = [];

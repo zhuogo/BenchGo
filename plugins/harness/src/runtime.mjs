@@ -35,6 +35,7 @@ export class Commander extends EventEmitter {
     this.disconnecting = new Map();
     this.interruptedTurns = new Map();
     this.executionHandlers = new Map();
+    this.executionTools = new Map();
     this.preparingExecutions = new Map();
   }
 
@@ -121,6 +122,7 @@ export class Commander extends EventEmitter {
     if (type === 'turn.completed') {
       session.status = data.status === 'failed' ? 'failed' : 'idle';
       this.denyPending(id);
+      this.abortExecutionToolCalls(id);
     }
     const event = copy({ seq: ++session.cursor, time: new Date().toISOString(), sessionId: id, turnId: session.turnId ?? null, type, data });
     session.events.push(event);
@@ -215,6 +217,23 @@ export class Commander extends EventEmitter {
     };
   }
 
+  registerExecutionTools(sessionId, executionId, tools) {
+    const existing = this.sessions.get(sessionId);
+    if (!executionId || (existing && existing.executionId !== executionId) || this.executionTools.has(sessionId))
+      throw new Error('Execution tools require an exclusive Worker session');
+    const registration = { executionId, tools: new Map(tools.map(tool => [tool.name, tool])), calls: new Set() };
+    this.executionTools.set(sessionId, registration);
+    return () => {
+      if (this.executionTools.get(sessionId) !== registration) return;
+      this.abortExecutionToolCalls(sessionId);
+      this.executionTools.delete(sessionId);
+    };
+  }
+
+  abortExecutionToolCalls(sessionId) {
+    for (const call of this.executionTools.get(sessionId)?.calls ?? []) call.abort();
+  }
+
   async stopExecution(id) {
     const session = this.get(id);
     if (session.archived) {
@@ -261,14 +280,35 @@ export class Commander extends EventEmitter {
     const generation = (this.generations.get(id) ?? 0) + 1;
     this.generations.set(id, generation);
     const current = () => this.generations.get(id) === generation && !this.closing && session.status !== 'closed';
+    const registration = this.executionTools.get(id);
     let failed;
     const host = {
       ...(!session.executionId && this.delegationBridge ? { delegation: this.delegationBridge.forSession(id), delegate: args => { if (!current()) throw new Error('Native connection was released'); return this.delegate(id, args); } } : {}),
+      ...(registration && session.executionId === registration.executionId ? {
+        executionTools: [...registration.tools.values()].map(({ name, description, parameters }) => ({ name, description, inputSchema: parameters })),
+        callExecutionTool: async (name, args, signal) => {
+          const turnId = session.turnId;
+          const live = () => current() && turnId && session.turnId === turnId && this.interruptedTurns.get(id) !== turnId
+            && !session.archived && ['running', 'waiting'].includes(session.status) && this.executionTools.get(id) === registration;
+          const tool = registration.tools.get(name);
+          if (!tool || !live()) throw new Error('Execution tool requires its active Worker turn');
+          const controller = new AbortController();
+          const active = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
+          registration.calls.add(controller);
+          try {
+            active.throwIfAborted();
+            return await tool.execute(args, { signal: active });
+          } finally {
+            registration.calls.delete(controller);
+          }
+        },
+      } : {}),
       event: (type, data) => { if (current()) this.event(id, type, data); },
       nativeId: value => { if (current()) { session.nativeId = value; this.event(id, 'session.native', { nativeId: value }); if (ACP_TOOL_DEFAULTS[session.provider]) return this.persist(); } },
       failure: error => {
         failed = session.route && error.code !== 'NATIVE_PERMISSION' ? new Error('隔离工具连接失败，请检查工具运行状态。') : error;
         if (current()) {
+          this.abortExecutionToolCalls(id);
           session.status = 'failed'; this.denyPending(id); this.event(id, 'session.error', { message: failed.message });
         }
       },
@@ -406,6 +446,7 @@ export class Commander extends EventEmitter {
     this.healthy(); const session = this.get(id);
     if (!['running', 'waiting'].includes(session.status)) throw new Error('No active turn to interrupt');
     this.interruptedTurns.set(id, session.turnId);
+    this.abortExecutionToolCalls(id);
     this.denyPending(id);
     const driver = this.drivers.get(id);
     if (this.activeSubmissions.has(id)) await Promise.allSettled(Object.values(session.receipts)
@@ -499,6 +540,7 @@ export class Commander extends EventEmitter {
     if (session.status === 'closed' && !this.drivers.has(id) &&
         session.events.some(event => event.type === 'session.closed' && event.turnId === session.turnId)) return this.snapshot(id);
     session.status = 'closed';
+    this.abortExecutionToolCalls(id);
     this.generations.set(id, (this.generations.get(id) ?? 0) + 1);
     this.delegationBridge?.revoke(id);
     this.executionHandlers.delete(id);

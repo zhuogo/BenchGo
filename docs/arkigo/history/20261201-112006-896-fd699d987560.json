@@ -1,0 +1,57 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-01T11:20:06.896Z",
+  "by": "codex",
+  "reason": "记录外部集成标题与归档实现和定向验收",
+  "base": "1e7af3c712ba",
+  "result": "fd699d987560",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.ingress.integration-im",
+      "fields": [
+        "implementation.evidence",
+        "implementation.status"
+      ],
+      "before": {
+        "id": "assistant.ingress.integration-im",
+        "type": "rule",
+        "title": "外部集成会话摘要和清理",
+        "summary": "外部集成会话用首条请求生成摘要标题，并支持归档和恢复。",
+        "parent": "assistant.ingress",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "交互与验收以对话交互中的外部集成会话规则为准。",
+          "when": "工作台展示已有或新建的外部集成会话"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "用户要求生成外部集成会话摘要，并允许清理这些会话。"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/对话交互.md",
+            "symbol": "左侧旁聊与 IM 列表"
+          }
+        ],
+        "implementation": {
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "assistant.ingress.integration-im-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.ingress.integration-im-check",
+        "to": "assistant.ingress.integration-im",
+        "type": "verifies"
+      }
+    }
+  ]
+}

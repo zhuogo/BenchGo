@@ -45,7 +45,7 @@ export function executionEffects(log, receipts = new Map()) {
     const call = queue?.shift() ?? (kind === 'ptc' ? addCall(kind, id, name, args) : undefined);
     if (call) {
       call.result = { failed: result.failed, code: result.code,
-        ...(call.name === 'assistant_external_action' ? { value: output(result.content) } : {}) };
+        ...(['assistant_external_action', 'assistant_server_ssh'].includes(call.name) ? { value: output(result.content) } : {}) };
       // A settled PTC event may be logged without its start.
       if (pending.get(key)?.[0] === call) pending.get(key).shift();
     }
@@ -71,6 +71,7 @@ export function executionEffects(log, receipts = new Map()) {
     const { name, result } = call;
     if (isReadOnlyTool(name)) return false;
     if (name === 'assistant_external_action') return externalActionUnknown(call);
+    if (name === 'assistant_server_ssh' && result?.value?.status === 'unknown') return true;
     return !result || unknownFailure(result);
   }).map(({ id }) => id))];
   return { effectsVerified: !unknownCallIds.length, unknownCallIds };

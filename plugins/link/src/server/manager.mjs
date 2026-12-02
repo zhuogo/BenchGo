@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { addAbortListener } from 'node:events';
 import { access, readFile } from 'node:fs/promises';
 import { createServer, isIP } from 'node:net';
 import { join } from 'node:path';
@@ -43,7 +44,9 @@ function sshConnect(input, factory, probe = false) {
     const client = factory(); let settled = false, mismatch = false;
     const finish = (error, value) => { if (settled) return; settled = true; clearTimeout(timer); error ? reject(error) : resolve(value); };
     const timer = setTimeout(() => { finish(operationError('SSH 连接超时', 'ETIMEDOUT', 503)); client.destroy(); }, 25000); timer.unref?.();
-    client.on('error', error => finish(operationError(mismatch ? 'SSH 主机指纹不匹配，已阻止认证' : friendlyError(error), mismatch ? 'IDENTITY_CHANGED' : error.level === 'client-authentication' || /agent|authentication/i.test(error.message) ? 'SSH_AUTH_REQUIRED' : error.code || 'OFFLINE', 503)));
+    client.on('error', error => finish(mismatch
+      ? Object.assign(operationError('SSH 主机指纹不匹配，已阻止认证', 'IDENTITY_CHANGED', 503), { sshHostKeyMismatch: true })
+      : operationError(friendlyError(error), error.level === 'client-authentication' || /agent|authentication/i.test(error.message) ? 'SSH_AUTH_REQUIRED' : error.code || 'OFFLINE', 503)));
     client.on('close', () => { if (!settled) finish(operationError('SSH 连接已关闭', 'OFFLINE', 503)); });
     client.on('ready', () => finish(null, client));
     try {
@@ -64,20 +67,39 @@ function sshConnect(input, factory, probe = false) {
 export async function execute(client, command, { timeout = 60000, stdin, maximum = 2 * 1024 * 1024, onData, signal } = {}) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
-    client.exec(command, (error, stream) => {
-      if (error) { reject(error); return; }
-      let output = '', stderr = '', settled = false;
-      const finish = (error, value) => { if (settled) return; settled = true; clearTimeout(timer); signal?.removeEventListener('abort', abort); error ? reject(error) : resolve(value); };
-      const abort = () => { finish(signal.reason); stream.close(); };
-      const timer = setTimeout(() => { stream.close(); finish(new Error('服务器操作超时')); }, timeout); timer.unref?.();
-      const append = (text, data) => { const value = text + data; if (Buffer.byteLength(value) > maximum) { stream.close(); finish(new Error('服务器返回内容过大')); } return value; };
+    let stream, timer, settled = false, output = '', stderr = '';
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const abort = () => { finish(signal.reason); stream?.close(); };
+    signal?.addEventListener('abort', abort, { once: true });
+    const ready = (error, channel) => {
+      if (settled) { channel?.close(); return; }
+      if (error) { finish(error); return; }
+      stream = channel;
+      const fail = message => { finish(new Error(message)); stream.close(); };
+      if (timeout !== null) {
+        timer = setTimeout(() => fail('服务器操作超时'), timeout);
+        timer.unref?.();
+      }
+      const append = (text, data) => {
+        const value = text + data;
+        if (Buffer.byteLength(value) > maximum) fail('服务器返回内容过大');
+        return value;
+      };
       stream.on('data', data => { output = append(output, data); onData?.(data.toString(), 'stdout'); });
       stream.stderr.on('data', data => { stderr = append(stderr, data); onData?.(data.toString(), 'stderr'); });
-      stream.once('error', error => finish(error)); stream.once('close', code => finish(null, { code, stdout: output, stderr }));
-      signal?.addEventListener('abort', abort, { once: true });
-      if (signal?.aborted) { abort(); return; }
+      stream.once('error', error => finish(error));
+      stream.once('close', code => finish(null, { code, stdout: output, stderr }));
       stream.end(stdin);
-    });
+    };
+    try { client.exec(command, ready); }
+    catch (error) { finish(error); }
   });
 }
 export async function upload(client, local, remote) {
@@ -482,8 +504,17 @@ export function createServerManager({ directory, registry: sharedRegistry, crede
       const sshStatus = sessions.has(id) ? 'connected' : code === 'SSH_AUTH_REQUIRED' ? 'auth-required' : code === 'IDENTITY_CHANGED' ? 'failed' : code ? 'offline' : 'disconnected';
       return { sshManaged: true, sshStatus };
     },
-    async workbenchTarget(id) {
-      const session = await connected(id);
+    async workbenchTarget(id, { signal } = {}) {
+      signal?.throwIfAborted();
+      const opening = connected(id);
+      let abortListener;
+      const cancelled = signal && new Promise((_, reject) => {
+        abortListener = addAbortListener(signal, () => reject(signal.reason));
+      });
+      // The SSH login is shared with concurrent workbench and terminal requests.
+      const session = await (cancelled ? Promise.race([opening, cancelled]) : opening)
+        .finally(() => abortListener?.[Symbol.dispose]());
+      signal?.throwIfAborted();
       const device = records.get(id);
       session.tunnel ??= openSshTunnel(session.client, device.ssh.remotePort).catch(error => { session.tunnel = undefined; throw error; });
       const tunnel = await session.tunnel;
@@ -504,7 +535,7 @@ export function createServerManager({ directory, registry: sharedRegistry, crede
       commands.set(deviceId, running); running.add(controller);
       const combined = AbortSignal.any([controller.signal, ...(signal ? [signal] : [])]);
       try {
-        const result = await execute(client, command, { signal: combined, maximum: 256 * 1024 });
+        const result = await execute(client, command, { signal: combined, timeout: null, maximum: 256 * 1024 });
         return { code: result.code ?? null, stdout: redactServerLog(result.stdout), stderr: redactServerLog(result.stderr), status: Number.isInteger(result.code) ? 'completed' : 'unknown' };
       } catch (error) {
         return { code: null, status: 'unknown', reason: redactServerLog(error.message) };

@@ -117,6 +117,42 @@ test('group removal clears local SSH credentials and allows re-adding with the s
     assert.throws(() => restored.get('fresh'), /设备不存在/);
   }
 });
+test('the device center opens an SSH-registered workbench despite its unavailable group relay', async t => {
+  const directory = await temp(t), identity = await loadIdentity(directory);
+  const hostId = 'sha256:' + identity.pin;
+  const localId = 'sha256:' + Buffer.alloc(32, 2).toString('base64');
+  const relay = createServer({ key: identity.key, cert: identity.cert }, () => assert.fail('no request should use the relay'));
+  relay.listen(0, '127.0.0.1');
+  await once(relay, 'listening');
+  t.after(() => relay.close());
+  const members = [{ id: hostId, name: '服务器', routes: [{ kind: 'relay', url: 'https://127.0.0.1:' + relay.address().port, relayTarget: hostId }] }];
+  const group = { localId, enabled: () => true, members: () => members, token: () => 'group-token' };
+  const server = createServer({ key: identity.key, cert: identity.cert }, (req, res) => {
+    assert.equal(req.headers.authorization, 'Bearer group-token');
+    assert.equal(req.url, '/link/api/workbench');
+    res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'dsh_link_workbench=test' });
+    res.end(JSON.stringify({ url: '/link/workbench/', hostId, authorizationId: localId }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const url = 'https://127.0.0.1:' + server.address().port;
+  const registry = await openDeviceRegistry(directory, { group });
+  await registry.upsert({ id: 'ssh-id', kind: 'ssh', hostId, name: '服务器', token: 'old-token', ssh: { host: 'server.test' } });
+  const center = await createDeviceCenter({
+    directory, webRoot: new URL('../dist/web/', import.meta.url), group,
+    managerFactory: ({ registry }) => ({
+      state: () => ({ sshManaged: true }),
+      async workbenchTarget(id) { return { ...registry.get(id), kind: 'ssh', url, pin: identity.pin }; },
+      async close() {},
+    }),
+  });
+  t.after(() => center.close());
+  const opened = await center.api({ action: 'select', deviceId: 'ssh-id' });
+  assert.equal(opened.device.currentPath, 'ssh');
+  assert.equal(opened.device.authorizationId, localId);
+  assert.equal(new URL(opened.url).hostname, '127.0.0.1');
+});
 test('pairing two hosts through one relay keeps their credentials and aliases independent', async t => {
   const directory = await temp(t);
   const registry = await openDeviceRegistry(directory);

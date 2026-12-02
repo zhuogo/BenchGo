@@ -2,6 +2,8 @@ export const calls = [];
 export let initializationError;
 export function reset(error) { calls.length = 0; initializationError = error; }
 export const getSessionInfo = async id => ({ sessionId: id });
+export const createSdkMcpServer = definition => definition;
+export const tool = (name, description, schema, handler) => ({ name, description, schema, handler });
 export function query({ options }) {
   let stopped = false, wake;
   const call = { options, permissionChanges: [] };

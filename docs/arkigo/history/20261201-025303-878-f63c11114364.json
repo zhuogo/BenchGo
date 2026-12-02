@@ -1,0 +1,298 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-01T02:53:03.878Z",
+  "by": "codex",
+  "reason": "?????????????? Android ????",
+  "base": "dbeab31d0cd4",
+  "result": "f63c11114364",
+  "changes": [
+    {
+      "op": "update",
+      "id": "link.connect",
+      "fields": [
+        "body.steps",
+        "implementation.evidence"
+      ],
+      "before": {
+        "id": "link.connect",
+        "type": "flow",
+        "title": "配对并进入远程工作台",
+        "summary": "主机批准后核对身份，按可信路线进入目标主机的原工作台。",
+        "parent": "link",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "ends": [
+            "open"
+          ],
+          "start": "pair",
+          "steps": [
+            {
+              "action": "目标主机批准配对，为设备发放独立授权；客户端保存可信身份和候选路线。",
+              "failure": "未获批准时保留配对状态，由用户重新发起或完成批准。",
+              "id": "pair",
+              "title": "批准设备"
+            },
+            {
+              "action": "?????????????? HTTPS ????? SSH ???????????????????????? HTTPS ???????????",
+              "failure": "???????????????????????????????????????????",
+              "id": "route",
+              "title": "验证并选择路线"
+            },
+            {
+              "action": "使用选中的可信 HTTPS 入口，在一次请求内核验设备和主机身份、确认网页入口就绪、签发会话并返回最新路线。",
+              "failure": "返回失败诊断，业务写请求的发送方保留原结果状态。",
+              "id": "direct",
+              "title": "使用直连"
+            },
+            {
+              "action": "??????? SSH ????? SSH ???????? Link ?????????????????",
+              "failure": "SSH ????????????????",
+              "id": "ssh",
+              "title": "?? SSH ??"
+            },
+            {
+              "action": "目标主机连接独立 Relay，客户端按同一工作台握手进入目标，两端复用空闲 HTTP 数据通道。",
+              "failure": "中继不可用时由选路层更新健康状态并给出恢复提示。",
+              "id": "relay",
+              "title": "使用中继"
+            },
+            {
+              "action": "官方页面、API 与会话能力从目标主机提供，用户继续使用原项目与会话。",
+              "id": "open",
+              "title": "打开目标工作台"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "pair",
+              "to": "route"
+            },
+            {
+              "from": "route",
+              "to": "direct",
+              "when": "??????"
+            },
+            {
+              "from": "route",
+              "to": "ssh",
+              "when": "?????????? SSH ??????"
+            },
+            {
+              "from": "route",
+              "to": "relay",
+              "when": "??????????????"
+            },
+            {
+              "from": "direct",
+              "to": "open"
+            },
+            {
+              "from": "ssh",
+              "to": "open"
+            },
+            {
+              "from": "relay",
+              "to": "open"
+            }
+          ],
+          "trigger": "用户在设备中心添加工作台，或在移动端打开配对入口。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/设计.md",
+            "symbol": "连接与信任模型"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/跨设备协作.md",
+            "symbol": "项目归属与远端执行"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/自建中继.md"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-12-01 ????????????????SSH??????????????????????????"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T04:12:19.384Z",
+              "hash": "f7898dd9470990168c555c21f19e348cc83972f5115df2ce5c2a34a486a08230",
+              "path": "plugins/link/src/devices/routes.mjs",
+              "symbol": "selectRoute / openRemoteWorkbench"
+            },
+            {
+              "checkedAt": "2026-11-29T04:12:19.384Z",
+              "hash": "431ca0bcf11fe6034130534b763e07b906a5fe72d58ad9eab9486599c91cdb25",
+              "path": "plugins/link/src/transport/server.mjs",
+              "symbol": "POST /link/api/workbench"
+            },
+            {
+              "checkedAt": "2026-11-29T04:12:19.384Z",
+              "hash": "e5e52e110322b229c442bbff9ee176cf0914efb2dca888c4de6d3ccdd831abe4",
+              "path": "plugins/link/mobile/android/app/src/main/java/cn/draftgo/benchgo/link/MainActivity.kt",
+              "symbol": "connectWorkbench"
+            },
+            {
+              "checkedAt": "2026-11-29T04:12:19.384Z",
+              "hash": "c82fbfaa537ebe4af88b06566a43a7cee3530637d62e1e3903b34bd6419e2f07",
+              "path": "plugins/link/src/transport/relay-probe.mjs",
+              "symbol": "testRelayConnection"
+            },
+            {
+              "checkedAt": "2026-11-29T04:12:19.384Z",
+              "hash": "50c779b21af5aa07ca196b5cb414f5e702f077ab348b70831153fa9d97f4dbca",
+              "path": "plugins/link/src/transport/relay-host.mjs",
+              "symbol": "httpTransaction"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.connect-check",
+      "fields": [
+        "body.then",
+        "verification.checkedAt",
+        "verification.evidence",
+        "verification.note"
+      ],
+      "before": {
+        "id": "link.connect-check",
+        "type": "acceptance",
+        "title": "连接回退保留信任边界",
+        "summary": "连接回退保留信任边界",
+        "parent": "link",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "given": [
+            "???????????????SSH ???????"
+          ],
+          "then": [
+            "????????SSH?????",
+            "????????????????????????????",
+            "?????????????????",
+            "???????????????????????? HTTPS ??"
+          ],
+          "when": "模拟多个候选网络超时、身份校验失败和有效工作台握手。"
+        },
+        "notes": [
+          {
+            "text": "按用户确认使用统一工作台握手，不保留旧版多请求回退。中继连接诊断在一次 TLS 连接上完成 HTTP/2 协商和密钥验证。",
+            "tone": "info",
+            "type": "callout"
+          }
+        ],
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/设计.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/跨设备协作.md"
+          }
+        ],
+        "verification": {
+          "checkedAt": "2026-11-25T15:43:11.337Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/routes.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/relay.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/devices.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/cross-device-integration.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/mobile/android/app/src/test/java/cn/draftgo/benchgo/link/DeviceRoutesTest.kt"
+            }
+          ],
+          "note": "已通过 Link 路由、中继、工作台、设备中心与跨设备定向回归。两条直连超时的本地模拟中，选路耗时从 5.12 秒降到 2.63 秒。Android testDebugUnitTest 共 31 项通过，assembleDebug 成功，APK 调试签名与内置服务器种子 0.1.15 的 SHA-256 已核对。公网蜂窝网络未测。",
+          "status": "passed"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.trust",
+      "fields": [
+        "body.constraint",
+        "implementation.evidence"
+      ],
+      "before": {
+        "id": "link.trust",
+        "type": "rule",
+        "title": "先核验信任，再发送业务请求",
+        "summary": "???????????????????????????",
+        "parent": "link",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "???? TLS ??????????????????????????SSH ??????? Link ?????????????????????????????????????????",
+          "when": "已配对设备连接目标工作台或调用共享资源服务。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/设计.md",
+            "symbol": "连接与信任模型"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/跨设备协作.md",
+            "symbol": "项目归属与远端执行"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/自建中继.md"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-12-01 ????????????????SSH??????????????????????????"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-25T15:27:15.451Z",
+              "hash": "f7898dd9470990168c555c21f19e348cc83972f5115df2ce5c2a34a486a08230",
+              "path": "plugins/link/src/devices/routes.mjs",
+              "symbol": "selectRoute"
+            },
+            {
+              "checkedAt": "2026-11-25T15:27:15.451Z",
+              "hash": "431ca0bcf11fe6034130534b763e07b906a5fe72d58ad9eab9486599c91cdb25",
+              "path": "plugins/link/src/transport/server.mjs",
+              "symbol": "POST /link/api/workbench"
+            },
+            {
+              "checkedAt": "2026-11-25T15:27:15.451Z",
+              "hash": "b9da265a9e468e4abf6d6e77d131ed6809b3a2ce7e2bc29ed68f50f5edb4decd",
+              "path": "plugins/link/mobile/android/app/src/main/java/cn/draftgo/benchgo/link/DeviceRoutes.kt",
+              "symbol": "connectOnDeviceRoute"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    }
+  ]
+}

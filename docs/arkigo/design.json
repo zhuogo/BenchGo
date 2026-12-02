@@ -1099,6 +1099,95 @@
       }
     },
     {
+      "id": "assistant.ingress.integration-im",
+      "type": "rule",
+      "title": "外部集成会话摘要和清理",
+      "summary": "外部集成会话用首条请求生成摘要标题，并支持归档和恢复。",
+      "parent": "assistant.ingress",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "交互与验收以对话交互中的外部集成会话规则为准。",
+        "when": "工作台展示已有或新建的外部集成会话"
+      },
+      "sources": [
+        {
+          "kind": "conversation",
+          "ref": "用户要求生成外部集成会话摘要，并允许清理这些会话。"
+        },
+        {
+          "kind": "file",
+          "ref": "docs/06-superagent/对话交互.md",
+          "symbol": "左侧旁聊与 IM 列表"
+        }
+      ],
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-12-01T11:20:06.896Z",
+            "hash": "b5f5305144cbf87e0f0177323f61e3eb6415ba33b215e9a626314fe484f14925",
+            "path": "plugins/superagent/client/index.jsx",
+            "symbol": "AssistantSidebarEntry"
+          },
+          {
+            "checkedAt": "2026-12-01T11:20:06.896Z",
+            "hash": "550af90a1f0cda9c5157e17e2d300a4666e5dcde0ffa9f744553201b3aae1ce1",
+            "path": "plugins/superagent/src/integration-conversation-titles.mjs",
+            "symbol": "createIntegrationConversationTitles"
+          },
+          {
+            "checkedAt": "2026-12-01T11:20:06.896Z",
+            "hash": "2d79f5b30594e5133a964727ada997353939dbfba868abe44dea0805040a76fa",
+            "path": "plugins/superagent/src/engine.mjs",
+            "symbol": "archiveIntegrationThreads"
+          }
+        ],
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "assistant.ingress.integration-im-check",
+      "type": "acceptance",
+      "title": "外部集成会话可整理和续用",
+      "summary": "验证新旧会话摘要、窄侧栏批量归档恢复，以及归档期间续聊。",
+      "parent": "assistant.ingress.integration-im",
+      "status": "accepted",
+      "origin": "doc",
+      "body": {
+        "given": [
+          "已有多条外部集成会话，其中包括原来没有摘要的条目。"
+        ],
+        "then": [
+          "列表显示对应请求的摘要。",
+          "可单条或批量归档，也可恢复。",
+          "续聊复用原会话且保持侧栏归档状态。"
+        ],
+        "when": "展开外部集成并整理会话，归档后通过原标识继续接入。"
+      },
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "docs/06-superagent/对话交互.md",
+          "symbol": "左侧旁聊与 IM 列表"
+        }
+      ],
+      "verification": {
+        "checkedAt": "2026-12-01T11:20:06.896Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/sidebar-lists-browser.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/engine.test.mjs"
+          }
+        ],
+        "note": "Node 源码加载器下定向运行侧栏单元、浏览器和渠道镜像共 12 项，另通过 1 项引擎集成回归。浏览器使用窄侧栏，辅助模型使用测试适配器。桌面网页产物已同步并请求热重载。",
+        "status": "passed"
+      }
+    },
+    {
       "id": "assistant.ingress.official-im",
       "type": "rule",
       "title": "复用官方 IM 协议能力",
@@ -2431,7 +2520,7 @@
       "summary": "主机批准后核对身份，按可信路线进入目标主机的原工作台。",
       "parent": "link",
       "status": "accepted",
-      "origin": "doc",
+      "origin": "user",
       "body": {
         "ends": [
           "open"
@@ -2445,8 +2534,8 @@
             "title": "批准设备"
           },
           {
-            "action": "提前探测少量已授权候选路线，保留直连优先和中继配置顺序，探测不发送设备凭据。",
-            "failure": "身份、证书或授权异常立即停止。网络不可达时才转向其他已授权候选。",
+            "action": "?????????????? HTTPS ????? SSH ???????????????????????? HTTPS ???????????",
+            "failure": "?? TLS ? SSH ?????????????????? Link ????????????????????",
             "id": "route",
             "title": "验证并选择路线"
           },
@@ -2455,6 +2544,12 @@
             "failure": "返回失败诊断，业务写请求的发送方保留原结果状态。",
             "id": "direct",
             "title": "使用直连"
+          },
+          {
+            "action": "??????? SSH ????? SSH ???????? Link ?????????????????Android ?????????????",
+            "failure": "SSH ????????????????",
+            "id": "ssh",
+            "title": "?? SSH ??"
           },
           {
             "action": "目标主机连接独立 Relay，客户端按同一工作台握手进入目标，两端复用空闲 HTTP 数据通道。",
@@ -2476,15 +2571,24 @@
           {
             "from": "route",
             "to": "direct",
-            "when": "直连验证成功"
+            "when": "??????"
+          },
+          {
+            "from": "route",
+            "to": "ssh",
+            "when": "?????????? SSH ??????"
           },
           {
             "from": "route",
             "to": "relay",
-            "when": "可回退的连通性错误且中继验证成功"
+            "when": "??????????????"
           },
           {
             "from": "direct",
+            "to": "open"
+          },
+          {
+            "from": "ssh",
             "to": "open"
           },
           {
@@ -2508,39 +2612,31 @@
         {
           "kind": "file",
           "ref": "docs/01-设备与远程连接/自建中继.md"
+        },
+        {
+          "kind": "conversation",
+          "ref": "2026-12-01 ????????????????SSH??????????????????????????"
         }
       ],
       "implementation": {
         "evidence": [
           {
-            "checkedAt": "2026-11-29T04:12:19.384Z",
-            "hash": "f7898dd9470990168c555c21f19e348cc83972f5115df2ce5c2a34a486a08230",
+            "checkedAt": "2026-12-01T02:53:03.878Z",
+            "hash": "2b74516cff89c22a23956778106bc657ab6d14dcfb12f5c47b451647a0f16fcc",
+            "path": "plugins/link/src/devices/center.mjs",
+            "symbol": "workbenchRoute"
+          },
+          {
+            "checkedAt": "2026-12-01T02:53:03.878Z",
+            "hash": "0c56c628b2d518530287e80719909179412d9659a988a4f22f039e8b15f89d61",
             "path": "plugins/link/src/devices/routes.mjs",
-            "symbol": "selectRoute / openRemoteWorkbench"
+            "symbol": "selectRoute"
           },
           {
-            "checkedAt": "2026-11-29T04:12:19.384Z",
-            "hash": "431ca0bcf11fe6034130534b763e07b906a5fe72d58ad9eab9486599c91cdb25",
-            "path": "plugins/link/src/transport/server.mjs",
-            "symbol": "POST /link/api/workbench"
-          },
-          {
-            "checkedAt": "2026-11-29T04:12:19.384Z",
-            "hash": "e5e52e110322b229c442bbff9ee176cf0914efb2dca888c4de6d3ccdd831abe4",
-            "path": "plugins/link/mobile/android/app/src/main/java/cn/draftgo/benchgo/link/MainActivity.kt",
-            "symbol": "connectWorkbench"
-          },
-          {
-            "checkedAt": "2026-11-29T04:12:19.384Z",
-            "hash": "c82fbfaa537ebe4af88b06566a43a7cee3530637d62e1e3903b34bd6419e2f07",
-            "path": "plugins/link/src/transport/relay-probe.mjs",
-            "symbol": "testRelayConnection"
-          },
-          {
-            "checkedAt": "2026-11-29T04:12:19.384Z",
-            "hash": "50c779b21af5aa07ca196b5cb414f5e702f077ab348b70831153fa9d97f4dbca",
-            "path": "plugins/link/src/transport/relay-host.mjs",
-            "symbol": "httpTransaction"
+            "checkedAt": "2026-12-01T02:53:03.878Z",
+            "hash": "0d4d8748d28f14b712ae3fbe80b87b6023405920a00dca243b235392e391c50a",
+            "path": "plugins/link/mobile/android/app/src/main/java/cn/draftgo/benchgo/link/DeviceRoutes.kt",
+            "symbol": "orderedDeviceRoutes"
           }
         ],
         "status": "implemented"
@@ -2556,13 +2652,13 @@
       "origin": "doc",
       "body": {
         "given": [
-          "一台已配对主机同时提供直连与有序中继路线"
+          "???????????????SSH ???????"
         ],
         "then": [
-          "网络超时可试下一条授权路线",
-          "身份不符时停止且报错",
-          "待发送业务操作只走选定路线",
-          "慢候选的探测重叠，实际连接保持优先级，未选探测及时取消。"
+          "????????SSH?????",
+          "????????????????????????????",
+          "?? Link ??????????????????SSH ????????? SSH ???",
+          "???????????????????????? HTTPS ??"
         ],
         "when": "模拟多个候选网络超时、身份校验失败和有效工作台握手。"
       },
@@ -2584,15 +2680,11 @@
         }
       ],
       "verification": {
-        "checkedAt": "2026-11-25T15:43:11.337Z",
+        "checkedAt": "2026-12-01T02:53:03.878Z",
         "evidence": [
           {
             "kind": "file",
             "ref": "plugins/link/test/routes.test.mjs"
-          },
-          {
-            "kind": "file",
-            "ref": "plugins/link/test/relay.test.mjs"
           },
           {
             "kind": "file",
@@ -2607,7 +2699,7 @@
             "ref": "plugins/link/mobile/android/app/src/test/java/cn/draftgo/benchgo/link/DeviceRoutesTest.kt"
           }
         ],
-        "note": "已通过 Link 路由、中继、工作台、设备中心与跨设备定向回归。两条直连超时的本地模拟中，选路耗时从 5.12 秒降到 2.63 秒。Android testDebugUnitTest 共 31 项通过，assembleDebug 成功，APK 调试签名与内置服务器种子 0.1.15 的 SHA-256 已核对。公网蜂窝网络未测。",
+        "note": "Link ????????????SSH?????????????????????????????????????? TLS ??????????????????????????? SSH ??? 8 ????Android 33 ?????? APK ?????????????????? 0.1.21 ??? 0.1.24 ???????????????",
         "status": "passed"
       }
     },
@@ -3184,6 +3276,119 @@
       }
     },
     {
+      "id": "link.manage.ssh-worker",
+      "type": "rule",
+      "title": "SSH 运维默认交给 Worker",
+      "summary": "Router 受理 SSH 运维后继续对话，保留直接运维入口。",
+      "parent": "link.manage",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "constraint": "常规运维创建工单，由持有该 SSH 登记的宿主运行配置的 Worker。宿主将目标服务器身份绑定到工单，目标工作台离线时仍可用 SSH 处理。Router 保留查询目标和按用户明确要求直接运维的能力。SSH 命令通道不设固定运行时限，响应取消和断线。",
+        "when": "用户从 SuperAgent 主聊或手动旁聊请求运维已登记的 SSH 服务器"
+      },
+      "implementation": {
+        "evidence": [
+          {
+            "checkedAt": "2026-12-01T04:05:45.613Z",
+            "hash": "ef5bea4c3075f26bb3a314d474927877ba53a1bfeb612a00aad2ba14abf1f085",
+            "path": "plugins/superagent/src/router-session-setup.mjs"
+          },
+          {
+            "checkedAt": "2026-12-01T04:05:45.613Z",
+            "hash": "3fab5d1847b20811c2756831dc808c168b9eaf2be26126e60af843d536f90045",
+            "path": "plugins/superagent/src/desktop-delegation-service.mjs",
+            "symbol": "createDesktopDelegationService"
+          },
+          {
+            "checkedAt": "2026-12-01T04:05:45.613Z",
+            "hash": "532a65dacd4b5a7848e1dcb423d4add4852a87d4274901e583514b7ddaf4fb6a",
+            "path": "plugins/superagent/src/worker-server-ssh.mjs",
+            "symbol": "workerServerSshTool"
+          },
+          {
+            "checkedAt": "2026-12-01T04:05:45.613Z",
+            "hash": "cdb276b6744ae8c038091b631757bef89aee740d56ddaba96a3e406c0949082b",
+            "path": "plugins/superagent/src/assignment-executor.mjs",
+            "symbol": "createAssignmentExecutor"
+          },
+          {
+            "checkedAt": "2026-12-01T04:05:45.613Z",
+            "hash": "34b4b4eb9940c2000fa2b396e21524d926851593ed2d521af56230180516bed3",
+            "path": "plugins/harness/src/runtime.mjs",
+            "symbol": "registerExecutionTools"
+          },
+          {
+            "checkedAt": "2026-12-01T04:05:45.613Z",
+            "hash": "ed3b7ede89665e570457de1ad7866de38daf74e3fbc92dc206e7df7da00e1f87",
+            "path": "plugins/harness/src/providers/codex.mjs",
+            "symbol": "CodexProvider"
+          },
+          {
+            "checkedAt": "2026-12-01T04:05:45.613Z",
+            "hash": "517b4404eed888bf7111eb0591836ecc908efa31fd320e0131fe8e09471276d6",
+            "path": "plugins/harness/src/providers/claude.mjs",
+            "symbol": "ClaudeProvider"
+          },
+          {
+            "checkedAt": "2026-12-01T04:05:45.613Z",
+            "hash": "22a56581f0c46a3528e60cc9f7b6c22a63f18ac6d37f81603509aa8c5f270e05",
+            "path": "plugins/link/src/server/manager.mjs",
+            "symbol": "sshCommand"
+          }
+        ],
+        "note": "工单持久绑定当前工作台登记的 SSH 目标。官方 Worker 使用会话工具，Codex 和 Claude Code 使用原生工具接入。Router 保留直接入口。",
+        "status": "implemented"
+      }
+    },
+    {
+      "id": "link.manage.ssh-worker-check",
+      "type": "acceptance",
+      "title": "SSH 工单委派与长命令验收",
+      "summary": "验证默认委派、目标约束及取消。",
+      "parent": "link.manage",
+      "status": "accepted",
+      "origin": "user",
+      "body": {
+        "given": [
+          "宿主登记了一台 SSH 可达、工作台不可用的服务器"
+        ],
+        "then": [
+          "Router 受理后返回对话，Worker 通过该工单的 SSH 目标执行并回传结果。",
+          "官方、Codex、Claude Code Worker 接入同一目标约束。",
+          "SSH 命令可跨越原 60 秒时限，取消或断线仍结束本机等待。"
+        ],
+        "when": "用户在 SuperAgent 请求运维"
+      },
+      "verification": {
+        "checkedAt": "2026-12-01T04:05:45.613Z",
+        "evidence": [
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/desktop-delegation-loop.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/desktop-delegation-service.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/harness/test/codex.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/harness/test/claude.test.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/link/test/server-manager.test.mjs"
+          }
+        ],
+        "note": "定向测试通过，覆盖目标工作台离线时 Router 委派、Worker 执行期间主聊继续回复、目标指纹变更拒绝、原生工具协议、跨越原时限及取消与断线。npm run reload:plus -- --no-desktop-sync 与 npm run check 通过。真实襄阳服务器和已安装客户端仍待验证。",
+        "status": "passed"
+      }
+    },
+    {
       "id": "link.manage.update-failure",
       "type": "acceptance",
       "title": "服务器更新失败可见并恢复操作",
@@ -3292,12 +3497,12 @@
       "id": "link.trust",
       "type": "rule",
       "title": "先核验信任，再发送业务请求",
-      "summary": "在发送业务请求前完成选路。遇到证书、身份或授权错误立即停止回退。",
+      "summary": "???????????????????????????",
       "parent": "link",
       "status": "accepted",
-      "origin": "doc",
+      "origin": "user",
       "body": {
-        "constraint": "在发送业务请求前完成选路。遇到证书、身份或授权错误立即停止回退。",
+        "constraint": "?? TLS ???????? SSH ???????????????????????????????? Link ????????????????????????????",
         "when": "已配对设备连接目标工作台或调用共享资源服务。"
       },
       "sources": [
@@ -3314,27 +3519,37 @@
         {
           "kind": "file",
           "ref": "docs/01-设备与远程连接/自建中继.md"
+        },
+        {
+          "kind": "conversation",
+          "ref": "2026-12-01 ????????????????SSH??????????????????????????"
         }
       ],
       "implementation": {
         "evidence": [
           {
-            "checkedAt": "2026-11-25T15:27:15.451Z",
-            "hash": "f7898dd9470990168c555c21f19e348cc83972f5115df2ce5c2a34a486a08230",
+            "checkedAt": "2026-12-01T02:53:03.878Z",
+            "hash": "0c56c628b2d518530287e80719909179412d9659a988a4f22f039e8b15f89d61",
             "path": "plugins/link/src/devices/routes.mjs",
-            "symbol": "selectRoute"
+            "symbol": "selectRoute / openRemoteWorkbench"
           },
           {
-            "checkedAt": "2026-11-25T15:27:15.451Z",
+            "checkedAt": "2026-12-01T02:53:03.878Z",
+            "hash": "8a4b35d276d09240f70155dc3a417d8b84692eb4c267cd67778770a9c3acaa8b",
+            "path": "plugins/link/src/server/manager.mjs",
+            "symbol": "workbenchTarget"
+          },
+          {
+            "checkedAt": "2026-12-01T02:53:03.878Z",
             "hash": "431ca0bcf11fe6034130534b763e07b906a5fe72d58ad9eab9486599c91cdb25",
             "path": "plugins/link/src/transport/server.mjs",
             "symbol": "POST /link/api/workbench"
           },
           {
-            "checkedAt": "2026-11-25T15:27:15.451Z",
-            "hash": "b9da265a9e468e4abf6d6e77d131ed6809b3a2ce7e2bc29ed68f50f5edb4decd",
-            "path": "plugins/link/mobile/android/app/src/main/java/cn/draftgo/benchgo/link/DeviceRoutes.kt",
-            "symbol": "connectOnDeviceRoute"
+            "checkedAt": "2026-12-01T02:53:03.878Z",
+            "hash": "16e724b7e10ef86821793606fd2bf9efbc5af88fd8ad0fb37f487a2aec61c31e",
+            "path": "plugins/link/mobile/android/app/src/main/java/cn/draftgo/benchgo/link/MainActivity.kt",
+            "symbol": "workbenchSession"
           }
         ],
         "status": "implemented"
@@ -7083,6 +7298,11 @@
       "type": "verifies"
     },
     {
+      "from": "assistant.dispatch",
+      "to": "link.manage.ssh-worker",
+      "type": "governed_by"
+    },
+    {
       "from": "assistant.dispatch#commit",
       "to": "models.generate",
       "type": "relates",
@@ -7160,6 +7380,11 @@
     {
       "from": "assistant.goals-check",
       "to": "assistant.goals",
+      "type": "verifies"
+    },
+    {
+      "from": "assistant.ingress.integration-im-check",
+      "to": "assistant.ingress.integration-im",
       "type": "verifies"
     },
     {
@@ -7308,6 +7533,11 @@
       "to": "link.resources",
       "type": "calls",
       "label": "按设备查询与管理"
+    },
+    {
+      "from": "link.manage.ssh-worker-check",
+      "to": "link.manage.ssh-worker",
+      "type": "verifies"
     },
     {
       "from": "link.manage.update-failure",

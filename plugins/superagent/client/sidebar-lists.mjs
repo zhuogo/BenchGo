@@ -57,6 +57,7 @@ const displayName = value => typeof value === 'string' ? value.replace(/[\x00-\x
 /** Presentation metadata never participates in source/session identity. */
 export function channelThreadTitle(thread, channel) {
   const source = thread?.source || {}, names = channel?.sourceNames?.[thread?.sourceKey] || {};
+  if (source.channel === 'api') return displayName(thread.integrationSummary) || '外部集成会话';
   const label = displayName(channel?.label) || (source.channel === 'feishu' ? '飞书' : displayName(source.channel)) || 'IM';
   const name = source.sourceType === 'direct' ? displayName(names.senderName || source.senderName)
     : displayName(names.conversationName || source.conversationName);
@@ -66,8 +67,8 @@ export function channelThreadTitle(thread, channel) {
 export function sidebarThreads(threads, { list = 'side', archived = false, channels = [] } = {}) {
   const connected = new Map(channels.filter(channel => channelIsConnected(channel.status)).map(channel => [channel.id, channel]));
   return threads.filter(thread => thread.id !== 'main' && !!thread.archived === !!archived
-    && (list === 'im' ? isFixedChannelThread(thread) && connected.has(thread.source.channel)
-      && !sourceConnectionMismatch(thread, connected.get(thread.source.channel))
+    && (list === 'im' ? isFixedChannelThread(thread) && (thread.source.channel === 'api'
+      || connected.has(thread.source.channel) && !sourceConnectionMismatch(thread, connected.get(thread.source.channel)))
       : !thread.sourceKey && (!thread.source?.channel || thread.source.channel === 'desktop')))
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }

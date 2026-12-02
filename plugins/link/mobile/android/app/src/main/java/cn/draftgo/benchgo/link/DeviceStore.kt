@@ -8,7 +8,7 @@ import java.security.MessageDigest
 import java.util.Base64
 
 data class Identity(val url: String, val pin: String, val code: String, val name: String, val token: String,
-    val id: String = stableId(url, pin), val kind: String = "computer", val ssh: JSONObject? = null, val warning: String = "", val routes: JSONArray? = null, val alias: String = "", val hostId: String = "", val relayTarget: String = "", val groupId: String = "", val assetOwner: String = "") {
+    val id: String = stableId(url, pin), val kind: String = "computer", val ssh: JSONObject? = null, val warning: String = "", val routes: JSONArray? = null, val alias: String = "", val hostId: String = "", val relayTarget: String = "", val groupId: String = "", val assetOwner: String = "", val publicUrl: String = "") {
     val hostKey: String get() = if (relayTarget.isEmpty()) "$url|$pin" else "$url|$pin|$relayTarget"
     fun toJson() = JSONObject().apply {
         put("url", url); put("pin", pin); put("code", code); put("name", name); put("token", token)
@@ -88,7 +88,7 @@ internal class IdentityStore(context: Context) {
     @Synchronized fun read(): Identity? = get(activeId)
     private fun withSshRoute(member: Identity): Identity {
         val ssh = devices[member.id]?.takeIf { it.kind == "ssh" && it.groupId == member.groupId } ?: return member
-        return ssh.copy(name = member.name, routes = member.routes)
+        return ssh.copy(name = member.name, routes = member.routes, publicUrl = member.publicUrl)
     }
     @Synchronized fun get(id: String): Identity? = members.find { it.id == id }?.let(::withSshRoute) ?: groupAsset(id)
         ?: devices[id]?.takeIf { it.groupId.isEmpty() }

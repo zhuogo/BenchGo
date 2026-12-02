@@ -10,6 +10,7 @@ import { questionAnswers, readAdmittedQuestionReply } from '../../base/shared/qu
 import { createNotificationFactGate } from '../client/notification-sound.mjs';
 import { createChannelSessionHost, registerChannelSessionProjection } from '../src/channel-session.mjs';
 import { channelSessionKey } from '../src/channel-policy.mjs';
+import { createIntegrationConversationTitles } from '../src/integration-conversation-titles.mjs';
 import { channelMessageRecordOf } from '../src/channel-session-record.mjs';
 import { createAssistantStore } from '../src/store.mjs';
 import { createAssignmentExecutor } from '../src/assignment-executor.mjs';
@@ -305,6 +306,48 @@ test('opening a cold Router restores only its current official session identity'
   const agent = await f.engine.ensureSession();
   assert.deepEqual(restored, [agent.id]);
   assert.deepEqual([...archived], ['old-router']);
+});
+
+test('API conversation titles use the first request and sidebar archive preserves source identity', async t => {
+  const f = await fixture(t, () => text('整理发布记录'));
+  const channel = 'api', accountId = 'benchgo-api', conversationId = 'release';
+  const threadId = 'api:benchgo-api:release';
+  const source = { channel, accountId, conversationId, connectionId: 'api', sourceType: 'direct', threadId };
+  const sourceKey = channelSessionKey(source);
+  for (const [messageId, content, origin] of [
+    ['foreign', '其他账户原文', { ...source, accountId: 'other' }],
+    ['req1', '请帮我\n整理近期发布记录并发给团队', source],
+    ['req2', '后来补充的内容', source],
+  ]) f.store.orchestration.ingest({ dedupeKey: messageId, content, thread: { id: threadId, source: { type: channel, id: threadId } },
+    source: { ...origin, messageId }, actor: { id: 'owner', kind: 'human' } });
+  const api = await f.engine.ensureSourceThread({ sourceKey, title: 'api · release', source });
+  const models = [{ providerId: 'test', modelId: 'first' }];
+  const config = { models, auxiliary: { capabilities: ['summary'], models } };
+  f.setConfig(config);
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const titles = createIntegrationConversationTitles({ store: f.store, engine: f.engine, llm: f.ctx.llm, signal: controller.signal });
+  assert.equal(titles.project([api], {})[0].integrationSummary, '请帮我 整理近期发布记录并发给团队');
+  assert.equal(titles.project([api], config)[0].integrationSummary, '请帮我 整理近期发布记录并发给团队');
+  await new Promise((resolve, reject) => {
+    const timer = setInterval(() => {
+      if (f.state().threads[0].integrationSummary) { clearInterval(timer); clearTimeout(timeout); resolve(); }
+    }, 10);
+    const timeout = setTimeout(() => { clearInterval(timer); reject(new Error('Title was not saved')); }, 2000);
+  });
+  assert.equal(f.state().threads[0].integrationSummary, '整理发布记录');
+  const side = await f.engine.createThread({ title: '手动旁聊' });
+  await assert.rejects(f.engine.archiveIntegrationThreads([api.id, side.id], true), /外部集成会话已变化/);
+  assert.equal(f.state().threads[0].integrationArchived, undefined);
+  await f.engine.archiveIntegrationThreads([api.id], true);
+  const resumed = await f.engine.ensureSourceThread({ sourceKey, title: 'api · release', source: { ...source, messageId: 'req2' } });
+  assert.equal(resumed.id, api.id);
+  assert.equal(resumed.sessionId, api.sessionId);
+  assert.equal(resumed.archived, false);
+  assert.equal(resumed.integrationArchived, true);
+  assert.equal(resumed.integrationSummary, '整理发布记录');
+  await f.engine.archiveIntegrationThreads([api.id], false);
+  assert.equal(f.state().threads[0].integrationArchived, false);
 });
 
 test('new side chats preserve renamed, pinned and archived drafts', async t => {

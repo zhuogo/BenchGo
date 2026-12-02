@@ -75,5 +75,6 @@ internal fun groupHosts(directory: JSONObject): List<Identity> {
             .put("url", url).put("pin", joined?.optString("pin") ?: first?.takeIf { it.optString("url") == url }?.optString("pin").orEmpty())
             .put("relayTarget", joined?.optString("relayTarget") ?: first?.takeIf { it.optString("url") == url }?.optString("relayTarget").orEmpty())
             .put("hostId", id).put("routes", routes).put("groupId", directory.getString("groupId")))
+            .copy(publicUrl = member.optString("publicUrl"))
     }
 }

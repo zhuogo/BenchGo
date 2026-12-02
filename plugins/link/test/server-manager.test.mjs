@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -17,6 +18,24 @@ import { createServerManager, fingerprintOf, validateSshInput, shellQuote, redac
 import { bash, requiresBash } from './platform.mjs';
 import { ownerCommand, ownerDiscoverCommand } from '../src/server/owner-command.mjs';
 const key = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs1', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey;
+
+test('SSH command channels can run past the old deadline and still respond to cancellation', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const controller = new AbortController();
+  const channel = Object.assign(new EventEmitter(), {
+    stderr: new EventEmitter(), end() {}, close() { this.emit('close'); },
+  });
+  const client = { exec: (_command, open) => open(null, channel) };
+  const long = execute(client, 'long command', { timeout: null });
+  t.mock.timers.tick(120_000);
+  channel.emit('data', Buffer.from('finished'));
+  channel.emit('close', 0);
+  assert.deepEqual(await long, { code: 0, stdout: 'finished', stderr: '' });
+  const waiting = execute(client, 'cancelled command', { timeout: null, signal: controller.signal });
+  const rejection = assert.rejects(waiting, { name: 'AbortError' });
+  controller.abort();
+  await rejection;
+});
 async function fixture(t, options = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-server-manager-'));
   const clients = new Set(); let authentications = 0;

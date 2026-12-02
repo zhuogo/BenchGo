@@ -120,6 +120,15 @@ export class CodexProvider {
         if (method === 'item/tool/call' && p.tool === 'commander_delegate' && host.delegate) {
           try { wire.respond(id, { success: true, contentItems: [{ type: 'inputText', text: JSON.stringify(await host.delegate(p.arguments)) }] }); }
           catch (error) { wire.respond(id, { success: false, contentItems: [{ type: 'inputText', text: error.message }] }); }
+        } else if (method === 'item/tool/call' && host.executionTools?.some(tool => tool.name === p.tool)) {
+          let result;
+          try {
+            if (p.turnId && p.turnId !== driver.turnId) throw new Error('Wrong turn');
+            result = { success: true, contentItems: [{ type: 'inputText', text: JSON.stringify(await host.callExecutionTool(p.tool, p.arguments)) }] };
+          } catch (error) {
+            result = { success: false, contentItems: [{ type: 'inputText', text: error.message }] };
+          }
+          wire.respond(id, result);
         } else if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
           const answer = await host.approval({ kind: 'permission', method, nativeRequestId: id, details: p });
           const available = p.availableDecisions;
@@ -142,9 +151,13 @@ export class CodexProvider {
       await wire.request('initialize', { clientInfo: { name: 'dowork_commander', version: '0.1.0' }, capabilities: { experimentalApi: true } });
       wire.notify('initialized', {});
       const params = { cwd: session.cwd, ...threadPermission(), ...(session.model ? { model: session.model } : {}) };
+      const dynamicTools = [
+        ...(host.delegation ? [{ name: 'commander_delegate', description: 'Delegate in the same project using the tool provider, API supplier providerId, exact model, and text. If pending, query operation=result with the returned sessionId.', inputSchema: host.delegation.schema }] : []),
+        ...(host.executionTools ?? []).map(tool => ({ type: 'function', ...tool })),
+      ];
       const result = await wire.request(session.nativeId ? 'thread/resume' : 'thread/start', {
         ...params, ...(session.nativeId ? { threadId: session.nativeId } : {}),
-        ...(!session.nativeId && host.delegation ? { dynamicTools: [{ name: 'commander_delegate', description: 'Delegate in the same project using the tool provider, API supplier providerId, exact model, and text. If pending, query operation=result with the returned sessionId.', inputSchema: host.delegation.schema }] } : {}),
+        ...(!session.nativeId && dynamicTools.length ? { dynamicTools } : {}),
       });
       if (!result?.thread?.id) throw new Error('Codex returned no native thread identity');
       if (session.nativeId && result.thread.id !== session.nativeId) throw new Error('Codex resumed a different thread');

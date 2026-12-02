@@ -10,6 +10,7 @@ import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
 
 internal fun connectionFailureMessage(error: Throwable, hostUrl: String, pinned: Boolean): String {
+    if (error is RelayTlsFailure) return error.message.orEmpty()
     val hostname = runCatching { URI(hostUrl).host?.removeSurrounding("[", "]")?.lowercase() }.getOrNull().orEmpty()
     val host = runCatching {
         val uri = URI(hostUrl)
@@ -40,7 +41,7 @@ internal fun connectionFailureMessage(error: Throwable, hostUrl: String, pinned:
     }
     return when {
         error is RouteHttpFailure && (error.status == 401 || error.status == 403) -> "设备授权已失效，请重新配对。"
-        error is RouteHttpFailure || error is RelayRoutesCooling || error is HostIdentityFailure -> error.message.orEmpty()
+        error is RouteHttpFailure || error is RelayRoutesCooling || error is HostIdentityFailure || error is SshTunnelUnavailable -> error.message.orEmpty()
         causes.any { it is UnknownHostException } -> "找不到主机 $host，请检查配对地址。$networkHelp"
         causes.any { it is SocketTimeoutException } -> "连接主机 $host 超时。$networkHelp"
         causes.any { it is ConnectException || it is NoRouteToHostException } -> "无法连接主机 $host。$networkHelp"

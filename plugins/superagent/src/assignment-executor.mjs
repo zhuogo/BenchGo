@@ -5,6 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import { resolve, relative, isAbsolute, sep } from 'node:path';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native';
+import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline';
 import { installWorkerSubagents } from './worker-subagents.mjs';
 import { installWorkerProgressPrompt } from './worker-progress.mjs';
 import { installWorkerMedia, workerMediaReport } from './worker-media.mjs';
@@ -27,6 +28,7 @@ import { createSessionRoleAssembly } from './session-role-assembly.mjs';
 import { executeExternalWorker } from './external-worker.mjs';
 import { atSessionBoundary } from './router-session-attachment.mjs';
 import { taskExecutionBlocked } from './task-lifecycle.mjs';
+import { workerServerSshTool } from './worker-server-ssh.mjs';
 
 const executionBindings = new WeakMap();
 export const workerExecutionBinding = agent => executionBindings.get(agent);
@@ -53,6 +55,7 @@ export function createAssignmentExecutor({ ctx, database, workspaceRoot, readPol
     const sessionId = resumed?.sessionId || randomUUID();
     const run = resumed || database.prepareRun(assignment.id, { owner: assignment.owner, fence: assignment.fence,
       sessionId, directory, workingDirectory: project?.path || directory });
+    const ssh = workerServerSshTool({ ctx, database, assignment, task, run, signal });
     const ownership = { owner: assignment.owner, fence: assignment.fence };
     let handle, attached, settle, reject, attention, subagents, primaryFailure, waitingPause = false, started = false;
     let executionPhase = 'setup', producedResult;
@@ -68,7 +71,7 @@ export function createAssignmentExecutor({ ctx, database, workspaceRoot, readPol
       const frozen = database.freezeWorkerModelRoute({ assignmentId: assignment.id, runId: run.id, ...ownership, models, index: workerRoute.index });
       const sourceReference = await readSourceReference({ readContext: readSourceContext, source: task.mandate.source, signal });
       return executeExternalWorker({ ctx, database, assignment, task, signal, renew, run, directory, workingDirectory,
-        model: frozen.models[frozen.index], resumed, sourceReference });
+        model: frozen.models[frozen.index], resumed, sourceReference, ssh });
     }
     let completion = new Promise((resolve, fail) => { settle = resolve; reject = fail; });
     // A setup error may occur before awaiting completion.
@@ -94,6 +97,15 @@ export function createAssignmentExecutor({ ctx, database, workspaceRoot, readPol
         // Use the host-linked official package so worker dispatch shares the
         // host's Cordis scope registry.
         scope.tools?.setRoot?.(new NativeToolRegistry());
+        if (ssh) {
+          const registry = new AgentToolRegistry();
+          registry.register({ ...ssh, async execute(args, exec) {
+            if (exec.agent !== agent) throw new Error('SSH 运维仅供此工单的 Worker 使用');
+            return ssh.execute(args, exec);
+          } });
+          registry.set(agent, [ssh.name]);
+          scope.tools.include(registry);
+        }
         scope.on('tools/pre-execute', (execution, next) => {
           if (execution.agent === agent && taskExecutionBlocked(database.getTask(assignment.taskId)))
             return { kind: 'deny', reason: '任务已暂停、停止或结束', info: { code: 'ABORTED_BEFORE_DISPATCH' } };

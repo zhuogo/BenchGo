@@ -9,6 +9,10 @@ import { join } from 'node:path';
 import { createAssistantEngine } from '../src/engine.mjs';
 import { createAssistantOrchestrationStore } from '../src/orchestration-store.mjs';
 import { createDesktopDelegationService } from '../src/desktop-delegation-service.mjs';
+import { createAssignmentExecutor } from '../src/assignment-executor.mjs';
+import { createAssistantAssignmentWorker } from '../src/assignment-worker.mjs';
+import { validateTaskMandate } from '../src/assessment-policy.mjs';
+import { commitWorkerResult } from '../src/result-commit.mjs';
 import { createAssistantDeviceStatus } from '../src/device-status.mjs';
 import { createRouterTools } from '../src/router-tools.mjs';
 import { installRoleHost } from './role-host-fixture.mjs';
@@ -34,7 +38,7 @@ const resultText = message => (message?.content || []).filter(block => block.typ
 const historyMarker = 'previous-Hong-Kong-inspection-marker';
 
 /** Scripted Router decisions validate the real official tool loop, not language accuracy. */
-async function fixture(t, { mode, proposal }) {
+async function fixture(t, { mode, proposal, waitForSsh }) {
   const ctx = new Context();
   await ctx.plugin(LlmRuntime);
   for (let index = 0; index < modules.length; index++) await ctx.plugin(modules[index].default,
@@ -75,7 +79,20 @@ async function fixture(t, { mode, proposal }) {
     readSession: async id => ({ events: ctx.sessions.get(id).snapshotEvents() }) });
   let linkReads = 0, activeQuery = false, routerSteps = 0;
   const requests = [], dispatched = [];
-  ctx.provide('benchgoLink', { status: () => {
+  const sshCommands = [];
+  ctx.provide('benchgoLink', { ...(mode === 'ssh' ? {
+    devices: async () => ({ devices: [{ id: 'xiangyang', name: '襄阳', status: 'offline', sshManaged: true, sshStatus: 'connected' }] }),
+    sshTarget: async ({ deviceId }) => {
+      assert.equal(deviceId, 'xiangyang');
+      return { host: 'example.com', port: 22, username: 'operator', fingerprint: 'ssh-key', revision: 'registered' };
+    },
+    sshCommand: async input => {
+      sshCommands.push(input);
+      input.signal.throwIfAborted();
+      await waitForSsh?.();
+      return { status: 'completed', code: 0, stdout: 'benchgo fixture version' };
+    },
+  } : {}), status: () => {
     linkReads++;
     return { enabled: true, devices: [{ id: 'phone', name: '测试手机', deviceType: 'mobile', lastSeenAt: 123 }], pending: [] };
   } });
@@ -85,9 +102,34 @@ async function fixture(t, { mode, proposal }) {
     async resolveModel(provider, model) { return { provider, id: model, name: model, context: { contextWindow: 131072 } }; }
     async *stream(request) {
       requests.push(request);
+      if (mode === 'ssh' && request.model === workerModel.modelId) {
+        assert.ok(request.tools.some(tool => tool.name === 'assistant_server_ssh'));
+        const result = lastToolResult(request);
+        if (!result) yield* call('ssh-worker-command', 'assistant_server_ssh', { command: 'benchgo version' });
+        else {
+          assert.equal(result.isError, false, JSON.stringify(result));
+          assert.match(resultText(result), /benchgo fixture version/);
+          yield* text('已核襄阳版本。');
+        }
+        return;
+      }
       assert.equal(request.model, routerModel.modelId, 'admission must not request an auxiliary review or Worker generation');
       if (!activeQuery) { yield* text(`已记录香港服务器只读巡检的上下文，${historyMarker}`); return; }
       routerSteps++;
+      if (mode === 'ssh') {
+        assert.match(JSON.stringify(request), /assistant_delegate with sshDeviceId/);
+        if (routerSteps === 1) yield* call('find-ssh-target', 'assistant_server_ssh');
+        else if (routerSteps === 2) {
+          const result = lastToolResult(request);
+          assert.equal(result.isError, false, JSON.stringify(result));
+          yield* call('delegate-ssh', 'assistant_delegate', { ...proposal, sshDeviceId: JSON.parse(resultText(result)).devices[0].id });
+        } else if (routerSteps === 3) {
+          assert.equal(lastToolResult(request).isError, false, JSON.stringify(lastToolResult(request)));
+          assert.deepEqual(sshCommands, []);
+          yield* text('已安排检查襄阳。');
+        } else yield* text('可以继续聊。');
+        return;
+      }
       if (mode === 'workspace') {
         assert.ok(request.tools.some(tool => tool.name === 'assistant_workspace'));
         if (routerSteps === 1) {
@@ -130,7 +172,7 @@ async function fixture(t, { mode, proposal }) {
   ctx.llm.registerAdapter(['fixture'], new Adapter());
   const engine = await createAssistantEngine({ ctx, store, compactionPlugin: Compaction, appendChatRecord: modules[0].appendPluginRecord,
     setupTools(scope, options) {
-      if (mode === 'workspace') return createRouterTools({ ctx, store, database, shutdown: new AbortController(),
+      if (['workspace', 'ssh'].includes(mode)) return createRouterTools({ ctx, store, database, shutdown: new AbortController(),
         goals: { goals: () => [] }, desktopDelegation: delegation })(scope, options);
       const { agent, threadId } = options;
       const register = (name, description, properties, required, execute) => scope.tools.register({
@@ -161,8 +203,44 @@ async function fixture(t, { mode, proposal }) {
   await send(`之前的香港服务器只读巡检尚未取得结果，连接资料仍在原项目。${historyMarker}`, 'historical-inspection');
   assert.equal(requests.length, 1);
   activeQuery = true;
-  return { ctx, send, agent, database, requests, dispatched, routerModel, workerModel, workspacePath, linkReads: () => linkReads, routerSteps: () => routerSteps };
+  return { ctx, send, agent, database, requests, dispatched, routerModel, workerModel, workspacePath, policy, sshCommands,
+    linkReads: () => linkReads, routerSteps: () => routerSteps };
 }
+
+test('Router accepts an SSH Task for an offline workbench and its Worker runs the bound command', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'benchgo-ssh-worker-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const started = Promise.withResolvers();
+  const finished = Promise.withResolvers();
+  const f = await fixture(t, { mode: 'ssh', proposal: { title: '襄阳版本核实', text: '通过已登记的 SSH 核实襄阳服务器的 BenchGo 版本' },
+    waitForSsh() { started.resolve(); return finished.promise; } });
+  await f.send('襄阳工作台连不上，用 SSH 查一下 BenchGo 版本', 'xiangyang-maintenance');
+  const [task] = f.database.listTasks();
+  assert.equal(task.mandate.ssh.deviceId, 'xiangyang');
+  assert.equal(task.mandate.execution, undefined);
+  assert.equal(f.routerSteps(), 3);
+  assert.equal(f.agent.session.snapshotEvents().findLast(event => event.type === 'turn/end')?.data.reason.kind, 'completed');
+  assert.deepEqual(f.sshCommands, []);
+  const readPolicy = async () => f.policy;
+  const execute = createAssignmentExecutor({ ctx: f.ctx, database: f.database, workspaceRoot: directory, readPolicy });
+  const worker = createAssistantAssignmentWorker({ database: f.database, readPolicy, validateMandate: validateTaskMandate, execute,
+    onResult: (result, { assignment }) => commitWorkerResult({ database: f.database, task, result, assignment, uniqueKey: 'ssh-result' }) });
+  const executing = worker.runOnce();
+  try {
+    await Promise.race([started.promise, executing.then(result => assert.fail(JSON.stringify(result)))]);
+    await f.send('还有个别的问题，我能继续问吗？', 'another-question');
+    assert.equal(f.database.getTask(task.id).status, 'running');
+  } finally {
+    finished.resolve();
+    await executing;
+  }
+  const execution = await executing;
+  assert.equal(execution.results[0]?.status, 'completed', JSON.stringify(execution));
+  assert.deepEqual(f.sshCommands.map(({ signal, ...command }) => command), [
+    { deviceId: 'xiangyang', command: 'benchgo version', expectedRevision: 'registered' },
+  ]);
+  assert.equal(f.database.getTask(task.id).status, 'completed');
+});
 
 test('official Router loop creates a workspace and binds exactly one Task to its receipt', async t => {
   const f = await fixture(t, { mode: 'workspace', proposal: { title: '整理项目文档', text: '在新工作区撰写项目说明' } });

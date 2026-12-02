@@ -110,6 +110,9 @@ export function validateTaskMandate(mandate, { policy }) {
   // Desktop mandates pin the desktop policy version; channel mandates are revalidated
   // against their own adapter's current policy.
   const scheduled = mandate.admission === 'desktop-schedule';
+  if (mandate.ssh && (!desktop || scheduled || mandate.execution
+    || typeof mandate.ssh.deviceId !== 'string' || !mandate.ssh.deviceId || mandate.ssh.deviceId === 'local'
+    || typeof mandate.ssh.identity !== 'string' || !/^[a-f0-9]{64}$/.test(mandate.ssh.identity))) return false;
   if (desktop && !scheduled && !(typeof mandate.policyVersion === 'string' && !!mandate.policyVersion
     && (mandate.policyVersion === desktopDelegationVersion(policy) || desktopPolicyMatches(policy, mandate.policyVersion)))) return false;
   // Remote execution is not tied to the desktop conversation: any source admitted below may use a paired device.

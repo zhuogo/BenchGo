@@ -49,20 +49,17 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
   let origin, closed = false;
   const selections = new Map();
   const workbenchRoute = async (target, options = {}) => {
-    if (target.kind !== 'ssh' || target.authorize && target.url) {
-      try { return await selectRoute(target, options); }
-      catch (error) {
-        if (!manager?.state?.(target.id) || !['OFFLINE', 'ROUTES_COOLDOWN'].includes(deviceConnectionFailure(error).code)) throw error;
-      }
-    }
-    if (!manager?.workbenchTarget) return selectRoute(target, options);
-    const route = await manager.workbenchTarget(target.id);
-    options.signal?.throwIfAborted();
-    if (target.authorize && (route.hostId !== target.hostId || route.authorizationId !== target.authorizationId)) {
-      throw Object.assign(fail('设备连接已更新，请重试', 409), { code: 'IDENTITY_CHANGED' });
-    }
-    await options.accept?.(route, { kind: 'ssh' });
-    return route;
+    const openSsh = target.ssh && manager?.workbenchTarget && manager.state?.(target.id)
+      ? async signal => {
+          const route = await manager.workbenchTarget(target.id, { signal });
+          signal?.throwIfAborted();
+          if (target.authorize && (route.hostId !== target.hostId || route.authorizationId !== target.authorizationId)) {
+            throw Object.assign(fail('设备连接已更新，请重试', 409), { code: 'IDENTITY_CHANGED' });
+          }
+          return route;
+        }
+      : undefined;
+    return selectRoute(target, { ...options, openSsh });
   };
   const resources = createDeviceResources({ registry, route: workbenchRoute, signSource, local: localDispatch || (() => { throw fail('本机资源暂不可用'); }) });
   const markFailure = (id, target, error) => {
@@ -90,7 +87,7 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
     let saved;
     try { saved = registry.get(device.id); } catch {}
     if (device.status === 'offline') {
-      if (saved?.kind === 'ssh' && (!saved.authorize || registry.publicDevice(saved).currentPath === 'ssh')) registry.mark(device.id, 'offline');
+      if (saved?.ssh && (!saved.url || registry.publicDevice(saved).currentPath === 'ssh')) registry.mark(device.id, 'offline');
       return;
     }
     resources.invalidate(device.id);

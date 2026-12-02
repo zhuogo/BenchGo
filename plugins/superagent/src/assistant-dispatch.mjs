@@ -20,7 +20,7 @@ export function createAssistantDispatch(runtime) {
     queryOptions.signal.throwIfAborted();
     const threadId = input.threadId ?? 'main';
     switch (input.action) {
-      case 'state': return state();
+      case 'state': return state({ integrationTitles: input.integrationTitles === true });
       case 'workerArchiveInfo': {
         managementOwner(peer);
         return { worker: workerArchive.describe(input.sessionId, input.device) };
@@ -207,6 +207,7 @@ export function createAssistantDispatch(runtime) {
       case 'createThread': return engine.createThread({ title: input.title });
       case 'renameThread': return engine.updateThread(threadId, { title: input.title });
       case 'archiveThread': return engine.updateThread(threadId, { archived: input.archived ?? true }, { stopActivity: input.stopActivity === true });
+      case 'archiveIntegrationThreads': return engine.archiveIntegrationThreads(input.threadIds, input.archived);
       case 'pinThread': return engine.updateThread(threadId, { pinned: input.pinned ?? true });
       case 'deleteThread': return engine.deleteThread(threadId);
       case 'deleteArchivedThreads': return engine.deleteArchivedThreads();

@@ -1,0 +1,14 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-01T11:10:37.380Z",
+  "by": "codex",
+  "reason": "记录外部集成会话摘要和清理要求",
+  "base": "8587857e0472",
+  "result": "1e7af3c712ba",
+  "changes": [
+    {
+      "op": "add",
+      "id": "assistant.ingress.integration-im"
+    }
+  ]
+}

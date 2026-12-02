@@ -3,11 +3,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { installTaskInputStore } from './task-input-store.mjs';
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
-const binding = ({ project, scope, execution }) => {
+const binding = ({ project, scope, execution, ssh }) => {
   // Ignore tool names on Mandates stored by older versions.
   const { toolNames: _legacy, ...otherScope } = scope ?? {};
   return { project: project ?? null, scope: Array.isArray(scope) ? scope : Object.keys(otherScope).length ? otherScope : null,
-    execution: execution ?? null };
+    execution: execution ?? null, ...(ssh ? { ssh } : {}) };
 };
 export function taskMandateDifference(previous, requested) {
   const oldBinding = binding(previous), newBinding = binding(requested);

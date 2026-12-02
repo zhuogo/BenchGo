@@ -35,7 +35,7 @@ export async function assertExternalWorkerModel(ctx, { harness, providerId, mode
   }
 }
 
-export async function executeExternalWorker({ ctx, database, assignment, task, signal, renew, run, directory, workingDirectory, model, resumed, sourceReference }) {
+export async function executeExternalWorker({ ctx, database, assignment, task, signal, renew, run, directory, workingDirectory, model, resumed, sourceReference, ssh }) {
   const ownership = { owner: assignment.owner, fence: assignment.fence };
   let snapshot = database.appliedTaskSnapshot(assignment.id);
   const { commander, advancedConfig } = resumed ? { commander: ctx.get?.('commander') } : await assertExternalWorkerModel(ctx, model, signal);
@@ -54,11 +54,12 @@ export async function executeExternalWorker({ ctx, database, assignment, task, s
   const prompt = (continuing, messages) => (continuing ? 'Continue the original execution from its saved history. Preserve completed actions.\n' : '')
     + 'Execute this BenchGo task in the bound project. Follow its current requirements. Ask the user for missing information through the native question tool. Preserve existing work and report results and unresolved issues from observed evidence.\n'
     + workerProgressInstruction + '\n'
+    + (ssh ? 'Use the available assistant_server_ssh tool for the registered server in this Task. The host has bound its identity and authentication.\n' : '')
     + workerTimeContext(task.mandate.requestTime, task.createdAt) + '\n'
     + JSON.stringify({ target: snapshot?.target ?? task.target, acceptance: snapshot?.acceptance ?? task.acceptance,
       executionScope: snapshot?.executionScope || assignment.text, mandate: snapshot?.mandate ?? task.mandate,
       context: snapshot?.context, ownerMessages: messages.map(({ content }) => content), sourceReference });
-  let session, releaseHandler, submitted = false, terminal, result, primaryFailure, waiting = 0;
+  let session, releaseHandler, releaseTools, submitted = false, terminal, result, primaryFailure, waiting = 0;
   const lifecycle = new AbortController();
   const lifeSignal = AbortSignal.any([signal, lifecycle.signal]);
   const inspect = () => {
@@ -85,6 +86,7 @@ export async function executeExternalWorker({ ctx, database, assignment, task, s
   };
   try {
     inspect();
+    if (ssh) releaseTools = commander.registerExecutionTools(sessionId, run.id, [ssh]);
     session = await commander.prepareExecution({ executionId: run.id, sessionId, provider: model.harness, cwd: workingDirectory,
       route: prior?.route || { providerId: model.providerId, model: model.modelId }, advancedConfig, projectId: task.mandate?.project?.id, title: task.title,
       metadata: { taskId: task.id, assignmentId: assignment.id, runId: run.id, instructionRevision } });
@@ -203,6 +205,7 @@ export async function executeExternalWorker({ ctx, database, assignment, task, s
     throw primaryFailure;
   } finally {
     lifecycle.abort();
+    releaseTools?.();
     releaseHandler?.();
     try {
       if (session && submitted && !['interrupted', 'cancelled', 'completed'].includes(terminal?.data?.status)) {

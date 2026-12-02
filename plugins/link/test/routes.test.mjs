@@ -87,6 +87,64 @@ test('route selection prioritizes fixed-pin direct and only falls back for unrea
   }
 });
 
+test('a registered server admits direct, then its own SSH tunnel, then relays', async () => {
+  const tunnel = { ...target, url: 'https://127.0.0.1:45317', pin };
+  for (const [working, expected] of [['direct', ['direct']], ['ssh', ['direct', 'ssh']], ['relay', ['direct', 'ssh', 'relay']]]) {
+    const admitted = [];
+    let sshAttempts = 0;
+    const selected = await selectRoute(target, {
+      connectFirst: true,
+      probe: async () => {},
+      openSsh: async () => { sshAttempts++; return tunnel; },
+      accept: async (candidate, route) => {
+        admitted.push(route.kind);
+        if (route.kind === 'ssh') assert.equal(candidate, tunnel);
+        if (route.kind !== working) throw Object.assign(new Error('unreachable'), { code: 'ECONNREFUSED' });
+      },
+    });
+    assert.equal(selected.url, { direct: direct.url, ssh: tunnel.url, relay: relay.url }[working]);
+    assert.equal(sshAttempts, working === 'direct' ? 0 : 1);
+    assert.deepEqual(admitted, expected);
+  }
+});
+
+test('older registrations with a single saved direct endpoint still try it before SSH', async () => {
+  for (const saved of [{ url: direct.url, pin }, { url: direct.url }]) {
+    const selected = await selectRoute(saved, {
+      probe: async () => {},
+      openSsh: async () => assert.fail('direct worked'),
+    });
+    assert.equal(selected.url, direct.url);
+  }
+});
+
+test('one relay TLS failure does not block the next independently verified relay', async () => {
+  const backup = { ...relay, url: 'https://backup.test' };
+  const admitted = [], rejected = [];
+  const selected = await selectRoute({ ...target, routes: [relay, backup] }, {
+    probe: async candidate => {
+      assert.deepEqual(Object.keys(candidate).sort(), ['pin', 'url']);
+      if (candidate.url === relay.url) throw Object.assign(new Error('TLS alert'), { code: 'ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR' });
+    },
+    accept: async candidate => admitted.push(candidate.url),
+    onHealth: async (route, health) => { if (health === 'unhealthy') rejected.push(route.url); },
+  });
+  assert.equal(selected.url, backup.url);
+  assert.deepEqual(admitted, [backup.url]);
+  assert.deepEqual(rejected, [relay.url]);
+});
+
+test('a rejected SSH host key isolates the SSH path while target identity changes stop selection', async () => {
+  const saved = { ...target, routes: [relay] };
+  for (const sshHostKeyMismatch of [true, false]) {
+    const error = Object.assign(new Error('identity check failed'), { code: 'IDENTITY_CHANGED', sshHostKeyMismatch });
+    const probe = async () => { if (!sshHostKeyMismatch) assert.fail('must not probe after target identity changes'); };
+    const openSsh = async () => { throw error; };
+    if (sshHostKeyMismatch) assert.equal((await selectRoute(saved, { openSsh, probe })).url, relay.url);
+    else await assert.rejects(selectRoute(saved, { openSsh, probe }), value => value === error);
+  }
+});
+
 test('an admitted public pairing endpoint remains usable after alternate routes fail', async () => {
   const url = 'https://paired.example.test', calls = [], accepted = [];
   const selected = await selectRoute({ ...target, url, pairedEndpointFallback: true }, {
@@ -285,7 +343,8 @@ test('TLS-only selection verifies pins, rejects an untrusted relay and never sen
   const selected = await selectRoute({ ...target, url, pin: identity.pin, routes: [{ kind: 'direct', url, pin: identity.pin }, relay] });
   assert.equal(selected.url, url); assert.equal(requests, 0);
   await assert.rejects(selectRoute({ ...target, url, routes: [{ kind: 'direct', url, pin }, relay] }), { code: 'ERR_LINK_CERTIFICATE' });
-  await assert.rejects(selectRoute({ ...target, routes: [{ kind: 'relay', url }] }), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
+  await assert.rejects(selectRoute({ ...target, routes: [{ kind: 'relay', url }] }), error =>
+    error.code === 'RELAY_TLS_FAILED' && error.cause?.code === 'DEPTH_ZERO_SELF_SIGNED_CERT');
   assert.equal(requests, 0);
   await assert.rejects(remoteJson(selected, '/link/api/rpc', { action: 'write' }), { statusCode: 403 });
   assert.equal(requests, 1, 'denied business requests are never replayed');

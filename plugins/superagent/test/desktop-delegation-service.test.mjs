@@ -8,6 +8,7 @@ import { createDesktopDelegationService } from '../src/desktop-delegation-servic
 import { createAssistantAssignmentWorker } from '../src/assignment-worker.mjs';
 import { validateTaskMandate } from '../src/assessment-policy.mjs';
 import { createTaskRevisionService } from '../src/task-revision-service.mjs';
+import { workerServerSshTool } from '../src/worker-server-ssh.mjs';
 
 async function fixture(t, options = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'benchgo-desktop-delegate-'));
@@ -44,6 +45,31 @@ function remoteFixture(f) {
   const input = { ...f.input, deviceId: device.id, projectId: 'project-b', executionConfig: { harness: 'official', models: [model] } };
   return { input, model, device, catalog, calls, reads: () => reads };
 }
+
+test('SSH Worker uses the accepted registration and refuses a changed host key or another target', async t => {
+  const f = await fixture(t);
+  const deviceId = 'xiangyang';
+  let fingerprint = 'key-before';
+  const calls = [];
+  f.ctx.get = name => name === 'benchgoLink' ? {
+    sshTarget: async input => {
+      assert.equal(input.deviceId, deviceId);
+      return { host: 'example.com', port: 22, username: 'operator', fingerprint, revision: 'current', password: 'fixture-secret' };
+    },
+    sshCommand: async input => { calls.push(input); return { status: 'completed' }; },
+  } : undefined;
+  const task = await f.service.delegate({ ...f.input, sshDeviceId: deviceId }, f.exec, f.options);
+  assert.equal(task.mandate.ssh.deviceId, deviceId);
+  assert.doesNotMatch(JSON.stringify(task.mandate), /fixture-secret/);
+  const [assignment] = f.database.claimAssignments('test-worker', { validateMandate: mandate => validateTaskMandate(mandate, { policy: f.policy }) });
+  const run = f.database.prepareRun(assignment.id, { owner: assignment.owner, fence: assignment.fence, sessionId: 'ssh-worker', directory: f.policy.projects[0].path });
+  const tool = workerServerSshTool({ ...f, task, assignment, run, signal: new AbortController().signal });
+  await assert.rejects(tool.execute({ command: 'true', deviceId: 'other' }), { code: 'ABORTED_BEFORE_DISPATCH' });
+  assert.deepEqual(await tool.execute({ command: 'true' }), { status: 'completed' });
+  fingerprint = 'key-after';
+  await assert.rejects(tool.execute({ command: 'true' }), /SSH 身份已变化/);
+  assert.equal(calls.length, 1);
+});
 
 test('remote delegation creates only an A-owned Task and freezes exact B execution resources', async t => {
   const f = await fixture(t), b = remoteFixture(f);

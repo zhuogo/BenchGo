@@ -4,10 +4,30 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { Commander } from '../src/runtime.mjs';
 import { fixtureRoute, fixtureRouteService } from './fixtures/api-route.mjs';
 
 const fixture = { command: process.execPath, commandArgs: [fileURLToPath(new URL('./codex-fixture.mjs', import.meta.url))] };
+
+test('Codex Worker advertises its host tool and routes the native call to the bound execution', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'commander-codex-execution-tool-'));
+  const commander = await new Commander({ dataDir: directory, routeService: fixtureRouteService, providers: { codex: fixture } }).open();
+  t.after(async () => { await commander.close(); await rm(directory, { recursive: true, force: true }); });
+  const sessionId = randomUUID(), executionId = randomUUID(), calls = [];
+  const release = commander.registerExecutionTools(sessionId, executionId, [{
+    name: 'assistant_server_ssh', description: 'Run a bounded SSH command',
+    parameters: { type: 'object', required: ['command'], properties: { command: { type: 'string' } } },
+    execute(args, { signal }) { signal.throwIfAborted(); calls.push(args); return { status: 'completed' }; },
+  }]);
+  t.after(release);
+  const route = fixtureRoute();
+  await commander.prepareExecution({ executionId, sessionId, provider: 'codex', cwd: directory, route: { ...route, model: route.model ?? 'fixture' } });
+  await commander.submit(sessionId, 'execution-tool');
+  await commander.wait(sessionId, { timeout: 5000 });
+  assert.deepEqual(calls, [{ command: 'true' }]);
+  assert.ok(commander.events(sessionId).events.some(event => event.type === 'text.delta' && event.data.text === '{"status":"completed"}'));
+});
 
 test('Codex new standalone sessions default to Full while each turn and reconnect follow authoritative lower settings', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'commander-codex-permission-')), log = join(directory, 'protocol.jsonl');

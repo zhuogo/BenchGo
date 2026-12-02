@@ -409,8 +409,7 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
             admitGroup(identity, deployed.getString("deviceId"), deployed.getString("token"), group)
         }
         val member = identity.copy(groupId = directory.getString("groupId"))
-        val (info, _) = workbenchSession(member, clientFor(member))
-        require(info.getString("authorizationId") == directory.getJSONObject("self").getString("id")) { "工作台授权与设备组成员不一致" }
+        workbenchSession(member, clientFor(member))
         store.write(member, false)
         if (existing != null && existing.id != member.id) store.remove(existing.id)
         store.get(member.id) ?: member
@@ -492,8 +491,11 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
 
     private fun workbenchSession(identity: Identity, client: OkHttpClient): Pair<JSONObject, String> {
         val expectedHost = identity.hostId.ifBlank { identity.relayTarget.ifBlank { if (identity.pin.isEmpty()) "" else "sha256:${identity.pin}" } }
+        val expectedAuthorization = store.group()?.takeIf { identity.groupId.isNotEmpty() && it.optString("groupId") == identity.groupId }
+            ?.optJSONObject("self")?.optString("id").orEmpty()
         val input = JSONObject()
         if (expectedHost.isNotEmpty()) input.put("expectedHostId", expectedHost)
+        if (expectedAuthorization.isNotEmpty()) input.put("expectedAuthorizationId", expectedAuthorization)
         val request = Request.Builder().url(identity.url + "/link/api/workbench")
             .header("Authorization", "Bearer ${authorization(identity)}")
             .post(input.toString().toRequestBody("application/json".toMediaType())).build()
@@ -507,7 +509,8 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
             if (hostId.isEmpty() || body.optString("authorizationId").isEmpty() || body.optString("url") != "/link/workbench/")
                 throw RouteHttpFailure(409, "请更新目标主机上的 BenchGo 以打开工作台")
             val pin = hostPin(hostId)
-            if (expectedHost.isNotEmpty() && expectedHost != hostId || identity.pin.isNotEmpty() && pin != identity.pin)
+            if (expectedHost.isNotEmpty() && expectedHost != hostId || identity.pin.isNotEmpty() && pin != identity.pin ||
+                expectedAuthorization.isNotEmpty() && expectedAuthorization != body.optString("authorizationId"))
                 throw HostIdentityFailure()
             val cookie = result.headers.values("Set-Cookie").singleOrNull { it.contains("Path=/link/workbench/", true) && it.contains("HttpOnly", true) }
                 ?: throw IllegalStateException("工作台未返回设备会话")
@@ -520,6 +523,13 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
         val client = clientFor(candidate).newBuilder().connectTimeout(2, TimeUnit.SECONDS)
             .callTimeout(2_500, TimeUnit.MILLISECONDS).retryOnConnectionFailure(false).build()
         return client.newCall(Request.Builder().url(candidate.url + "/link/api/info").build())
+    }
+
+    private fun workbenchRoutes(identity: Identity): List<DeviceRoute> {
+        val connected = identity.kind == "ssh" && servers.status(identity.id) == "connected"
+        val routes = orderedDeviceRoutes(identity, sshConnected = connected)
+        if (identity.kind == "ssh" && routes.isEmpty()) throw SshTunnelUnavailable()
+        return routes
     }
 
     private fun connectWorkbench(identity: Identity, isCurrent: () -> Boolean): Pair<Identity, String> {
@@ -538,8 +548,7 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
                 candidate to cookie
             }
         }
-        if (identity.kind != "computer") return identity to workbenchCookie(identity)
-        val candidates = orderedDeviceRoutes(identity)
+        val candidates = workbenchRoutes(identity)
         val cooldowns = routeCooldowns.getOrPut(identity.id) { ConcurrentHashMap() }
         cooldowns.entries.removeIf { it.value <= System.currentTimeMillis() }
         return connectOnDeviceRoute(candidates, { route -> (cooldowns[route] ?: 0) > System.currentTimeMillis() },
@@ -571,7 +580,7 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
                 .retryOnConnectionFailure(false).build()
             target to client
         }
-        val routes = orderedDeviceRoutes(host)
+        val routes = workbenchRoutes(host)
         if (sync) return connectOnDeviceRoute(routes, { false }, {}, routeScheduler, { probeRoute(host, it) }) { route ->
             val (target, client) = select(route)
             post(target, "/link/api/rpc", input, token, client)
@@ -717,8 +726,14 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
                         .put("name", group.optJSONObject("self")?.optString("name") ?: store.localName())
                 }
                 val devices = listOf(local) + hosts.map { host ->
-                    host.publicJson(if (host.kind == "ssh") servers.status(host.id) else "unknown").apply {
-                        activeRoutes[host.id]?.let { route ->
+                    val route = activeRoutes[host.id]?.takeUnless { it.kind == "ssh" && servers.status(host.id) != "connected" }
+                    val status = when {
+                        route != null -> "online"
+                        host.kind == "ssh" -> servers.status(host.id)
+                        else -> "unknown"
+                    }
+                    host.publicJson(status).apply {
+                        route?.let {
                             put("currentPath", route.kind)
                             if (route.kind == "relay") put("currentRelayUrl", route.url)
                             if (route.relayId.isNotEmpty()) put("currentRelayId", route.relayId)
@@ -745,7 +760,6 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
             }
             "select" -> {
                 val identity = store.get(targetId) ?: error("设备不存在")
-                require(identity.kind != "ssh" || servers.status(identity.id) == "connected") { "SSH 隧道已断开，请重新连接" }
                 require(canOpenAnother(identity.id)) { "已保留 4 个工作台，请先关闭暂不用的设备页面" }
                 connectionGeneration.incrementAndGet(); store.select(identity.id); pendingIdentity.set(null); devicesVisible = false
                 val launched = JSONObject(openWorkbench()); require(launched.optBoolean("ok")) { launched.optString("error") }

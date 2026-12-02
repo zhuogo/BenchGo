@@ -1,6 +1,7 @@
 import { commandCatalog } from '../commands.mjs';
 import { isolatedClaudeHistory } from '../isolated-launch.mjs';
 import { fullNativePermission, isFullNativePermission, nativePermission, nativePermissionError } from '../permissions.mjs';
+import { z } from 'zod';
 
 function permissionOptions(permission) {
   if (!permission) return { permissionMode: 'default' };
@@ -22,6 +23,20 @@ export class ClaudeProvider {
     const historyInfo = id => isolatedHome ? isolatedClaudeHistory(isolatedHome, 'info', id, session.cwd) : sdk.getSessionInfo(id, { dir: session.cwd });
     if (session.nativeId && !await historyInfo(session.nativeId)) {
       throw new Error('Claude native history is missing or unreadable; refusing to create a replacement session');
+    }
+    const mcpServers = {};
+    if (host.delegation) mcpServers.commander = { command: host.delegation.command, args: [host.delegation.script],
+      env: { COMMANDER_DELEGATE_URL: host.delegation.url, COMMANDER_DELEGATE_TOKEN: host.delegation.token } };
+    if (host.executionTools?.length) {
+      mcpServers.benchgo_task = sdk.createSdkMcpServer({ name: 'benchgo_task', tools: host.executionTools.map(definition =>
+        sdk.tool(definition.name, definition.description, z.fromJSONSchema(definition.inputSchema).shape, async (args, extra) => {
+          try {
+            const result = await host.callExecutionTool(definition.name, args, extra?.signal);
+            return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+          } catch (error) {
+            return { content: [{ type: 'text', text: error.message }], isError: true };
+          }
+        })) });
     }
     let query;
     let wake;
@@ -78,7 +93,7 @@ export class ClaudeProvider {
       settingSources: this.config.settingSources ?? ['user', 'project', 'local'],
       ...(this.config.settings ? { settings: this.config.settings } : {}),
       systemPrompt: { type: 'preset', preset: 'claude_code' },
-      ...(host.delegation ? { mcpServers: { commander: { command: host.delegation.command, args: [host.delegation.script], env: { COMMANDER_DELEGATE_URL: host.delegation.url, COMMANDER_DELEGATE_TOKEN: host.delegation.token } } } } : {}),
+      ...(Object.keys(mcpServers).length ? { mcpServers } : {}),
       canUseTool: async (toolName, toolInput, options) => {
         const isQuestion = toolName === 'AskUserQuestion';
         const answer = await host.approval({ kind: isQuestion ? 'question' : 'permission', method: toolName, nativeRequestId: options.toolUseID, details: isQuestion ? toolInput : { toolName, input: toolInput } }, options.signal);

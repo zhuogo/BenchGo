@@ -8,6 +8,7 @@ import { assertExternalWorkerModel } from './external-worker.mjs';
 import { recordDesktopTrigger } from './desktop-trigger.mjs';
 import { fallbackRequestIds, modelFallbackSource } from './model-fallback.mjs';
 import { routerRecoveryRequests, routerRecoverySource } from './router-recovery.mjs';
+import { resolveWorkerSshTarget } from './worker-server-ssh.mjs';
 
 const digest = value => createHash('sha256').update(JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
   ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item)).digest('hex');
@@ -64,8 +65,11 @@ export function createDesktopDelegationService({ ctx, store, database = store.or
     if (!ownerAgent || exec.agent !== ownerAgent) throw new Error('只有总助手当前会话可委派桌面任务');
     const sessionId = required(ownerAgent.id, '会话标识');
     const deviceId = input.deviceId == null || input.deviceId === 'local' ? 'local' : required(input.deviceId, '目标设备', 512);
+    const sshDeviceId = input.sshDeviceId === undefined ? undefined : required(input.sshDeviceId, 'SSH 服务器', 128);
     if (deviceId === 'local' && input.executionConfig !== undefined) throw Object.assign(new Error('本机任务使用已保存的工作角色，不接受单任务执行模型覆盖'), { code: 'MODEL_OVERRIDE_UNSUPPORTED' });
     const projectId = input.projectId == null ? undefined : required(input.projectId, '项目标识');
+    if (sshDeviceId && (sshDeviceId === 'local' || deviceId !== 'local'))
+      throw new Error('SSH 运维由持有登记的工作台执行，请通过 SSH 服务器标识指定目标');
     const projectPath = input.projectPath === undefined ? undefined : required(input.projectPath, '项目路径', 4096);
     if (projectPath !== undefined && projectId === undefined) throw new Error('核验项目路径需要同时指定项目标识');
     const duplicateOfTaskId = input.duplicateOfTaskId === undefined ? undefined : required(input.duplicateOfTaskId, '重复任务标识', 512);
@@ -74,7 +78,8 @@ export function createDesktopDelegationService({ ctx, store, database = store.or
     assertSpecificTaskDescription({ title: input.title ?? title, target });
     const acceptance = input.acceptance ?? '';
     if (typeof acceptance !== 'string' || acceptance.length > 100000) throw new Error('无效验收条件');
-    const fingerprint = digest([deviceId, input.executionConfig ?? null, projectId, target, acceptance, ...(input.title !== undefined ? [title] : []), ...(duplicateOfTaskId ? [duplicateOfTaskId] : [])]);
+    const fingerprint = digest([deviceId, input.executionConfig ?? null, projectId, target, acceptance, ...(input.title !== undefined ? [title] : []),
+      ...(duplicateOfTaskId ? [duplicateOfTaskId] : []), ...(sshDeviceId ? [{ sshDeviceId }] : [])]);
     const assertProjectPath = project => {
       if (projectPath !== undefined && project?.path !== projectPath) throw new Error('目标工作区路径已变化，请重新核实后委派');
     };
@@ -121,6 +126,7 @@ export function createDesktopDelegationService({ ctx, store, database = store.or
       }
       const taskAcceptance = acceptance.trim();
       const policy = structuredClone(await readPolicy());
+      const ssh = sshDeviceId && (await resolveWorkerSshTarget(ctx, sshDeviceId, exec.signal)).binding;
       const remote = deviceId !== 'local' ? selectRemoteExecution(await readRemoteExecutionCatalog(ctx, deviceId, exec.signal), input) : undefined;
       const project = remote ? remote.project : projectId === undefined ? undefined : policy.projects.find(item => item.id === projectId);
       if (!remote && projectId !== undefined && !project) throw new Error('项目不存在');
@@ -129,7 +135,8 @@ export function createDesktopDelegationService({ ctx, store, database = store.or
       const trigger = recoveredTrigger ?? database.ingest({ dedupeKey: `desktop-message:${digest([sessionId, source.messageId])}`, thread: { id: `desktop:${sessionId}`, source: { type: 'desktop', id: sessionId } }, source, actor: { kind: 'human', id: 'desktop-owner' }, content: original, mode: 'direct' }).trigger;
       const selectedModel = remote ? remote.model : configuredWorkModel(policy);
       if (!remote && selectedModel.harness && selectedModel.harness !== 'official') {
-        await assertExternalWorkerModel(ctx, selectedModel, exec.signal);
+        const { commander } = await assertExternalWorkerModel(ctx, selectedModel, exec.signal);
+        if (ssh && !commander.registerExecutionTools) throw new Error('当前外部 Worker 不支持 SSH 工单工具');
       } else if (!remote) {
         const { providerId, modelId } = selectedModel;
         const info = await ctx.llm.resolveModelInfo(providerId, modelId, exec.signal);
@@ -154,6 +161,7 @@ export function createDesktopDelegationService({ ctx, store, database = store.or
         admission: 'desktop-approved-delegation', controlledActions: 'require-current-policy-and-harness-approval',
         ...(project ? { project: remote ? project : { id: project.id, path: project.path } } : {}),
         ...(remote ? { execution: remote.execution } : {}),
+        ...(ssh ? { ssh } : {}),
       } });
       // Acceptance is durable before waking the existing scheduler. Do not
       // wait for execution, or turn a wake failure into a failed admission.

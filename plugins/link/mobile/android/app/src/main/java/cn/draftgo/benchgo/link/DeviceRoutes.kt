@@ -24,7 +24,9 @@ internal data class DeviceRoute(
 
 internal class RouteHttpFailure(val status: Int, message: String) : IOException(message)
 internal class RelayRoutesCooling : IOException("中继正在恢复，请稍后重试")
+internal class RelayTlsFailure(cause: IOException) : IOException("中继 TLS 验证失败，请检查中继证书或服务", cause)
 internal class HostIdentityFailure : IllegalStateException("主机身份已变更，请重新配对")
+internal class SshTunnelUnavailable : IOException("SSH 隧道已断开，请在设备中心重新连接")
 
 internal fun hostPin(hostId: String): String {
     if (hostId.isEmpty()) return ""
@@ -64,16 +66,31 @@ private fun localRouteHost(url: String): Boolean {
         host == "0:0:0:0:0:0:0:1" || host.startsWith("127.")
 }
 
-internal fun orderedDeviceRoutes(identity: Identity): List<DeviceRoute> {
+internal fun orderedDeviceRoutes(identity: Identity, sshConnected: Boolean = false): List<DeviceRoute> {
     val expectedHostId = identity.hostId.ifBlank { if (identity.pin.isEmpty()) "" else "sha256:${identity.pin}" }
     val routes = trustedRoutes(identity.routes, expectedHostId)
-    if (routes == null || routes.length() == 0) return listOf(DeviceRoute(identity.url, identity.pin, if (identity.pin.isEmpty()) "relay" else "direct", relayTarget = identity.relayTarget))
-    val candidates = (0 until routes.length()).map { index ->
-        val route = routes.getJSONObject(index)
-        val url = route.getString("url")
-        val kind = route.getString("kind")
-        val relayTarget = route.optString("relayTarget").ifBlank { if (kind == "relay" && url == identity.url) identity.relayTarget else "" }
-        DeviceRoute(url, route.getString("pin"), kind, route.optString("relayId"), route.optInt("priority", index), relayTarget)
+    val candidates = routes?.let { saved ->
+        (0 until saved.length()).map { index ->
+            val route = saved.getJSONObject(index)
+            val url = route.getString("url")
+            val kind = route.getString("kind")
+            val relayTarget = route.optString("relayTarget").ifBlank { if (kind == "relay" && url == identity.url) identity.relayTarget else "" }
+            DeviceRoute(url, route.getString("pin"), kind, route.optString("relayId"), route.optInt("priority", index), relayTarget)
+        }
+    }.orEmpty()
+    if (identity.kind != "ssh" && candidates.isEmpty()) {
+        val kind = if (identity.relayTarget.isNotEmpty()) "relay" else if (identity.pin.isEmpty()) "public" else "direct"
+        return listOf(DeviceRoute(identity.url, identity.pin, kind, relayTarget = identity.relayTarget))
+    }
+    if (identity.kind == "ssh") {
+        val independent = candidates.filterNot { it.kind == "direct" && localRouteHost(it.url) }.toMutableList()
+        val publicUrl = identity.publicUrl
+        if (publicUrl.isNotBlank() && independent.none { it.url == publicUrl }) {
+            val endpoint = Identity.parse(identity.toJson().put("url", publicUrl).put("pin", "").apply { remove("relayTarget") })
+            if (!localRouteHost(endpoint.url)) independent.add(DeviceRoute(endpoint.url, "", "public"))
+        }
+        if (sshConnected) independent.add(DeviceRoute(identity.url, identity.pin, "ssh"))
+        return orderDeviceRouteCandidates(independent, identity.url)
     }
     val ordered = orderDeviceRouteCandidates(candidates, identity.url)
     if (identity.groupId.isEmpty() || ordered.any { it.url == identity.url && it.pin == identity.pin && it.relayTarget == identity.relayTarget }) return ordered
@@ -84,7 +101,8 @@ internal fun orderedDeviceRoutes(identity: Identity): List<DeviceRoute> {
 internal fun orderDeviceRouteCandidates(candidates: List<DeviceRoute>, admittedUrl: String): List<DeviceRoute> =
     candidates.filterNot { it.kind == "direct" && it.url != admittedUrl && localRouteHost(it.url) }
         .distinctBy { Triple(it.kind, it.url, it.pin) }
-        .sortedWith(compareBy<DeviceRoute> { if (it.kind == "direct") 0 else 1 }.thenBy { if (it.kind == "relay") it.priority else 0 })
+        .sortedWith(compareBy<DeviceRoute> { when (it.kind) { "direct", "public" -> 0; "ssh" -> 1; else -> 2 } }
+            .thenBy { if (it.kind == "relay") it.priority else 0 })
 
 internal fun <T> connectOnDeviceRoute(
     routes: List<DeviceRoute>,
@@ -102,6 +120,7 @@ internal fun <T> connectOnDeviceRoute(
         for ((index, route) in available.withIndex()) {
             if (scheduler != null && probe != null) for (offset in 1..2) {
                 val next = available.getOrNull(index + offset) ?: break
+                if (route.kind == "ssh" || next.kind == "ssh") break
                 pending.getOrPut(index + offset) {
                     val call = probe(next)
                     val result = CompletableFuture<IOException?>()
@@ -123,9 +142,10 @@ internal fun <T> connectOnDeviceRoute(
                 pending[index]?.get()?.let { throw it }
                 return connect(route)
             } catch (error: IOException) {
-                if (generateSequence<Throwable>(error) { it.cause }.take(12).any { it is SSLException || it is CertificateException } ||
-                    error is RouteHttpFailure && error.status !in 502..504) throw error
-                lastFailure = error
+                val tlsFailure = generateSequence<Throwable>(error) { it.cause }.take(12).any { it is SSLException || it is CertificateException }
+                val relay = route.kind == "relay" || route.relayTarget.isNotEmpty()
+                if (tlsFailure && !relay || error is RouteHttpFailure && error.status !in 502..504) throw error
+                lastFailure = if (tlsFailure) RelayTlsFailure(error) else error
                 if (route.kind == "relay") onFailure(route)
             }
         }

@@ -665,6 +665,23 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
     async resetMain() {
       return resetThreadSession('main');
     },
+    async archiveIntegrationThreads(threadIds, archived) {
+      if (!Array.isArray(threadIds) || !threadIds.length || threadIds.some(id => typeof id !== 'string' || !id)
+        || typeof archived !== 'boolean') throw new Error('请选择有效的外部集成会话');
+      const ids = new Set(threadIds);
+      await updateState(state => {
+        const threads = state.threads.filter(item => ids.has(item.id) && item.sourceKey && item.source?.channel === 'api');
+        if (threads.length !== ids.size) throw new Error('外部集成会话已变化，请刷新后重试');
+        return { threads: state.threads.map(item => ids.has(item.id) ? { ...item, integrationArchived: archived } : item) };
+      });
+      return { archived };
+    },
+    async saveIntegrationSummary(threadId, sourceKey, summary) {
+      assertOpen();
+      await updateState(state => ({ threads: state.threads.map(item =>
+        item.id === threadId && item.sourceKey === sourceKey && item.source?.channel === 'api' && !item.integrationSummary
+          ? { ...item, integrationSummary: summary } : item) }));
+    },
     async resetThread(threadId) {
       if (!threadId || threadId === 'main') throw new Error('请选择要清理的旁聊');
       return resetThreadSession(threadId);

@@ -54,13 +54,31 @@ class DeviceRoutesTest {
             HostIdentityFailure())
         for (failure in failures) {
             val result = assertThrows(failure.javaClass) {
-                connectOnDeviceRoute(listOf(primary, spare), { false }, { error("must not cool") }) { route ->
-                    assertSame(primary, route)
+                connectOnDeviceRoute(listOf(direct, primary, spare), { false }, { error("must not cool") }) { route ->
+                    assertSame(direct, route)
                     throw failure
                 }
             }
             assertSame(failure, result)
         }
+    }
+
+    @Test fun ordersAnAvailableLocalTunnelBetweenDirectAndRelay() {
+        val ssh = DeviceRoute("https://127.0.0.2:12345", "pin", "ssh")
+        val identity = Identity(ssh.url, "", "", "server", "token", kind = "ssh")
+        assertEquals(listOf(direct, ssh, primary), orderDeviceRouteCandidates(listOf(primary, ssh, direct), ssh.url))
+        assertEquals(ssh.copy(pin = ""), orderedDeviceRoutes(identity, sshConnected = true).single())
+        assertTrue(orderedDeviceRoutes(identity).isEmpty())
+    }
+
+    @Test fun failedRelayTlsAllowsAnIndependentlyVerifiedBackup() {
+        val failures = mutableListOf<DeviceRoute>()
+        val selected = connectOnDeviceRoute(listOf(primary, spare), { false }, { failures.add(it) }) {
+            if (it == primary) throw SSLHandshakeException("relay unavailable")
+            it
+        }
+        assertSame(spare, selected)
+        assertEquals(listOf(primary), failures)
     }
 
     @Test fun startsBackupProbesBeforeThePreferredRouteFinishes() {
