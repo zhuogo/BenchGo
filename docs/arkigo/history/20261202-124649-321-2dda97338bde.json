@@ -1,0 +1,18 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-02T12:46:49.321Z",
+  "by": "用户",
+  "reason": "确认新安装默认开启浏览器操作、计算机操作和持久终端",
+  "base": "fd699d987560",
+  "result": "2dda97338bde",
+  "changes": [
+    {
+      "op": "add",
+      "id": "release.first-install-tools"
+    },
+    {
+      "op": "add",
+      "id": "release.first-install-tools-check"
+    }
+  ]
+}

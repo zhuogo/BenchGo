@@ -36,7 +36,7 @@ test('new-session mascot follows the resident official composer and respects app
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' },
     plugins: [{ name: 'official-leaf-fixtures', setup(builder) {
-      builder.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, args => ({ path: args.path, namespace: 'fixture' }));
+      builder.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?$/ }, args => ({ path: args.path, namespace: 'fixture' }));
       builder.onResolve({ filter: /^@deepseek-ai\/dsh-api-workspace-controller\/default-workspace$/ }, args => ({ path: args.path, namespace: 'fixture' }));
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ loader: 'jsx', contents: args.path.includes('default-workspace') ? 'export const workspaceDisplayTitle=(title)=>title;' : "import React from 'react';export const FISH_LOGO_PATH='';export const FISH_LOGO_VIEWBOX={width:24,height:24};export const IconChevronDownOutlineRegular=()=> <span>⌄</span>;export const IconFolderCloseRegular=()=> <span>▱</span>;export const IconFolderOpenRegular=IconFolderCloseRegular;" }));
     } }], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });

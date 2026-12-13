@@ -196,10 +196,11 @@ export function createModelProviders(ctx, { directory = ctx.get?.('benchgo')?.di
     return waitForCatalog(cached.rows, signal);
   }
   const service = {
-    async list() {
+    async list({ providerId } = {}) {
       // describe() projects every plugin schema/config; do it once per directory read.
       const documents = new Map(ctx.settings.describe().map(row => [row.ns, row.value]));
-      const list = await Promise.all(entries().map(async entry => {
+      const selected = entries().filter(entry => providerId === undefined || entry.provider === providerId);
+      const list = await Promise.all(selected.map(async entry => {
         const value = pathValue(documents.get(entry.settingsNs), entry.settingsPath) || {}, baseURL = address(entry, value), identity = await access(entry, value);
         if (!baseURL || !identity.configured) return null;
         return { ...identity, name: displayName(entry, value) || entry.provider, baseURL: endpoint(baseURL), protocol: protocol(entry, value), ...(entry.declared === true && !builtinProvider(entry.provider) ? { declared: true } : {}) };

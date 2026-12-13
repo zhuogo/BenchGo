@@ -1,6 +1,4 @@
 import { createHash, createPublicKey, sign, verify } from 'node:crypto';
-import { openRemoteWorkbench } from './routes.mjs';
-import { remoteJson } from './remote.mjs';
 
 const fail = (message, status = 403) => Object.assign(new Error(message), { status });
 const assetId = (ownerId, id) => 'asset-' + createHash('sha256').update(JSON.stringify([ownerId, id])).digest('hex');
@@ -8,14 +6,9 @@ const terminalActions = new Set(['serverTerminal', 'serverTerminalRead', 'server
 const assetClaim = (groupId, ownerId, snapshot) => Buffer.from(JSON.stringify([
   'benchgo-group-assets-v1', groupId, ownerId, snapshot.generation, snapshot.revision, snapshot.assets,
 ]));
-const loopback = url => {
-  const host = new URL(url).hostname;
-  return host === 'localhost' || host === '[::1]' || /^127\./.test(host);
-};
 
 export function createGroupAssets({ group, store, identity, getCenter, request, targetFor }) {
   const sessions = new Map();
-  const leases = new Map();
   const local = async () => (await getCenter()).localAssets();
 
   const validRows = assets => Array.isArray(assets) && assets.length <= 128 && assets.every(row => row &&
@@ -94,32 +87,11 @@ export function createGroupAssets({ group, store, identity, getCenter, request, 
     sessions.delete(id);
     return session.center.api({ action: 'serverTerminalClose', deviceId: session.deviceId, id }).catch(() => {});
   };
-  const closeLease = (cookie, lease) => {
-    leases.delete(cookie);
-    return remoteJson(lease.target, '/link/workbench/disconnect', {}, { token: null, cookie, timeout: 2500 }).catch(() => {});
-  };
   async function execute(device, input) {
     assertMember(device);
     const center = await getCenter();
     const row = center.localAssets().find(candidate => assetId(group.localId, candidate.id) === input.assetId);
     if (!row) throw fail('登记主机已移除此设备', 404);
-    if (input.command === 'workspace') {
-      if (row.kind === 'ssh' && !row.hostId) throw fail('此 SSH 服务器可从终端访问', 409);
-      const target = await center.assetTarget(row.id);
-      assertMember(device);
-      const { hostId, routes: discovered, cookie } = await openRemoteWorkbench({ ...target, hostId: row.hostId || target.hostId }, { groupAssetLease: true });
-      const key = cookie.split(';', 1)[0];
-      const lease = { target, member: device.id, assetId: row.id, expires: Date.now() + 120_000 };
-      const routes = discovered?.filter(route => !loopback(route.url));
-      const entry = loopback(target.url) ? routes?.[0] : target;
-      try {
-        if (!entry) throw fail(row.kind === 'ssh' ? '服务器当前只提供 SSH 隧道，可从组内设备卡片打开终端' : '目标工作台暂未提供可从组内设备访问的路线', 409);
-        assertMember(device);
-      } catch (error) { await closeLease(key, lease); throw error; }
-      for (const [key, lease] of leases) if (lease.expires <= Date.now()) leases.delete(key);
-      leases.set(key, lease);
-      return { url: entry.url, pin: entry.pin || '', relayTarget: entry.relayTarget || '', hostId, cookie, routes };
-    }
     if (!terminalActions.has(input.command) || row.kind !== 'ssh') throw fail('此资产不支持该操作');
     if (input.command === 'serverTerminal') {
       for (const [id, session] of sessions) if (Date.now() - session.touched > 60_000) void close(id, session);
@@ -145,10 +117,7 @@ export function createGroupAssets({ group, store, identity, getCenter, request, 
   }
   return {
     local, publish, receive, directory, execute, call,
-    revoke: ids => Promise.allSettled([
-      ...[...sessions].filter(([, session]) => ids.includes(session.member)).map(([id, session]) => close(id, session)),
-      ...[...leases].filter(([, lease]) => ids.includes(lease.member)).map(([cookie, lease]) => closeLease(cookie, lease)),
-    ]),
-    removeLocal: id => Promise.allSettled([...leases].filter(([, lease]) => lease.assetId === id).map(([cookie, lease]) => closeLease(cookie, lease))),
+    revoke: ids => Promise.allSettled([...sessions].filter(([, session]) => ids.includes(session.member)).map(([id, session]) => close(id, session))),
+    removeLocal: deviceId => Promise.allSettled([...sessions].filter(([, session]) => session.deviceId === deviceId).map(([id, session]) => close(id, session))),
   };
 }

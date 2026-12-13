@@ -1,6 +1,7 @@
 import { createTaskManagement } from './task-management.mjs';
 import { createExecutionSessionTitles } from './execution-session-title.mjs';
 import { createAssistantPet } from './pet.mjs';
+import { petAssetIds } from './pet-profile.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { createAssistantStore } from './store.mjs';
@@ -28,12 +29,10 @@ import { createVoiceHandlers } from '../../media/src/web.mjs';
 import { assertSameOrigin } from '../../base/shared/http.mjs';
 import { DataOwner } from '../../base/shared/data-owner.mjs';
 import { readAdmissionRules } from './admission-rules.mjs';
-import { createFeishuAdapter } from './channels/feishu/index.mjs';
-import { createUnifiedChannelIngress } from './channel-ingress.mjs';
 import { createWorkbenchChannelIngress } from './workbench-channel-ingress.mjs';
 import { createChannelSessionHost, registerChannelSessionProjection } from './channel-session.mjs';
 import { createIntegrationConversationTitles } from './integration-conversation-titles.mjs';
-import { readSessionOwnership, superagentSessionInventory } from './execution-session.mjs';
+import { executionSessionProjection, readSessionOwnership, sidebarPrivateSessionIds } from './execution-session.mjs';
 import { registerAssistantFetchRoute } from './assistant-fetch-route.mjs';
 import { mountIntegrationApi } from './integration-api.mjs';
 import { createExternalActionStore } from './external-action-store.mjs';
@@ -42,7 +41,6 @@ import { createChannelCredentials } from './channel-credentials.mjs';
 import { connectionConfig, channelDefinition, channelIds } from './channel-catalog.mjs';
 import { createChannelRuntime, mountChannelCallbacks } from './channel-runtime.mjs';
 import { createPersonalChannelSources } from './channel-personal-scope.mjs';
-import { createFeishuStream } from './channels/feishu/stream.mjs';
 import { createAssessmentRunner } from './assessment-runner.mjs';
 import { createEvaluationDisposition } from './eval-disposition.mjs';
 import { readAssessmentPolicy, authorizeAssessment } from './assessment-policy.mjs';
@@ -60,12 +58,13 @@ import { applySettingsOps } from '../../base/src/settings-management.mjs';
 import { createManagementHttp } from './management-http.mjs';
 import { createHistorySearch } from './history-search.mjs';
 import { createAssistantArtifacts } from './artifacts.mjs';
-import { profileDocuments } from './profile-documents.mjs';
 import { createRouterTools } from './router-tools.mjs';
 import { createAssistantDispatch } from './assistant-dispatch.mjs';
+import { groupBotConnection } from './group-bot-directory.mjs';
 import { createDeviceTools } from './device-tools.mjs';
 import { readDeviceCenter, readRemoteExecutionCatalog, selectRemoteExecution } from './execution-catalog.mjs';
 import { createWorkerArchive } from './worker-archive.mjs';
+import { createGroupTaskDirectory, readGroupTasks } from './group-task-directory.mjs';
 
 /** Channel uploads require a concrete, saved HTTP/SSE ASR protocol. */
 export async function channelVoiceAvailability(voice, providers) {
@@ -88,7 +87,8 @@ export async function mountAssistant(ctx, commander, providers) {
   const owner = new DataOwner(resolve(commander.store.directory, 'assistant'));
   await owner.open();
   let store;
-  try { store = await createAssistantStore({ dataDirectory: commander.store.directory, onRecovery: message => ctx.logger?.warn?.(message) }); }
+  try { store = await createAssistantStore({ dataDirectory: commander.store.directory, onRecovery: message => ctx.logger?.warn?.(message),
+    profileScope: () => ctx.get?.('benchgoLink')?.profileScope?.() }); }
   catch (error) {
     try { await owner.close(); }
     catch (closeError) { throw new AggregateError([error, closeError], 'SuperAgent 初始化及所有权释放失败'); }
@@ -98,7 +98,7 @@ export async function mountAssistant(ctx, commander, providers) {
   let historySearch;
   const readLedger = async input => store.ledger.read(input.id, input);
   let channelCredentials;
-  let database, goals, reviewWorker, deliveryWorker, engine, watchdogRetryTimer, disposal, feishu, feishuStream, channels, assessmentRunner, assessmentTimer, orchestrationRuntime, scheduleBridge, routerWatchdog;
+  let database, goals, reviewWorker, deliveryWorker, engine, watchdogRetryTimer, disposal, channels, assessmentRunner, assessmentTimer, orchestrationRuntime, scheduleBridge, routerWatchdog;
   let notificationQueue = Promise.resolve(), skillProvider, unsubscribeSkills, unsubscribeLearning, scheduleLifecycle, externalActionStore, unregisterExternalActions, channelSessions;
   let disposeFactsRemote, executionSummaries, disposeWatchdogRoute, executionSessionTitles, workerArchive;
   let settings;
@@ -111,13 +111,13 @@ export async function mountAssistant(ctx, commander, providers) {
     halt: [
       () => { clearInterval(watchdogRetryTimer); clearInterval(assessmentTimer); },
       () => shutdown.abort(),
-      () => feishuStream?.stop(),
+      () => channels?.stop(),
     ],
     // Thunks isolate synchronous throws as well as rejected async disposers.
     stop: [() => workerArchive?.dispose(), () => executionSessionTitles?.dispose(), () => executionSummaries?.dispose(), () => channels?.dispose(), () => scheduleBridge?.stop(),
-      () => orchestrationRuntime?.stop(), () => assessmentRunner?.stop(), () => feishuStream?.dispose(),
+      () => orchestrationRuntime?.stop(), () => assessmentRunner?.stop(),
       () => deliveryWorker?.stop(), () => reviewWorker?.stop(),
-      () => routerWatchdog?.stop(), () => engine?.dispose(), () => notificationQueue, () => feishu?.dispose()],
+      () => routerWatchdog?.stop(), () => engine?.dispose(), () => notificationQueue],
     detach: [
       ...unregisterSettings.splice(0).map(unregister => () => unregister()),
       () => disposeWatchdogRoute?.(), () => disposeFactsRemote?.(), () => unsubscribeSkills?.(), () => unsubscribeLearning?.(),
@@ -142,17 +142,15 @@ export async function mountAssistant(ctx, commander, providers) {
   }
   await registerChannelSessionProjection(ctx);
   const onInbound = (...args) => channelSessions.onInbound(...args);
-  const ingress = createUnifiedChannelIngress({ store, onInbound });
-  const feishuOptions = {
-    getConfig: () => store.connections.read().config,
-    credentials: channelCredentials,
-    authorizeConnection: input => ingress.authorize('feishu', input),
-    ingest: event => ingress.receive('feishu', event),
+  const readMediaArtifact = name => generation()?.artifact(name);
+  const pet = createAssistantPet({ store, readMediaArtifact });
+  const botPets = new Map();
+  const petForBot = botId => {
+    if (botId === store.bots.defaultId) return pet;
+    if (!botPets.has(botId)) botPets.set(botId, createAssistantPet({ store: store.bots.petStore(botId), botId, readMediaArtifact }));
+    return botPets.get(botId);
   };
-  feishu = createFeishuAdapter(feishuOptions);
-  feishu.prepareExternalSend = (input, context) => ingress.prepareExternalSend('feishu', input, context);
-  feishuStream = createFeishuStream(feishuOptions);
-  const pet = createAssistantPet({ store, readMediaArtifact: name => generation()?.artifact(name) });
+  const petForThread = async threadId => petForBot((await store.bots.forThread(threadId)).id);
   const voiceMedia = createAssistantVoice({ store, providers, credentials: ctx.credentials, shutdown: shutdown.signal });
   let voiceStore, voiceHandlers;
   const channelVoice = () => {
@@ -168,12 +166,12 @@ export async function mountAssistant(ctx, commander, providers) {
     transcribe: request => channelVoice().transcribe(request),
     synthesize: request => channelVoice().speech(request),
   } });
-  mountChannelCallbacks(ctx, channels, feishu);
+  mountChannelCallbacks(ctx, channels);
   externalActionStore = createExternalActionStore({ directory: store.paths.directory, profileId: store.profileId });
   const externalRegistry = createExternalActionRegistry();
   ctx.provide('benchgoExternalActions', createExternalActionHost({ ctx, store: externalActionStore, registry: externalRegistry,
     onApprovalPending: input => engine?.notifyApprovalPending(input) }));
-  orchestrationRuntime = createOrchestrationRuntime({ ctx, store, feishu, channels,
+  orchestrationRuntime = createOrchestrationRuntime({ ctx, store, channels,
     maintainTasks: () => { workerArchive?.tick(); },
     onTaskTitleChanged: taskId => { void executionSessionTitles?.syncTask(taskId); },
     notifyTaskResult: async notice => {
@@ -181,7 +179,8 @@ export async function mountAssistant(ctx, commander, providers) {
       const payload = notice?.payload;
       if (receipt?.status === 'accepted' && payload?.source?.channel === 'desktop'
         && store.orchestration.getTask(notice.taskId)?.status === 'completed') {
-        void pet.taskCompleted(`${notice.taskId}:${payload.resultVersion}`, payload.source.threadId || 'main').catch(() => {});
+        const threadId = payload.source.threadId || 'main';
+        void petForThread(threadId).then(current => current.taskCompleted(`${notice.taskId}:${payload.resultVersion}`, threadId)).catch(() => {});
       }
       return receipt;
     },
@@ -193,8 +192,17 @@ export async function mountAssistant(ctx, commander, providers) {
     catch (error) { ctx.logger?.warn?.(`SuperAgent Schedule projection: ${error.code || error.name}`); }
     return { status: 'accepted', messageId: event.id };
   } });
-  const restartFeishu = () => { void feishuStream.start().catch(() => ctx.logger?.warn?.('飞书长连接启动失败，请检查连接设置')); };
-  assessmentRunner = createAssessmentRunner({ database: store.orchestration, llm: ctx.llm, readPolicy: threadId => readAssessmentPolicy(store, ctx.workspaceRegistry, threadId), authorize: authorizeAssessment, readContext: input => input.source?.channel === 'feishu' ? feishu.readContext(input) : undefined,
+  assessmentRunner = createAssessmentRunner({ database: store.orchestration, llm: ctx.llm, readPolicy: threadId => readAssessmentPolicy(store, ctx.workspaceRegistry, threadId), authorize: authorizeAssessment,
+      readContext: input => channels.get(input.source?.channel, input.source?.connectionId)?.readContext?.(input),
+      async readAssistantContext(threadId) {
+        const botId = store.orchestration.getThread(threadId)?.metadata?.botId;
+        if (!botId) return;
+        const bot = (await store.bots.list()).find(item => item.id === botId);
+        if (!bot) return;
+        const documents = await store.bots.documentsForThread(bot.threadId);
+        const rows = await Promise.all(['IDENTITY.md', 'SOUL.md'].map(name => documents.read(name)));
+        return { name: bot.name, documents: rows.map(({ name, content }) => ({ name, content })) };
+      },
       readDevices: signal => readDeviceCenter(ctx, signal),
       resolveRemoteExecution: async ({ deviceId, projectId, signal }) => selectRemoteExecution(await readRemoteExecutionCatalog(ctx, deviceId, signal), { projectId }) });
   scheduleBridge = createScheduleBridge({ ctx, store, readPolicy: () => readAssessmentPolicy(store, ctx.workspaceRegistry),
@@ -255,18 +263,22 @@ export async function mountAssistant(ctx, commander, providers) {
     ctx, database: store.orchestration,
     readPolicy: () => readAssessmentPolicy(store, ctx.workspaceRegistry),
     perform: async ({ name, args, exec }) => {
-      if (name === 'assistant_pet') return args.op === 'restore' ? pet.restore(args) : pet.apply(args);
-      return profileDocuments(store, args, { kind: 'conversation', threadId: args.threadId, sessionId: String(exec.agent.session.id), callId: exec.callId });
-    },
-    verify: async ({ name, result }) => {
       if (name === 'assistant_pet') {
-        const current = await store.getConfig();
+        const current = await petForThread(args.threadId);
+        return args.op === 'restore' ? current.restore(args) : current.apply(args);
+      }
+      return store.groupProfile.documents(args, { kind: 'conversation', threadId: args.threadId, sessionId: String(exec.agent.session.id), callId: exec.callId }, exec.signal);
+    },
+    verify: async ({ name, args, result }) => {
+      if (name === 'assistant_pet') {
+        const current = await store.bots.petStore((await store.bots.forThread(args.threadId)).id).getConfig();
         if (current.revision !== result.revision || JSON.stringify(current.pet) !== JSON.stringify(result.pet)) throw new Error('Pet configuration revision could not be verified');
         return { verified: true, evidence: { kind: 'assistant-pet', revision: current.revision, appearanceHash: createHash('sha256').update(JSON.stringify(current.pet)).digest('hex') } };
       }
       if (name === 'assistant_profile' && result.document?.name) {
-        const current = await store.documents.read(result.document.name);
-        if (current.hash !== result.document.hash) throw new Error('Assistant document hash could not be verified');
+        const { document: current, sharedProfile } = await store.groupProfile.documents({ op: 'read', name: result.document.name },
+          { kind: 'user', threadId: args.threadId });
+        if (sharedProfile?.online === false || current.hash !== result.document.hash) throw new Error('Assistant document hash could not be verified');
         return { verified: true, evidence: { kind: 'assistant-document', document: current.name, hash: current.hash, revision: current.revision } };
       }
       throw new Error('Assistant document result has no readback identity');
@@ -318,15 +330,15 @@ export async function mountAssistant(ctx, commander, providers) {
         ...voice.available,
       },
       reasons: {
-        multiProfile: 'BenchGo 当前固定为一个总助手和一个活动身份', vectorMemory: '不新增向量数据库依赖',
+        multiProfile: '设备组共用一份用户档案，各 BOT 有自己的身份', vectorMemory: '不新增向量数据库依赖',
         ...(!ctx.get?.('attachments') ? { vision: '官方图片附件服务不可用' } : {}),
         ...(!scheduleBridge.available() ? { triggers: '官方 Schedule 服务不可用' } : {}),
         ...voice.reasons,
       },
     };
   };
-  const applyConnectionConfiguration = async ({ channel, ops, expected, signal }) => {
-    const current = store.connections.read(channel);
+  const applyConnectionConfiguration = async ({ channel, botId, ops, expected, signal }) => {
+    const current = store.connections.read(channel, botId);
     const next = connectionConfig(channel, applySettingsOps(current.config, ops));
     if (next.admissionMode === 'auto' || next.enabledRuleIds?.length) {
       const document = await store.documents.read('AGENTS.md');
@@ -334,10 +346,9 @@ export async function mountAssistant(ctx, commander, providers) {
       const missing = next.enabledRuleIds.filter(id => !defined.has(id));
       if (missing.length) throw new Error('Undefined or empty written rule IDs: ' + missing.join(', '));
     }
-    const saved = store.connections.update({}, { channel, ops, expected, signal });
-    if (channel === 'feishu') await feishuStream.start();
-    else await channels.restart(channel);
-    const connectionState = channel === 'feishu' ? feishuStream.status().state : undefined;
+    const saved = store.connections.update({}, { channel, botId, ops, expected, signal });
+    await channels.restart(channel, { botId, waitForConnection: false });
+    const connectionState = (await channels.status(channel, botId)).connection?.state;
     return { ...saved, application: { state: !saved.config.enabled || connectionState === 'connected' ? 'applied' : 'pending',
       ...(!saved.config.enabled ? {} : { reason: '配置已保存，实际渠道连接状态由连接服务持续核实' }) } };
   };
@@ -345,16 +356,16 @@ export async function mountAssistant(ctx, commander, providers) {
     unregisterSettings.push(settings.register(createAssistantSettingsAdapter(store, {
       applyConfig: ({ ops, expected, signal }) => store.updateConfig({}, { settingsOps: ops, expected, signal }),
     })));
-    unregisterSettings.push(settings.register(createConnectionSettingsAdapter(store.connections, { applyConfig: applyConnectionConfiguration })));
+    unregisterSettings.push(settings.register(createConnectionSettingsAdapter(store.connections, { applyConfig: applyConnectionConfiguration, listBots: store.bots.list })));
     await Promise.all(unregisterSettings.map(unregister => unregister.ready));
   }
   const management = createManagementHttp({ settings, taskManagement, profileId: store.profileId,
-    readConfig: () => store.getConfig(), readConnection: channel => store.connections.read(channel), readLearning: () => store.memory.learning() });
+    readConfig: () => store.getConfig(), readConnection: store.connections.read, readLearning: () => store.memory.learning() });
   const deviceStatus = createAssistantDeviceStatus({ ctx, store });
   const deviceTools = createDeviceTools({ ctx });
   const artifacts = createAssistantArtifacts({ workspace: store.paths.workspace });
   const auxiliary = createAuxiliaryOperations({ ctx, store, artifacts, shutdown: shutdown.signal });
-  const setupTools = createRouterTools({ ctx, commander, store, database, shutdown, historySearch, readLedger, goals, orchestrationRuntime, settings, projectSchedules, pet, desktopDelegation,
+  const setupTools = createRouterTools({ ctx, commander, store, database, shutdown, historySearch, readLedger, goals, orchestrationRuntime, settings, projectSchedules, pet, petForThread, desktopDelegation,
     taskChanges, desktopTasks, taskControl, taskManagement, modelActions, capabilities, deviceStatus, auxiliary, deviceTools,
     get engine() { return engine; } });
   engine = await createAssistantEngine({ ctx, store, setupTools, scheduleBridge,
@@ -391,10 +402,9 @@ export async function mountAssistant(ctx, commander, providers) {
   // Channel login can wait on remote networks. Drain it during channel disposal.
   await channels.start({ waitForConnection: false });
   unregisterExternalActions = registerChannelExternalActions(externalRegistry, {
-    channelIds, getAdapter: id => id === 'feishu' ? feishu : channels.get(id),
+    channelIds, getAdapter: channels.get, readTrigger: id => store.orchestration.getTrigger(id),
     getCapabilities: id => channelDefinition(id).capabilities,
   });
-  restartFeishu();
   orchestrationRuntime.start();
   assessmentTimer = setInterval(assessIntake, 1000);
   assessmentTimer.unref?.();
@@ -415,13 +425,19 @@ export async function mountAssistant(ctx, commander, providers) {
   // existing cancellation/cleanup without holding routes behind that request.
   void reviewWorker.tick();
   reviewWorker.start();
-  watchdogRetryTimer = setInterval(() => { engine.retryTaskReplies().catch(error => ctx.logger?.warn?.(`SuperAgent supervision signal: ${error.code || error.name}`)); }, 30_000);
+  const retryBotConsultations = () => engine.retryBotConsultations().catch(error => ctx.logger?.warn?.(`BOT consultation: ${error.code || error.name}`));
+  void retryBotConsultations();
+  watchdogRetryTimer = setInterval(() => {
+    engine.retryTaskReplies().catch(error => ctx.logger?.warn?.(`SuperAgent supervision signal: ${error.code || error.name}`));
+    void retryBotConsultations();
+  }, 30_000);
   watchdogRetryTimer.unref?.();
   const integrationTitles = createIntegrationConversationTitles({ store, engine, llm: ctx.llm, signal: shutdown.signal });
-  const state = async ({ integrationTitles: withTitles } = {}) => {
+  const state = async ({ integrationTitles: withTitles, signal } = {}) => {
     const config = await store.getConfig(), snapshot = await store.getState();
-    return { config, petExpression: pet.event(), media: await voiceMedia.availability(), profile: await store.getProfile(),
-      memories: await store.listMemories(), state: { ...snapshot,
+    const [media, profile, memory] = await Promise.all([voiceMedia.availability(), store.getProfile(signal), store.groupProfile.listMemories(signal)]);
+    return { config, petExpression: pet.event(), media, profile, memories: memory.memories,
+      ...(memory.sharedProfile ? { memorySharedProfile: memory.sharedProfile } : {}), state: { ...snapshot,
         ...(withTitles ? { threads: integrationTitles.project(snapshot.threads, config) } : {}),
         notifications: database.notifications().events } };
   };
@@ -435,9 +451,34 @@ export async function mountAssistant(ctx, commander, providers) {
   const sessionOwnership = (sessionId, signal = shutdown.signal) => readSessionOwnership({
     store, sessionId, signal, readHeader: readSessionHeader,
   });
-  const dispatch = createAssistantDispatch({ ctx, store, shutdown, historySearch, readLedger, channelCredentials, database, goals, engine, feishu, feishuStream, channels, personalChannelSources, orchestrationRuntime,
-    executionSummaries, projectSchedules, pet, restartFeishu, evaluations, taskChanges, taskManagement, projectTasks, capabilities, management, state,
-    artifacts, auxiliary, systemFiles, skillProvider, workerArchive, sessionOwnership });
+  const groupTaskDirectory = createGroupTaskDirectory();
+  const groupTasks = input => readGroupTasks({ database: store.orchestration, taskManagement,
+    readTask: taskId => projectTasks(orchestrationRuntime.state({ taskId }))[0],
+    async readConversation(task, cursor) {
+      const sessionId = task.mandate?.source?.sessionId;
+      if (!sessionId) throw Object.assign(new Error('原工单没有关联的对话会话'), { status: 404 });
+      return { taskId: task.id, ...await historySearch.history({ sessionId, cursor }, { signal: shutdown.signal }) };
+    },
+  }, input);
+  const dispatch = createAssistantDispatch({ ctx, store, shutdown, historySearch, readLedger, channelCredentials, database, goals, engine, channels, personalChannelSources, orchestrationRuntime,
+    executionSummaries, projectSchedules, pet, petForThread, evaluations, taskChanges, taskManagement, projectTasks, capabilities, management, state,
+    artifacts, auxiliary, systemFiles, skillProvider, workerArchive, sessionOwnership, groupTaskDirectory });
+  const groupBotOperation = (query, origin) => query?.op === 'connection'
+    ? groupBotConnection({ store, dispatch }, query, origin) : engine.groupBotOperation(query, origin);
+  const groupTaskControls = new Map([['pause', 'taskPause'], ['resume', 'taskResume'], ['stop', 'taskStop']]);
+  const controlGroupTask = async ({ taskId, command, change } = {}) => {
+    const action = groupTaskControls.get(command);
+    if ((!action && command !== 'change') || typeof taskId !== 'string' || !taskId) throw new Error('无效的组内工单控制');
+    const task = store.orchestration.getTask(taskId);
+    if (!task)
+      throw Object.assign(new Error('原工单不存在'), { code: 'TASK_NOT_FOUND', status: 404 });
+    if (command === 'change') {
+      const { operation, expectedInstructionRevision, target, acceptance, reason, requestId } = change || {};
+      const threadId = task.mandate?.source?.threadId || 'main';
+      return dispatch({ action: 'taskChange', id: taskId, threadId, operation, expectedInstructionRevision, target, acceptance, reason, requestId });
+    }
+    return dispatch({ action, taskId });
+  };
   ctx.effect(() => registerAssistantFetchRoute({ connection: ctx.connection, dispatch }));
   mountIntegrationApi(ctx, () => !shutdown.signal.aborted && store.connections.read('api').config.enabled);
   for (const [name, handler] of Object.entries(voiceMedia.handlers)) {
@@ -451,10 +492,26 @@ export async function mountAssistant(ctx, commander, providers) {
       } catch (error) { return Response.json({ error: error.message }, { status: error.status || 400 }); }
     } }));
   }
-  ctx.effect(() => ctx.connection.fetch.register({ path: '/api/commander/assistant/pet-asset', methods: ['GET'], requestBody: 'buffered', fetch: request => pet.fetchAsset(request) }));
+  ctx.effect(() => ctx.connection.fetch.register({ path: '/api/commander/assistant/pet-asset', methods: ['GET'], requestBody: 'buffered', async fetch(request) {
+    const { searchParams } = new URL(request.url);
+    const botId = searchParams.get('botId'), assetId = searchParams.get('id');
+    const { bots } = await store.getState();
+    const owner = botId ? bots.find(bot => bot.id === botId) : bots.find(bot => bot.pet && petAssetIds(bot.pet).includes(assetId));
+    if (botId && !owner) return new Response('资源不可用', { status: 404 });
+    return (owner ? petForBot(owner.id) : pet).fetchAsset(request);
+  } }));
   ctx.effect(() => ctx.connection.fetch.register({ path: '/api/commander/assistant/artifact', methods: ['GET'], requestBody: 'buffered', fetch: request => artifacts.fetch(request) }));
   ctx.effect(() => ctx.connection.fetch.register({ path: '/api/commander/assistant/system-file', methods: ['GET'], requestBody: 'buffered', fetch: request => systemFiles.fetch(request) }));
-  return { store, engine, database, dispatch, dispose,
+  return { store, engine, database, dispatch, dispose, readGroupTasks: groupTasks, controlGroupTask,
+    matchesLocalExecutionSession({ taskId, runId, sessionId, native }) {
+      if (typeof taskId !== 'string' || typeof runId !== 'string' || typeof sessionId !== 'string') return false;
+      const task = store.orchestration.getTask(taskId);
+      if (!task || taskManagement.project('task', [task])[0]?.taskMeta.deleted) return false;
+      const execution = executionSessionProjection(store.orchestration, taskId);
+      return execution?.available === true && !execution.remote && execution.runId === runId
+        && execution.sessionId === sessionId && (execution.nativeWorker === true) === (native === true);
+    },
+    groupBotOperation, groupProfileOperation: store.groupProfile.local,
     readSessionRole: async sessionId => (await sessionOwnership(sessionId)).role,
     async readWorkerModels() {
       const { workerHarness, workerModels } = await store.getConfig();
@@ -462,10 +519,7 @@ export async function mountAssistant(ctx, commander, providers) {
         providerId, modelId, ...(options && Object.keys(options).length ? { params: options } : {}),
       })) };
     },
-    sidebarPrivateSessionIds: async () => {
-      const [snapshot, records] = await Promise.all([store.getState(), ctx.sessionQuery.listSessions()]);
-      return superagentSessionInventory({ state: snapshot, database: store.orchestration, records }).privateSessionIds;
-    } };
+    sidebarPrivateSessionIds: async () => sidebarPrivateSessionIds(await store.getState(), store.orchestration) };
   } catch (error) {
     try { await dispose(); }
     catch (closeError) { throw new AggregateError([error, closeError], 'SuperAgent 初始化及清理失败'); }

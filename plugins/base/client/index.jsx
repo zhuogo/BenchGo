@@ -1,18 +1,20 @@
 import { Button } from '../../shared/client/ui/index.jsx';
 import { useConfirmation } from '../../shared/client/ui/confirmation.jsx';
 import { sessionStatusSource } from './session-status.mjs';
+import { warmDesktopExtensions } from './extension-warmup.mjs';
 import { Tooltip as SharedTooltip } from '../../shared/client/ui/tooltip.jsx';
 import { readJsonResponse } from './http-response.mjs';
 import { mountShellUi } from './shell-ui.jsx';
-import { mountAssistant, AssistantSidebarEntry, readState as readAssistantState } from '../../superagent/client/index.jsx';
-import { projectWorkspaces, recentRows, startSidebarSession, isSidebarSessionSelected, isSidebarSessionVisible, sidebarSessionTitle, sidebarSessionUpdatedAt, sidebarWorkspaces, ensureSidebarWorkspace, workspaceActivity, sidebarSessionStatus, sidebarCapabilityWarning, latestSidebarNativeSessions } from './sidebar-state.mjs';
+import { mountAssistant, PersonalSidebarEntry, AssistantSidebarEntry, createSidebarBot, PANEL as ASSISTANT_PANEL, readState as readAssistantState } from '../../superagent/client/index.jsx';
+import { SegmentedControl } from '../../shared/client/segmented-control.jsx';
+import { projectWorkspaces, recentRows, startSidebarSession, isSidebarSessionSelected, isSidebarSessionVisible, sidebarSessionTitle, sidebarSessionUpdatedAt, sidebarWorkspaces, ensureSidebarWorkspace, indexProjectRows, indexWorkspaceActivity, sidebarSessionStatus, sidebarCapabilityWarning, latestSidebarNativeSessions } from './sidebar-state.mjs';
+import { currentWorkbenchPage, isWorkbenchPanel, showWorkbenchPage, subscribeWorkbenchPage } from './workbench-destination.mjs';
 import { apply as applyVoice, mountMediaSettings } from '../../media/client/index.jsx';
 import { applyMobileWorkbench } from './mobile-workbench.jsx';
-import { UsageLauncher, UsageDialog, mountUsageStyle } from './usage.jsx';
-import { ThemeLauncher, createThemeSource } from './theme-launcher.jsx';
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { UsageDialog, mountUsageStyle } from './usage.jsx';
+import React, { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import icons from './icons.json';
-import { FishLogo, Tooltip, Modal, Menu, LinkIconMedium, IconPinOutlineRegular, IconPinFillRegular, IconBranchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
+import { FishLogo, Tooltip, Modal, Menu, IconPinOutlineRegular, IconPinFillRegular, IconBranchOutlineRegular, IconAppsAddOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import css from './style.css';
 import chatTypographyCss from '../../shared/client/chat-typography.css';
 import { UIIcon } from './iconsax.jsx';
@@ -25,9 +27,10 @@ import { SessionDevicePicker } from './session-device-picker.jsx';
 import { ToolSettingsSection, mountToolSettingsStyle } from './tool-settings.jsx';
 import { conversationInfo, copyConversationInfo } from './session-info.mjs';
 import { startSidebarPolling } from './sidebar-refresh.mjs';
-import { UpdateLauncher, mountUpdatesStyle } from './updates.jsx';
-import { mountBrand } from '../../link/client/brand.jsx';
+import { mountUpdatesStyle } from './updates.jsx';
+import { BrandLogo, mountBrand } from '../../link/client/brand.jsx';
 import { DeviceLauncher } from '../../link/client/device-launcher.jsx';
+import { WorkbenchRailTooltip } from './workbench-rail-tooltip.jsx';
 import { DeviceSwitch } from '../../link/client/device-switch.jsx';
 import { useResourceNavigation, ResourceScope, RemoteProjects, ResourceDeviceState, ResourceProjectGroup, ResourceStage, remoteRecentRows, installResourceReceiver } from '../../link/client/resource-navigation.jsx';
 import { resourceKey, sortResourceRecents, sessionActionAccess, resourceRequestId } from '../../link/client/resource-state.mjs';
@@ -35,6 +38,7 @@ import { installResourceOpener } from '../../link/client/resource-navigation-sto
 import { mountDiagnosticsSettings } from './diagnostics-settings.jsx';
 import { perfTrace } from '../../shared/client/perf-trace.mjs';
 import { mountInteractiveClient } from '../interactive/client/official.jsx';
+import { mountQuestionDrafts } from '../interactive/client/question-drafts.jsx';
 import { mountConversationImages } from './conversation-images.jsx';
 import { mountWorkbenchClient } from '../workbench/client/index.jsx';
 import { mountWorkbenchRightbarLifecycle } from '../workbench/client/rightbar-lifecycle.jsx';
@@ -44,6 +48,7 @@ import { mountRightbarHints } from '../workbench/client/rightbar-hints.mjs';
 import { mountSessionMascot } from './session-mascot.jsx';
 import { mountChatFeedback } from './chat-feedback.jsx';
 import { preservePanelOnSessionArchive } from './workspace-navigation.mjs';
+import { WorkbenchRail, RailSettings, WorkbenchSections, SidebarSection, matchesSidebarSearch } from './workbench-sidebar.jsx';
 
 const names = { codex: 'Codex', claude: 'Claude Code', pi: 'Pi', opencode: 'OpenCode', gemini: 'Gemini CLI', grok: 'Grok Build', mcode: 'MiniMax Code', deepseek: 'DeepSeek' };
 const liveStates = new Set(['running', 'connecting', 'waiting']);
@@ -101,9 +106,10 @@ function ProjectHeader({ title, titleTooltip, expanded, activity, onToggle, onNe
   const toggle = <button type="button" aria-expanded={expanded} onClick={onToggle}><UIIcon name="folder" size={16} selected={expanded}/><span>{title}</span>{activity && <Activity status={activity} className="cmd-project-activity"/>}<UIIcon name="chevronDown" className={expanded ? 'cmd-project-chevron cmd-rotated' : 'cmd-project-chevron'} size={12}/></button>;
   return <div className="cmd-project-name">{titleTooltip ? <Hint label={titleTooltip}>{toggle}</Hint> : toggle}{onNew && <Hint label="新聊天"><button type="button" className="cmd-project-new" onClick={onNew} aria-label={newLabel}><UIIcon name="plus" size={16}/></button></Hint>}{onDelete && <Hint label={deleteDisabled ? '连接所属设备后可删除项目' : '删除项目'}><button type="button" className="cmd-project-delete" onClick={onDelete} aria-label={deleteLabel} disabled={deleteDisabled}><UIIcon name="trash" size={14}/></button></Hint>}</div>;
 }
-function SettingsLauncher({ host, wide, settingsOpen, openSettings, settingsShortcut, theme }) {
-  const d = useData();
-  return <div className={`cmd-settings-row ${wide ? '' : 'cmd-settings-row-rail'}`}><Tooltip label="设置" side="top" gap={10} delayMs={450} portal><button type="button" className="cmd-settings" aria-label="设置" aria-haspopup="dialog" aria-expanded={settingsOpen} aria-keyshortcuts={settingsShortcut?.aria} onClick={() => openSettings()}><UIIcon name="settings" size={16} selected={settingsOpen} /></button></Tooltip><ThemeLauncher theme={theme} /><UpdateLauncher host={host} wide={false} /><UsageLauncher /><UsageDialog /><Hint side="top" gap={10} label={d.showArchived ? '返回最近对话' : '已归档对话'}><button type="button" className="cmd-archive-launcher" aria-label="查看归档" aria-pressed={!!d.showArchived} disabled={!!d.archiveTransitioning} onClick={() => document.dispatchEvent(new Event('commander:toggle-archive'))}><UIIcon name="archive" size={16} selected={!!d.showArchived} /></button></Hint><Tooltip label="GitHub" side="top" gap={10} delayMs={450} portal><button type="button" className="cmd-archive-launcher" aria-label="在浏览器中打开 GitHub 项目" onClick={() => window.open('https://github.com/zhuogo/BenchGo', '_blank', 'noopener,noreferrer')}><LinkIconMedium kind="url" href="https://github.com/zhuogo/BenchGo" size={16} /></button></Tooltip></div>;
+function SettingsLauncher({ settingsOpen, openSettings, settingsShortcut }) {
+  const page = useSyncExternalStore(subscribeWorkbenchPage, currentWorkbenchPage);
+  const active = settingsOpen && page === 'settings';
+  return <><RailSettings><WorkbenchRailTooltip label="设置"><button type="button" className="cmd-settings" aria-label="设置" aria-current={active ? 'page' : undefined} aria-keyshortcuts={settingsShortcut?.aria} onClick={() => openSettings()}><UIIcon name="settings" size={16} selected={active} /></button></WorkbenchRailTooltip></RailSettings><UsageDialog /></>;
 }
 function Hint({ label, children, side = 'right', gap }) { return <SharedTooltip label={label} side={side} gap={gap}>{children}</SharedTooltip>; }
 function ErrorLine({ message }) { return message ? <div className="cmd-error" role="alert">{message}</div> : null; }
@@ -117,6 +123,11 @@ export function apply(ctx) {
   mountWorkbenchRightbarLifecycle(ctx);
   mountWorkbenchSessionSurface(ctx);
   const style = mountBaseUi(ctx, paired ? projectReady.resolve : undefined);
+  if (!paired && globalThis.dshDesktop && document.documentElement.hasAttribute('data-windows-titlebar')) {
+    ctx.inject(['remoteAccess', 'remote.pluginManager'], child => {
+      child.remoteAccess.whenAccess('pluginManager/listBundles', () => warmDesktopExtensions(child));
+    });
+  }
   ctx.effect(() => startModuleLifecycle(ctx, {
     superagent: child => {
       if (paired && firstAssistantRead) {
@@ -172,6 +183,7 @@ function mountBaseUi(ctx, onFirstProjects) {
   mountMediaSettings(ctx);
   mountDiagnosticsSettings(ctx);
   mountInteractiveClient(ctx);
+  mountQuestionDrafts(ctx);
   mountConversationImages(ctx);
   mountWorkbenchClient(ctx);
   mountBrowserPicker(ctx);
@@ -252,10 +264,11 @@ function mountBaseUi(ctx, onFirstProjects) {
   ctx.slots.inject('sidebar.brand.mark', () => ctx.slots.register({ name: 'sidebar.brand.mark', priority: -10 }, () => null));
   ctx.slots.inject('sidebar.brand.name', () => ctx.slots.register({ name: 'sidebar.brand.name', priority: -10 }, () => null));
   for (const name of ['conversation.hero.brand.mark']) ctx.slots.inject(name, () => ctx.slots.register({ name, priority: -10 }, () => null));
-  ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'desktop-onboarding', priority: -10 }, () => null));
-  for (const [id, name] of [['plugins','plugins'], ['schedules','schedules']]) ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id, priority: -10, order: id === 'plugins' ? 0 : 10, label: () => id === 'plugins' ? '工具' : '定时任务' }, ({ active }) => <UIIcon name={name} size={16} selected={active} />));
-  const theme = createThemeSource(ctx);
-  ctx.slots.inject('settings.launcher', () => ctx.slots.register({ name: 'settings.launcher', priority: -10, inject: () => ({ host: ctx, theme }) }, SettingsLauncher));
+  if (!globalThis.dshDesktop || typeof globalThis.dshDesktop.updates?.apply === 'function') {
+    ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'desktop-onboarding', priority: -10 }, () => null));
+  }
+  for (const [id, name, label] of [['plugins','extensions','扩展'], ['schedules','scheduleClock','定时服务']]) ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id, priority: -10, order: id === 'plugins' ? 0 : 10, label: () => label }, () => <UIIcon name={name} size={16} />));
+  ctx.slots.inject('settings.launcher', () => ctx.slots.register({ name: 'settings.launcher', priority: -10 }, SettingsLauncher));
   mountSidebarProjects(ctx, open, newSession, ensureRecent);
   return style;
 }
@@ -269,9 +282,30 @@ function mountSidebarProjects(ctx, open, newSession, ensureRecent) {
   }, Projects));
 }
 
-function Projects({ host, open, newSession, ensureRecent, expandSidebar, renderSlot, panelNavigation, wide = true }) {
+function Projects({ host, useContextMenu, open, newSession, ensureRecent, expandSidebar, renderSlot, panelNavigation, wide = true }) {
+  const contextMenu = useContextMenu?.();
   const activePanel = useSyncExternalStore(listener => host.layout.panelInfo.subscribe(listener), () => host.layout.panelInfo.getSnapshot().activePanelId);
+  const lastWorkbenchPanel = useRef(null);
+  const workspaceActive = isWorkbenchPanel(activePanel);
+  const page = useSyncExternalStore(subscribeWorkbenchPage, currentWorkbenchPage);
   const modules = useSyncExternalStore(moduleSource.subscribe, moduleSource.getSnapshot);
+  const [sidebarMode, setSidebarMode] = useState('workbench');
+  const collaboration = modules.superagent && sidebarMode === 'collaboration';
+  const personalNavigation = useRef(false);
+  const workbenchVisible = !collaboration && workspaceActive && page === null;
+  if (workspaceActive && !collaboration) lastWorkbenchPanel.current = activePanel;
+  const workbenchPanel = useRef(null), collaborationOpened = useRef(false);
+  useEffect(() => {
+    if (!collaboration && activePanel !== ASSISTANT_PANEL) workbenchPanel.current = activePanel;
+  }, [activePanel, collaboration]);
+  useEffect(() => {
+    if (!modules.superagent) { setSidebarMode('workbench'); collaborationOpened.current = false; return; }
+    if (activePanel !== ASSISTANT_PANEL) personalNavigation.current = false;
+    else if (!personalNavigation.current) {
+      collaborationOpened.current = true;
+      setSidebarMode('collaboration');
+    }
+  }, [activePanel, modules.superagent]);
   const harness = useSyncExternalStore(fn => host.sessions.list.subscribe(fn), () => host.sessions.list.getSnapshot());
   const workspaces = useSyncExternalStore(fn => host.workspaces.list.subscribe(fn), () => host.workspaces.list.getSnapshot());
   const statusSource = sessionStatusSource(host);
@@ -279,39 +313,56 @@ function Projects({ host, open, newSession, ensureRecent, expandSidebar, renderS
     listener => statusSource?.subscribe(listener) ?? (() => {}),
     () => statusSource?.getSnapshot() ?? EMPTY_SESSION_STATUSES,
   );
-  const archivedIds = new Set(workspaces.archivedSessionIds ?? []);
+  const archivedIds = useMemo(() => new Set(workspaces.archivedSessionIds), [workspaces.archivedSessionIds]);
   const snapshot = useData();
-  const d = modules.harness ? snapshot : { ...snapshot, sessions: [] };
-  const workspaceProjects = sidebarWorkspaces(workspaces, d.projects, defaultWorkspaceId, {
+  const d = useMemo(() => modules.harness ? snapshot : { ...snapshot, sessions: [] }, [modules.harness, snapshot]);
+  const workspaceProjects = useMemo(() => sidebarWorkspaces(workspaces, d.projects, defaultWorkspaceId, {
     preferNewerMembership: window.__DSH_LINK_WORKBENCH__ === true,
-  });
-  const privateIds = new Set(d.privateSessionIds ?? []);
-  const verifiedIds = new Set(d.ownershipVerifiedIds || []);
-  const isPrivate = id => privateIds.has(id) || (modules.superagent && id && harness.byId[id] && (!d.loaded || (d.ownershipVerifiedIds && !verifiedIds.has(id))));
+  }), [workspaces, d.projects, defaultWorkspaceId]);
   const projectsLoaded = workspaces.phase === 'ready' || workspaceProjects.length > 0 || d.loaded;
   const [actionSession, setActionSession] = useState(null), [confirmDelete, setConfirmDelete] = useState(null), [confirmProjectDelete, setConfirmProjectDelete] = useState(null), [confirmClearArchive, setConfirmClearArchive] = useState(false);
   const [confirmArchive, archiveConfirmation] = useConfirmation();
   const [projectDeleteAccess, setProjectDeleteAccess] = useState(null);
   const actionAnchor = useRef(null);
-  // Collapsing hides the list instead of unmounting it, so expanding neither
-  // rebuilds every row nor refetches the assistant state.
+  // Both modes keep their own list mounted, including its scroll position.
   const contentMounted = useRef(wide);
   if (wide) contentMounted.current = true;
   const [busy, setBusy] = useState(false), [copyStatus, setCopyStatus] = useState('');
   const [sections, setSections] = useState(() => {
-    try { return { projects: true, recent: true, ...JSON.parse(localStorage.getItem('commander.sidebar.sections') || '{}') }; }
-    catch { return { projects: true, recent: true }; }
+    try { return { ...JSON.parse(localStorage.getItem('commander.sidebar.sections') || '{}') }; }
+    catch { return {}; }
   });
   const toggleSection = name => setSections(value => {
-    const next = { ...value, [name]: !value[name] };
+    const next = { ...value, [name]: !(value[name] ?? !modules.superagent) };
     try { localStorage.setItem('commander.sidebar.sections', JSON.stringify(next)); } catch { /* Storage may be unavailable. */ }
     return next;
   });
   const [error, setError] = useState('');
   const [renameTarget, setRenameTarget] = useState(null);
-  const [filter, setFilter] = useState(''), [searching, setSearching] = useState(false), [showArchived, setShowArchived] = useState(false), [archivedThreadCount, setArchivedThreadCount] = useState(0);
-  const [expanded, setExpanded] = useState({});
+  const [filter, setFilter] = useState(''), [searching, setSearching] = useState(false), [showArchived, setShowArchived] = useState(false);
+  const sessionQuery = filter.trim();
+  const [searchCollapsedProjects, setSearchCollapsedProjects] = useState({});
+  const [botFilter, setBotFilter] = useState(''), [creatingBot, setCreatingBot] = useState(false), [botError, setBotError] = useState('');
+  const createBot = async () => {
+    if (creatingBot) return;
+    setCreatingBot(true); setBotError(''); setBotFilter('');
+    try { await createSidebarBot(host); }
+    catch (error) { setBotError(error.message); }
+    finally { setCreatingBot(false); }
+  };
+  const [searchSections, setSearchSections] = useState({});
+  const [archivedThreadCount, setArchivedThreadCount] = useState(0);
   const [localProjectsExpanded, setLocalProjectsExpanded] = useState(true);
+  const [expanded, setExpanded] = useState({});
+  const searchRef = useRef(null);
+  const searchId = useId();
+  const query = sessionQuery;
+  const projectsOpen = query ? searchSections.projects ?? true : sections.projects ?? !modules.superagent;
+  const recentOpen = query ? searchSections.recent ?? true : sections.recent ?? !modules.superagent;
+  const toggleSearchSection = name => {
+    if (query) setSearchSections(value => ({ ...value, [name]: !(value[name] ?? true) }));
+    else toggleSection(name);
+  };
   const navigation = useResourceNavigation(modules.link, showArchived);
   // The open workspace outlives navigation rows: disclosure, filtering and
   // background list reads must never dispose its document, draft or connection.
@@ -351,6 +402,14 @@ function Projects({ host, open, newSession, ensureRecent, expandSidebar, renderS
   useEffect(() => installResourceReceiver(host, { open, newSession: projectId => newSession(projectId, true), addProject: () => setAddingProject(true), projectApi: api, projectFolderActions: true, getDefaultProjectId: async () => defaultWorkspaceId || (await ensureRecent()).workspaceId, onSessionDevices: setParentSessionDevices }), [host, open, newSession, ensureRecent]);
   const [archivePhase, setArchivePhase] = useState('idle');
   const archiveTimers = useRef([]), archiveSwitching = useRef(false);
+  const selectSidebarMode = mode => {
+    if (mode === sidebarMode) return;
+    setActionSession(null);
+    personalNavigation.current = false;
+    setSidebarMode(mode);
+    if (mode === 'workbench' && activePanel === ASSISTANT_PANEL) host.layout.selectPanel(workbenchPanel.current);
+    if (mode === 'collaboration' && collaborationOpened.current && !remoteTarget) host.layout.selectPanel(ASSISTANT_PANEL);
+  };
   useEffect(() => () => archiveTimers.current.forEach(clearTimeout), []);
   const switchArchive = () => {
     if (archiveSwitching.current) return;
@@ -367,7 +426,7 @@ function Projects({ host, open, newSession, ensureRecent, expandSidebar, renderS
 
   useEffect(() => { update({ showArchived, archiveTransitioning: archivePhase !== 'idle' }); }, [showArchived, archivePhase]);
   useEffect(() => {
-    const toggle = () => { if (!wide) expandSidebar?.(); switchArchive(); };
+    const toggle = () => { if (!wide) expandSidebar?.(); selectSidebarMode('workbench'); switchArchive(); };
     const countArchivedThreads = event => setArchivedThreadCount(Number(event.detail) || 0);
     document.addEventListener('commander:toggle-archive', toggle);
     document.addEventListener('benchgo:archived-thread-count', countArchivedThreads);
@@ -375,33 +434,57 @@ function Projects({ host, open, newSession, ensureRecent, expandSidebar, renderS
   });
 
   const activeHarnessId = Object.keys(harness.byId).find(id => (harness.byId[id].retainedBy?.mainView ?? 0) > 0);
+  const pinnedIds = useMemo(() => new Set(workspaces.pinnedSessionIds), [workspaces.pinnedSessionIds]);
+  const deletedIds = useMemo(() => new Set(d.deletedHarnessIds), [d.deletedHarnessIds]);
+  const isPrivate = useMemo(() => {
+    const privateIds = new Set(d.privateSessionIds), verifiedIds = new Set(d.ownershipVerifiedIds);
+    return id => privateIds.has(id) || (modules.superagent && id && harness.byId[id] && (!d.loaded || (d.ownershipVerifiedIds && !verifiedIds.has(id))));
+  }, [d.privateSessionIds, d.ownershipVerifiedIds, d.loaded, modules.superagent, harness.byId]);
   const nativeOwners = useMemo(() => latestSidebarNativeSessions(d.sessions), [d.sessions]);
-  const nativeFor = id => nativeOwners.get(id);
-  const matches = row => !filter || `${row.title} ${row.provider} ${row.model || ''}`.toLowerCase().includes(filter.toLowerCase());
-  const members = workspaceProjects.flatMap(p => p.sessionIds.map(id => ({ id, projectId: p.id })));
-  const accounted = new Set(members.map(member => member.id));
-  // Match the official Ungrouped bucket; Recent also presents these rows without
-  // attaching their immutable execution cwd to the default Workspace.
-  const ungrouped = harness.ids.filter(id => harness.byId[id] && !accounted.has(id)).map(id => ({ id, ungrouped: true }));
-  const rows = [
-    ...d.sessions.filter(s => harness.byId[s.ownerSessionId]?.origin !== 'subagent' && (!harness.byId[s.ownerSessionId] || (s.parentId && !s.harnessAdopted)) && (s.title || ['running', 'waiting', 'connecting', 'failed'].includes(s.status)) && (showArchived ? s.archived : !s.archived)).map(s => ({ ...s, status: sidebarSessionStatus(undefined, statuses.get(s.id), s), native: true })),
-    ...[...members, ...ungrouped].filter(({ id }) => isSidebarSessionVisible(harness.byId[id]) && !(d.deletedHarnessIds ?? []).includes(id) && archivedIds.has(id) === showArchived).map(member => { const { id } = member; return { ...member, archived: archivedIds.has(id), nativeId: nativeFor(id)?.id, title: sidebarSessionTitle(harness.byId[id]), provider: nativeFor(id)?.provider ?? 'deepseek', model: nativeFor(id)?.model, status: sidebarSessionStatus(harness.byId[id], statuses.get(id), nativeFor(id)), updatedAt: sidebarSessionUpdatedAt(harness.byId[id]) }; }),
-  ].filter(row => (d.loaded || !row.ungrouped) && !isPrivate(row.id) && !isPrivate(row.ownerSessionId)).filter(matches).sort((a, b) => Number(workspaces.pinnedSessionIds?.includes(b.id) ?? false) - Number(workspaces.pinnedSessionIds?.includes(a.id) ?? false)
-    || (Number(b.updatedAt) || Date.parse(b.updatedAt) || 0) - (Number(a.updatedAt) || Date.parse(a.updatedAt) || 0));
-  // Workspace activity includes collapsed projects and every live native delegate.
-  const live = [
-    ...d.sessions.filter(s => !s.archived && liveStates.has(s.status)).map(s => ({ ...s, native: true })),
-    ...Object.values(harness.byId).filter(s => !archivedIds.has(s.id) && !(d.deletedHarnessIds ?? []).includes(s.id) && (statuses.get(s.id)?.pendingInteraction || (statuses.get(s.id)?.running ?? s.running)) && !nativeFor(s.id)).map(s => ({ ...s, provider: 'deepseek', status: statuses.get(s.id)?.pendingInteraction ? 'waiting' : 'running' })),
-  ].filter(row => !isPrivate(row.id) && !isPrivate(row.ownerSessionId));
-  const projects = projectWorkspaces(workspaceProjects);
-  const recentIds = new Set(recentRows(rows, workspaceProjects).map(row => row.id));
-  const recents = sortResourceRecents([...(navigation.showLocal ? rows.filter(row => row.ungrouped || recentIds.has(row.id)).map(row => ({...row, deviceId:navigation.activeId, kind:'sessions',resourceId:row.id,pinned:workspaces.pinnedSessionIds?.includes(row.id)})) : []), ...remoteRecentRows(navigation,filter,showArchived)]);
+  const rows = useMemo(() => {
+    const done = perfTrace.time('sidebar:rows');
+    const needle = sessionQuery.toLowerCase();
+    const members = workspaceProjects.flatMap(p => p.sessionIds.map(id => ({ id, projectId: p.id })));
+    const accounted = new Set(members.map(member => member.id));
+    // Recent presents ungrouped sessions without changing their execution cwd.
+    if (d.loaded) for (const id of harness.ids) if (harness.byId[id] && !accounted.has(id)) members.push({ id, ungrouped: true });
+    const visible = [
+      ...d.sessions.filter(s => harness.byId[s.ownerSessionId]?.origin !== 'subagent' && (!harness.byId[s.ownerSessionId] || (s.parentId && !s.harnessAdopted)) && (s.title || ['running', 'waiting', 'connecting', 'failed'].includes(s.status)) && (showArchived ? s.archived : !s.archived)).map(s => ({ ...s, status: sidebarSessionStatus(undefined, statuses.get(s.id), s), native: true })),
+      ...members.filter(({ id }) => isSidebarSessionVisible(harness.byId[id]) && !deletedIds.has(id) && archivedIds.has(id) === showArchived).map(member => {
+        const official = harness.byId[member.id], native = nativeOwners.get(member.id);
+        return { ...member, archived: showArchived, nativeId: native?.id, title: sidebarSessionTitle(official), provider: native?.provider ?? 'deepseek', model: native?.model,
+          status: sidebarSessionStatus(official, statuses.get(member.id), native), updatedAt: sidebarSessionUpdatedAt(official) };
+      }),
+    ].filter(row => !isPrivate(row.id) && !isPrivate(row.ownerSessionId) && (!needle || `${row.title} ${row.provider} ${row.model || ''}`.toLowerCase().includes(needle)))
+      .sort((a, b) => Number(pinnedIds.has(b.id)) - Number(pinnedIds.has(a.id))
+        || (Number(b.updatedAt) || Date.parse(b.updatedAt) || 0) - (Number(a.updatedAt) || Date.parse(a.updatedAt) || 0));
+    done();
+    return visible;
+  }, [harness, workspaceProjects, d.sessions, d.loaded, statuses, sessionQuery, showArchived, pinnedIds, deletedIds, archivedIds, isPrivate, nativeOwners]);
+  const workspaceActivity = useMemo(() => indexWorkspaceActivity([
+    ...d.sessions.filter(s => !s.archived && liveStates.has(s.status)),
+    ...Object.values(harness.byId).filter(s => !archivedIds.has(s.id) && !deletedIds.has(s.id) && (statuses.get(s.id)?.pendingInteraction || (statuses.get(s.id)?.running ?? s.running)) && !nativeOwners.has(s.id))
+      .map(s => ({ ...s, status: statuses.get(s.id)?.pendingInteraction ? 'waiting' : 'running' })),
+  ].filter(row => !isPrivate(row.id) && !isPrivate(row.ownerSessionId))), [d.sessions, harness.byId, archivedIds, deletedIds, statuses, nativeOwners, isPrivate]);
+  const projects = useMemo(() => projectWorkspaces(workspaceProjects), [workspaceProjects]);
+  const projectRows = useMemo(() => {
+    const done = perfTrace.time('sidebar:project-rows');
+    const index = indexProjectRows(rows, projects);
+    done();
+    return index;
+  }, [rows, projects]);
+  const visibleProjects = showArchived || sessionQuery ? projects.filter(project => projectRows.get(project.id).length || (!showArchived && matchesSidebarSearch(sessionQuery, project.title, project.path))) : projects;
+  const localRecents = useMemo(() => {
+    const recentIds = new Set(recentRows(rows, workspaceProjects).map(row => row.id));
+    return rows.filter(row => row.ungrouped || recentIds.has(row.id));
+  }, [rows, workspaceProjects]);
+  const recents = sortResourceRecents([...(navigation.showLocal ? localRecents.map(row => ({...row, deviceId:navigation.activeId, kind:'sessions',resourceId:row.id,pinned:pinnedIds.has(row.id)})) : []), ...remoteRecentRows(navigation,sessionQuery,showArchived)]);
   const recentLoaded = (!navigation.showLocal || d.loaded) && navigation.remote.every(device => { const page = navigation.pages[device.id+'\0recent']; return page?.available === true && !page.loading; });
-  const recentActivity = workspaceActivity(workspaceProjects.find(p => p.isDefault), live);
+  const recentActivity = workspaceActivity(workspaceProjects.find(p => p.isDefault));
   const currentActionSession = actionSession && (actionSession.remote ? actionSession : rows.find(session => session.id === actionSession.id) || actionSession);
   const forkAccess = !currentActionSession?.remote && host.get?.('remoteAccess')?.source('session', currentActionSession?.id || '', 'session/fork') || NO_FORK_ACCESS;
   const canFork = useSyncExternalStore(forkAccess.subscribe, forkAccess.getSnapshot, forkAccess.getSnapshot);
-  const pinned = s => s.remote ? !!s.pinned : !!workspaces.pinnedSessionIds?.includes(s.id);
+  const pinned = s => s.remote ? !!s.pinned : pinnedIds.has(s.id);
   const copyInfo = s => s.remote
     ? {deviceId:s.deviceId,kind:'sessions',resourceId:s.resourceId??s.id,native:s.native===true,title:s.title||'',projectId:s.projectId||null}
     : conversationInfo(s,data.sessions.find(item=>item.id===(s.native?s.id:s.nativeId)),workspaceProjects.find(item=>item.id===s.projectId));
@@ -507,9 +590,9 @@ function Projects({ host, open, newSession, ensureRecent, expandSidebar, renderS
         if (isSidebarSessionSelected(session, activeHarnessId)) newSession(session.projectId);
       } catch (cause) { failures.push(cause.message); }
     }
-    document.dispatchEvent(new Event('benchgo:clear-archived-threads'));
     try { await refresh(); } catch (cause) { failures.push(cause.message); }
     setConfirmClearArchive(false);
+    document.dispatchEvent(new Event('benchgo:clear-archived-threads'));
     setError(failures.length ? `还有 ${failures.length} 项未能清空：${failures[0]}` : '');
     setBusy(false);
   };
@@ -535,8 +618,18 @@ function Projects({ host, open, newSession, ensureRecent, expandSidebar, renderS
     const provider = s.provider || (s.remote ? 'deepseek' : undefined), title = s.title || names[provider] || '新对话';
     const sameAction = actionSession && (s.remote ? actionSession.remote && resourceKey(actionSession) === resourceKey(s) : !actionSession.remote && actionSession.id === s.id);
     const isPinned=pinned(s),pinAccess=access(s,isPinned?'unpin':'pin'),archiveAccess=access(s,showArchived?'unarchive':'archive'),deleteAccess=access(s,'delete');
-    return <div key={s.remote ? resourceKey(s) : s.id} className={`cmd-session-row ${showArchived ? 'is-archived' : ''} ${selected ? 'is-selected' : ''}`}>
-    <button type="button" className={`cmd-session ${liveStates.has(s.status) ? 'cmd-is-active' : ''} ${selected ? 'cmd-selected' : ''}`} aria-current={selected ? 'page' : undefined} onClick={() => { setActionSession(null); if(s.remote) { openRemote(s.device,{kind:'sessions',resourceId:s.resourceId||s.id,native:s.native===true,projectId:s.projectId}); return; } setRemoteTarget(null); if(s.native) open(s.id).catch(e => setError(e.message)); else { update({ selected: null, projectId: s.projectId }); host.uiWorkspace.openSession(s.id); } }}><SessionIcon provider={provider} status={s.status} /><span onDoubleClick={event => { event.stopPropagation(); if (access(s,'rename').available) setRenameTarget(s); }}>{title}{!s.remote && !s.native && <small style={{ marginInlineStart: 6, color: 'var(--cmd-muted)' }}>{renderSlot('benchgo.sidebar.session.row.trailing', { sessionId: s.id })}</small>}</span>{modules.link && navigation.scope.mode !== 'current' && <small className="cmd-resource-device-badge">{s.remote ? s.device.name : navigation.devices.find(device=>device.id===navigation.activeId)?.name}</small>}</button>
+    const draggable = !s.remote && !s.native && !showArchived && harness.byId[s.id] && !harness.byId[s.id].blank;
+    // Native executors and remote devices own their own action and permission checks.
+    const menuProps = draggable && !s.nativeId ? contextMenu?.getTriggerProps({
+      kind: 'session', value: { sessionId: s.id, displayTitle: title },
+    }) : undefined;
+    const unread = !showArchived && !s.remote && !s.native && statuses.get(s.id)?.completionUnread;
+    return <div key={s.remote ? resourceKey(s) : s.id} draggable={Boolean(draggable)}
+      onDragStart={draggable ? event => {
+        event.dataTransfer.effectAllowed = 'copy';
+        event.dataTransfer.setData('application/x-dsh-session', s.id);
+      } : undefined} className={`cmd-session-row ${showArchived ? 'is-archived' : ''} ${selected ? 'is-selected' : ''}`}>
+    <button {...menuProps} type="button" className={`cmd-session ${liveStates.has(s.status) ? 'cmd-is-active' : ''} ${selected ? 'cmd-selected' : ''}`} aria-current={selected ? 'page' : undefined} onClick={() => { setActionSession(null); if(s.remote) { openRemote(s.device,{kind:'sessions',resourceId:s.resourceId||s.id,native:s.native===true,projectId:s.projectId}); return; } setRemoteTarget(null); if(s.native) open(s.id).catch(e => setError(e.message)); else { update({ selected: null, projectId: s.projectId }); host.uiWorkspace.openSession(s.id); } }}><SessionIcon provider={provider} status={s.status} />{unread && <i className="cmd-unread-dot" role="img" aria-label="未读" />}<span onDoubleClick={event => { event.stopPropagation(); if (access(s,'rename').available) setRenameTarget(s); }}>{title}{!s.remote && !s.native && <small style={{ marginInlineStart: 6, color: 'var(--cmd-muted)' }}>{renderSlot('benchgo.sidebar.session.row.trailing', { sessionId: s.id })}</small>}</span>{modules.link && navigation.scope.mode !== 'current' && <small className="cmd-resource-device-badge">{s.remote ? s.device.name : navigation.devices.find(device=>device.id===navigation.activeId)?.name}</small>}</button>
     <div className="cmd-session-quick-actions">
       {!showArchived && <Hint label={pinAccess.available ? (isPinned ? '取消置顶' : '置顶') : pinAccess.reason}><button type="button" className="cmd-session-quick" aria-label={isPinned ? '取消置顶' : '置顶会话'} disabled={busy || !pinAccess.available} onClick={event => { event.stopPropagation(); void togglePin(s); }}>{isPinned ? <IconPinFillRegular size={14} /> : <IconPinOutlineRegular size={14} />}</button></Hint>}
       <Hint label={archiveAccess.available ? (showArchived ? '取消归档' : '归档') : archiveAccess.reason}><button type="button" className="cmd-session-quick" aria-label={showArchived ? '取消归档对话' : '归档对话'} disabled={busy || !archiveAccess.available} onClick={event => { event.stopPropagation(); void operate(s, 'archive'); }}><UIIcon name={showArchived ? 'unarchive' : 'archive'} size={14} /></button></Hint>
@@ -546,47 +639,103 @@ function Projects({ host, open, newSession, ensureRecent, expandSidebar, renderS
   </div>;
   };
   const localProjects = navigation.showLocal && <>
-    {!projectsLoaded && <p className="cmd-sidebar-empty">正在读取项目…</p>}
-    {projects.filter(p => !showArchived || rows.some(s => s.projectId === p.id || (p.path && s.cwd === p.path))).map(p => {
-      const activity = workspaceActivity(p, live);
-      return <div className="cmd-project" key={p.id}><ProjectHeader title={p.title} expanded={!!expanded[p.id]} activity={activity} onToggle={() => { setExpanded(v => ({ ...v, [p.id]: !v[p.id] })); }} onNew={!showArchived ? () => newLocalSession(p.id) : undefined} newLabel={`在 ${p.title} 新聊天`} onDelete={!showArchived && !p.isDefault ? () => setConfirmProjectDelete(p) : undefined} deleteLabel={`删除项目 ${p.title}`}/>{(showArchived || expanded[p.id]) && <div className="cmd-project-children">{rows.filter(s => s.projectId === p.id || (p.path && s.cwd === p.path)).map(row)}{!rows.some(s => s.projectId === p.id || (p.path && s.cwd === p.path)) && <p className="cmd-sidebar-empty">{showArchived ? '暂无归档对话' : '还没有对话'}</p>}</div>}</div>;
+    {!projectsLoaded && <p className="cmd-sidebar-empty" role="status">正在读取项目…</p>}
+    {visibleProjects.map(p => {
+      const activity = workspaceActivity(p), children = projectRows.get(p.id);
+      const projectOpen = sessionQuery ? !searchCollapsedProjects[p.id] : showArchived || !!expanded[p.id];
+      const toggleProject = () => sessionQuery
+        ? setSearchCollapsedProjects(value => ({ ...value, [p.id]: !value[p.id] }))
+        : setExpanded(value => ({ ...value, [p.id]: !value[p.id] }));
+      return <div className="cmd-project" key={p.id}><ProjectHeader title={p.title} expanded={projectOpen} activity={activity} onToggle={toggleProject} onNew={!showArchived ? () => newLocalSession(p.id) : undefined} newLabel={`在 ${p.title} 新聊天`} onDelete={!showArchived && !p.isDefault ? () => setConfirmProjectDelete(p) : undefined} deleteLabel={`删除项目 ${p.title}`}/>{projectOpen && <div className="cmd-project-children">{children.map(row)}{!children.length && <p className="cmd-sidebar-empty">{showArchived ? '暂无归档对话' : '还没有对话'}</p>}</div>}</div>;
     })}
-    {projectsLoaded && !(showArchived ? projects.some(p => rows.some(s => s.projectId === p.id || (p.path && s.cwd === p.path))) : projects.length) && <p className="cmd-sidebar-empty">{showArchived ? '暂无归档项目' : '暂无项目'}</p>}
+    {projectsLoaded && !visibleProjects.length && <p className="cmd-sidebar-empty">{sessionQuery ? '项目中没有匹配的对话' : showArchived ? '暂无归档项目' : '暂无项目'}</p>}
   </>;
   const currentDevice = navigation.devices.find(device => device.id === navigation.activeId);
-  return <section className={`cmd-projects ${wide ? '' : 'cmd-narrow'}`} aria-label="项目与对话">
+  const inSuper = wide && collaboration;
+  const newLabel = inSuper ? '新建 BOT' : '创建新聊天';
+  const newAction = <Tooltip label={newLabel} delayMs={450} portal><button type="button" className="cmd-new-chat" disabled={inSuper && creatingBot} aria-busy={inSuper && creatingBot} onClick={() => { if (inSuper) void createBot(); else { selectSidebarMode('workbench'); void newLocalSession(); } }} aria-label={newLabel}>{inSuper ? <IconAppsAddOutlineRegular size={18} /> : <UIIcon name="edit" size={18} />}</button></Tooltip>;
+  const openWorkbench = () => {
+    selectSidebarMode('workbench');
+    if (!document.dispatchEvent(new Event('benchgo:workbench-open', { cancelable: true }))) return;
+    setRemoteTarget(null);
+    if (workbenchVisible && !wide) expandSidebar?.();
+    if (!workspaceActive) host.layout.selectPanel(modules.superagent ? lastWorkbenchPanel.current : null);
+  };
+  const changeSearch = value => { setFilter(value); setSearchSections({}); setSearchCollapsedProjects({}); };
+  const clearSearch = () => { changeSearch(''); searchRef.current?.focus(); };
+  return <section className={`cmd-projects cmd-workbench-sidebar ${wide ? '' : 'cmd-narrow'}`} aria-label="工作台">
+    <WorkbenchRail panelNavigation={panelNavigation} active={workbenchVisible} onWorkspace={openWorkbench}
+      onPanelNavigation={() => { setRemoteTarget(null); setSidebarMode('workbench'); }}>
+      {modules.link && <DeviceLauncher resourceActions workbench current={page === 'devices'} onPageOpen={showWorkbenchPage} LauncherTooltip={WorkbenchRailTooltip} />}
+    </WorkbenchRail>
     <nav className="cmd-sidebar-nav" aria-label="快捷工具栏">
-      {modules.link && <DeviceLauncher />}
-      <Tooltip label="新聊天" delayMs={450} portal><button type="button" className="cmd-new-chat" onClick={() => void newLocalSession()} aria-label="创建新聊天"><UIIcon name="edit" size={16} /></button></Tooltip>
-      <Tooltip label="搜索对话" delayMs={450} portal><button type="button" className="cmd-search-toggle" onClick={() => { if (!wide) expandSidebar?.(); if (wide && searching) setFilter(''); setSearching(!wide || !searching); }} aria-label="搜索对话" aria-expanded={searching} aria-pressed={searching}><UIIcon name="search" size={16} /></button></Tooltip>
-      {modules.link && <DeviceSwitch />}
+      {!wide && <>
+        <Tooltip label="新聊天" delayMs={450} portal><button type="button" className="cmd-new-chat" onClick={() => { selectSidebarMode('workbench'); void newLocalSession(); }} aria-label="创建新聊天"><UIIcon name="edit" size={16} /></button></Tooltip>
+        <Tooltip label="搜索对话" delayMs={450} portal><button type="button" className="cmd-search-toggle" onClick={() => { selectSidebarMode('workbench'); setSearching(true); expandSidebar?.(); }} aria-label="搜索对话" aria-expanded={false} aria-controls={searchId}><UIIcon name="search" size={16} /></button></Tooltip>
+      </>}
+      {modules.link && <DeviceSwitch iconOnly resourceMode={!!modules.superagent} />}
     </nav>
-    <div className="cmd-sidebar-navigation" onClickCapture={event => { if (event.target.closest('.cmd-sidebar-panels button, .cmd-sidebar-panels a')) setRemoteTarget(null); }}>
-      {panelNavigation}
-      {modules.link && navigation.enabled !== false && <ResourceScope navigation={navigation} />}
-    </div>
-    {wide && searching && <div className="cmd-search-panel"><label className="cmd-search-field"><UIIcon name="search" size={16} /><input autoFocus className="cmd-search" placeholder="搜索对话…" aria-label="搜索对话内容" value={filter} onChange={e => setFilter(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { setSearching(false); setFilter(''); } }} /><Hint label="关闭搜索"><button type="button" aria-label="关闭搜索" onClick={() => { setSearching(false); setFilter(''); }}><UIIcon name="plus" size={14} className="cmd-search-close" /></button></Hint></label></div>}
-    {contentMounted.current && <div className="cmd-sidebar-content" hidden={!wide}>
-    {showArchived && <div className="cmd-section-title cmd-archive-toolbar"><span>已归档</span><Hint label="清空归档"><button type="button" aria-label="清空归档" disabled={busy || (!rows.some(item => item.archived) && !archivedThreadCount)} onClick={() => setConfirmClearArchive(true)}><UIIcon name="trash" size={14} /></button></Hint></div>}
-    {modules.superagent && <AssistantSidebarEntry ctx={host} showArchived={showArchived} />}
-    <div className="cmd-section-title"><button type="button" className="cmd-section-toggle" aria-expanded={sections.projects} aria-controls="cmd-project-section" onClick={() => toggleSection('projects')}><span>{showArchived ? '已归档项目' : '项目'}</span><UIIcon name="chevronDown" size={12} /></button>{!showArchived && <Hint label="添加项目"><button aria-label="添加项目目录" onClick={() => setAddingProject(true)}><UIIcon name="plus" size={16} /></button></Hint>}</div>
-
-    <ErrorLine message={d.error || error || sidebarCapabilityWarning(d.capabilities)} />
-    <div id="cmd-project-section" className="cmd-section-body" data-open={sections.projects} inert={!sections.projects}><div className="cmd-section-inner">
-    {navigation.scope.mode==='selected'&&!navigation.selected.length&&<p className="cmd-sidebar-empty">请选择设备</p>}
+    {wide && <>
+      {modules.superagent && <div className="cmd-sidebar-mode"><SegmentedControl
+        options={[
+          { value: 'workbench', label: '工作台', ariaLabel: '工作台 · Work', iconOnly: true, icon: <UIIcon name="folder" size={19} selected={!collaboration} />, panelId: contentMounted.current ? 'cmd-sidebar-workbench' : undefined },
+          { value: 'collaboration', label: '协作', ariaLabel: '协作 · Super', iconOnly: true, icon: <BrandLogo size={21} decorative />, panelId: contentMounted.current ? 'cmd-sidebar-collaboration' : undefined },
+        ]} value={sidebarMode} onChange={mode => { selectSidebarMode(mode); if (!wide) expandSidebar?.(); }} label="侧栏模式" tabIdPrefix="cmd-sidebar-mode" orientation="horizontal" navigation />
+      </div>}
+    </>}
+    {wide && !collaboration && <div className="cmd-search-panel">
+      <div className="cmd-search-field">
+        <UIIcon name="search" size={16} />
+        <input ref={searchRef} id={searchId} autoFocus={searching} className="cmd-search" placeholder="搜索" aria-label="搜索 BOT、项目和对话" value={filter}
+          onFocus={() => setSearching(false)} onChange={event => changeSearch(event.target.value)}
+          onKeyDown={event => { if (event.key === 'Escape' && filter) { event.stopPropagation(); clearSearch(); } }} />
+        {!!filter && <Hint label="清除搜索"><button type="button" aria-label="清除搜索" onClick={clearSearch}><UIIcon name="plus" size={14} className="cmd-search-close" /></button></Hint>}
+        <span className="cmd-search-index" aria-hidden="true" />
+      </div>
+      {newAction}
+    </div>}
+    {contentMounted.current && <div id="cmd-sidebar-workbench" className="cmd-sidebar-content cmd-workbench-library" role={modules.superagent ? 'tabpanel' : undefined} aria-labelledby={modules.superagent ? 'cmd-sidebar-mode-workbench' : undefined} aria-hidden={!!collaboration} inert={!!collaboration} hidden={!wide || !!collaboration}>
+      {showArchived && <div className="cmd-section-title cmd-archive-toolbar"><span>已归档</span><Hint label="清空归档"><button type="button" aria-label="清空归档" disabled={busy || (!rows.some(item => item.archived) && !archivedThreadCount)} onClick={() => setConfirmClearArchive(true)}><UIIcon name="trash" size={14} /></button></Hint></div>}
+      <ErrorLine message={d.error || error || sidebarCapabilityWarning(d.capabilities)} />
+      <WorkbenchSections>
+        {modules.superagent && <PersonalSidebarEntry ctx={host} showArchived={showArchived} query={query} workbench
+          onNavigate={() => { personalNavigation.current = true; setRemoteTarget(null); }} />}
+        <SidebarSection section="projects" label={showArchived ? '已归档项目' : '项目'} open={projectsOpen} onToggle={() => toggleSearchSection('projects')}
+          action={<>{modules.link && navigation.enabled !== false && <ResourceScope navigation={navigation} iconOnly />}
+            {!showArchived && <Hint label="添加项目"><button type="button" className="cmd-sidebar-section-action" aria-label="添加项目目录" aria-haspopup="dialog" onClick={() => setAddingProject(true)}><UIIcon name="plus" size={16} /></button></Hint>}</>}>
+          {navigation.scope.mode === 'selected' && !navigation.selected.length && <p className="cmd-sidebar-empty">请选择设备</p>}
     {localProjects && (modules.link && navigation.scope.mode !== 'current' ? <ResourceProjectGroup
       name={currentDevice?.name || '当前设备'} status="当前工作台" expanded={localProjectsExpanded}
       onToggle={() => setLocalProjectsExpanded(value => !value)}
     >{localProjects}</ResourceProjectGroup> : localProjects)}
-    <RemoteProjects navigation={navigation} filter={filter} onOpen={openRemote} onDelete={project => { setError(''); setProjectDeleteAccess(null); setConfirmProjectDelete(project); }} archived={showArchived} onToggle={() => setActionSession(null)} renderSession={row} renderHeader={props => <ProjectHeader {...props}/>}/>
-    </div></div>
-    <div className="cmd-section-title cmd-recent-title"><button type="button" className="cmd-section-toggle" aria-expanded={sections.recent} aria-controls="cmd-recent-section" onClick={() => toggleSection('recent')}><span className="cmd-section-label">{showArchived ? '已归档最近' : '最近'}{!showArchived && recentActivity && <Activity status={recentActivity} />}</span><UIIcon name="chevronDown" size={12} /></button>{!showArchived && <Hint label="新聊天"><button type="button" className="cmd-recent-new-chat" aria-label="最近新聊天" onClick={() => void newLocalSession()}><UIIcon name="plus" size={16} /></button></Hint>}</div>
-    <div id="cmd-recent-section" className="cmd-section-body" data-open={sections.recent} inert={!sections.recent}><div className="cmd-section-inner"><div className="cmd-recents" data-transition={archivePhase}>{recents.map(row)}{navigation.remote.map(device=><ResourceDeviceState key={device.id} navigation={navigation} device={device} kind="recent" hideEmpty/>)}{recentLoaded && !recents.length && <p className="cmd-sidebar-empty">{filter ? '没有找到对话' : showArchived ? '暂无归档对话' : '暂无最近对话'}</p>}</div></div></div>
+          <RemoteProjects navigation={navigation} filter={query} onOpen={openRemote} onDelete={project => { setError(''); setProjectDeleteAccess(null); setConfirmProjectDelete(project); }} archived={showArchived} onToggle={() => setActionSession(null)} renderSession={row} renderHeader={props => <ProjectHeader {...props} />} />
+        </SidebarSection>
+        <SidebarSection section="recent" label={showArchived ? '已归档最近' : '最近'} open={recentOpen} onToggle={() => toggleSearchSection('recent')}
+          status={!showArchived && recentActivity && <Activity status={recentActivity} />}
+          action={!showArchived && <Hint label="新聊天"><button type="button" className="cmd-sidebar-section-action cmd-recent-new-chat" aria-label="最近新聊天" onClick={() => { if (!recentOpen) toggleSearchSection('recent'); void newLocalSession(); }}><UIIcon name="plus" size={16} /></button></Hint>}>
+          <div className="cmd-recents" data-transition={archivePhase}>{recents.map(row)}{navigation.remote.map(device => <ResourceDeviceState key={device.id} navigation={navigation} device={device} kind="recent" hideEmpty />)}{recentLoaded && !recents.length && <p className="cmd-sidebar-empty">{query ? '没有找到对话' : showArchived ? '暂无归档对话' : '暂无最近对话'}</p>}</div>
+        </SidebarSection>
+      </WorkbenchSections>
     </div>}
+    {contentMounted.current && <>
+    {modules.superagent && <div id="cmd-sidebar-collaboration" className="cmd-sidebar-deck" role="tabpanel" aria-labelledby="cmd-sidebar-mode-collaboration" hidden={!collaboration || !wide} aria-hidden={!collaboration} inert={!collaboration} data-active={!!collaboration}>
+      <header className="cmd-sidebar-header">
+        <input className="cmd-search" placeholder="搜索 BOT" aria-label="搜索 BOT 名称" value={botFilter} onChange={event => setBotFilter(event.target.value)}
+          onKeyDown={event => { if (event.key === 'Escape') setBotFilter(''); }} />
+        {newAction}
+      </header>
+      <div className="cmd-sidebar-collaboration">
+      {botError && <ErrorLine message={botError} />}
+      <AssistantSidebarEntry ctx={host} active={inSuper} filter={botFilter} />
+      </div>
+    </div>}
+    </>}
     <SessionDevicePicker directory={parentSessionDevices || (remoteTarget ? null : sessionDevices)} onSelect={selectSessionDevice} />
     <ResourceStage target={remoteTarget} onClose={() => setRemoteTarget(null)} sessionDevices={sessionDevices} onSessionDevice={selectSessionDevice} />
     {addingProject && <ResourceCreationDialog navigation={modules.link ? navigation : { ...navigation, enabled: false }} api={api} onClose={() => setAddingProject(false)} onSelected={(project, device) => {
       setAddingProject(false);
+      changeSearch('');
+      setSections(value => ({ ...value, projects: true }));
       if (device.id === navigation.activeId) {
         void newLocalSession(project.id, true).catch(cause => setError(cause.message));
         void refresh().catch(cause => setError(current => current || connectionMessage(cause)));

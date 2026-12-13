@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { executionSessionProjection, findExecutionSessionOwner, superagentSessionInventory, attachExecutionSession } from '../src/execution-session.mjs';
-import { openExecutionSession } from '../client/execution-session-navigation.mjs';
-import { installResourceOpener } from '../../link/client/resource-navigation-store.mjs';
+import { executionSessionNavigation, openExecutionSession } from '../client/execution-session-navigation.mjs';
+import { readExecutionResource } from '../../link/client/resource-state.mjs';
 
 function fixture() {
   const task = { id: 'task-a', title: 'A 的任务', ownerHostId: 'host-a', status: 'running', mandate: {
@@ -10,7 +10,7 @@ function fixture() {
   const assignment = { id: 'assignment', taskId: task.id, fence: 1 };
   const run = { id: 'run-a', fence: 1, sessionId: 'same-session', state: 'running' };
   const remote = { ...task.mandate.execution, runId: run.id, executionId: 'execution-b', sessionId: run.sessionId,
-    phase: 'running', available: true, observed: { phase: 'running' }, observedAt: '2026-11-15T01:00:00Z' };
+    phase: 'running', sessionOwned: true, available: true, observed: { phase: 'running' }, observedAt: '2026-11-15T01:00:00Z' };
   const database = { ownerHostId: () => 'host-a', getTask: () => task, listTasks: () => [task],
     assignments: () => [assignment], runs: () => [run], remoteExecution: () => remote,
     runsForSession: id => id === run.sessionId ? [{ ...run, assignmentId: assignment.id }] : [],
@@ -47,29 +47,27 @@ test('prepared remote tasks retain their location before a session or first obse
   assert.equal(executionSessionProjection(f.database, f.task.id).deviceId, 'b');
 });
 
-test('remote navigation validates current device identity and opens only the shared readonly resource entry', async t => {
+test('remote navigation reads the exact readonly session through the current paired workbench and returns to its task', async t => {
   const f = fixture(), calls = [], originalLocation = globalThis.location, originalDocument = globalThis.document;
   globalThis.location = { origin: 'http://127.0.0.1:17880' };
-  globalThis.document = new EventTarget();
+  globalThis.document = { baseURI: 'http://127.0.0.1:17880/link/workbench/' };
+  globalThis.__DSH_LINK_RESOURCES__ = true;
   t.after(() => { if (originalLocation === undefined) delete globalThis.location; else globalThis.location = originalLocation; });
   t.after(() => { if (originalDocument === undefined) delete globalThis.document; else globalThis.document = originalDocument; });
-  const device = { id: 'b', hostId: 'host-b', authorizationId: 'auth-b', name: 'B', kind: 'remote' };
-  t.mock.method(globalThis, 'fetch', async (_url, options) => {
-    calls.push(JSON.parse(options.body)); return new Response(JSON.stringify({ devices: [device] }), { headers: { 'content-type': 'application/json' } });
+  t.after(() => { delete globalThis.__DSH_LINK_RESOURCES__; executionSessionNavigation.close(); });
+  const response = { hostId: 'host-b', sessionId: 'same-session', messages: [{ id: '1', role: 'assistant', text: 'from B' }] };
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push([url.pathname, JSON.parse(options.body)]); return Response.json(response);
   });
-  const stop = installResourceOpener((device, resource, onReturn) => calls.push({ device, resource, onReturn })); t.after(stop);
   const ctx = { sessions: { refresh: () => assert.fail('must not refresh A catalog') },
     uiWorkspace: { openSession: () => assert.fail('must not open A same-name session') } };
-  await openExecutionSession(ctx, executionSessionProjection(f.database, f.task.id));
-  assert.equal(calls[0].action, 'devices');
-  assert.deepEqual(calls[1].resource, { kind: 'sessions', resourceId: 'same-session',
-    ownerTask: { taskId: 'task-a', ownerHostId: 'host-a', executionId: 'execution-b' } });
-  let returnedTask;
-  document.addEventListener('benchgo:assistant-open-task', event => { returnedTask = event.detail; });
-  calls[1].onReturn(); assert.equal(returnedTask, 'task-a');
-  device.authorizationId = 'rebound';
-  await assert.rejects(openExecutionSession(ctx, executionSessionProjection(f.database, f.task.id)), /身份或授权已变化/);
-  assert.equal(calls.length, 3, 'identity change does not navigate or fall back to A');
-  stop();
-  await assert.rejects(openExecutionSession(ctx, executionSessionProjection(f.database, f.task.id)), /跨设备工作台入口不可用/);
+  let returned = false;
+  await openExecutionSession(ctx, executionSessionProjection(f.database, f.task.id), { onReturn: () => { returned = true; } });
+  const opened = executionSessionNavigation.getSnapshot();
+  assert.deepEqual(await readExecutionResource(opened), response);
+  assert.deepEqual(calls, [['/link/workbench/api/group-resources', { action: 'executionSession', deviceId: 'b', hostId: 'host-b', authorizationId: 'auth-b',
+    ownerHostId: 'host-a', taskId: 'task-a', executionId: 'execution-b', sessionId: 'same-session', native: false, parentOrigin: location.origin }]]);
+  opened.onReturn(); assert.equal(returned, true);
+  response.hostId = 'host-a';
+  await assert.rejects(readExecutionResource(opened), /不匹配的会话记录/);
 });

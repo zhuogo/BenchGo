@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
@@ -70,6 +71,17 @@ test('deployed sidebar runs without its npm source graph and serves real lazy as
     while (pending.length) await Promise.all(pending.splice(0));
     assert.equal(workbench.snapshot().sidebar.status, 'ready', JSON.stringify(warnings));
     assert.ok(upgrades.length > 0, 'Sidebar sockets must still be registered');
+    const git = (...args) => execFileSync('git', args, { cwd: workspace, stdio: 'pipe' });
+    git('init', '-q');
+    git('add', '--', 'fixture.txt');
+    await writeFile(join(workspace, 'fixture.txt'), 'Edited in the target workspace\n');
+    const gitStatus = await workbench.projectGit(workspace, { action: 'gitStatus' });
+    assert.equal(gitStatus.isRepo, true);
+    assert.equal(gitStatus.entries.find(entry => entry.path === 'fixture.txt')?.xy, 'AM');
+    const gitDiff = await workbench.projectGit(workspace, { action: 'gitDiff', repository: gitStatus.root, path: 'fixture.txt' });
+    assert.match(gitDiff.diff, /\+Edited in the target workspace/);
+    await assert.rejects(workbench.projectGit(workspace, { action: 'gitDiff', repository: temporary, path: 'fixture.txt' }), { code: 'NOT_FOUND' });
+    await writeFile(join(workspace, 'fixture.txt'), 'Before edit\n');
     server = createServer(async (request, response) => {
       try {
         const pathname = new URL(request.url, 'http://localhost').pathname;

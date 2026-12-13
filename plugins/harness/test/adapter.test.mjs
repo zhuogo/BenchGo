@@ -1,12 +1,13 @@
+import { detachedSession } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Context } from '@deepseek-ai/cordis';
 import LlmRuntime from '@deepseek-ai/dsh-llm';
-import { Session, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session';
+import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session';
 import { mountHarnessAdapter } from '../src/adapter.mjs';
 import { mediaResultFile, NATIVE_MEDIA_RESULT } from '../../media/shared/generation-result.mjs';
-import { encodeRouteModelId } from '../../base/src/picker-catalog.mjs';
+import { createPickerCatalog, encodeRouteModelId } from '../../base/src/picker-catalog.mjs';
 import { createSessionRoutes } from '../../base/src/session-routes.mjs';
 import { createRuntimeSettings } from '../../base/src/runtime-settings.mjs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -14,9 +15,16 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 
+function catalogFixture(rows) {
+  return {
+    models: async () => rows,
+    async model(tool, id) { return (await this.models(tool)).find(row => row.id === id); },
+  };
+}
+
 class Native extends EventEmitter {
   routeService = { async capture({ providerId, model }) { return { providerId, model }; } };
-  pickerCatalog = { async models() { return [{ provider: 'commander-codex', id: selectedApiModel, name: 'Real model', context: { contextWindow: 131072 }, inputModalities: ['text'] }]; } };
+  pickerCatalog = catalogFixture([{ provider: 'commander-codex', id: selectedApiModel, name: 'Real model', context: { contextWindow: 131072 }, inputModalities: ['text'] }]);
   providers = new Map([['codex', { config: {} }]]);
   records = [];
   sent = [];
@@ -69,7 +77,7 @@ function setup() {
 }
 test('provider route identity reaches native create and existing conversations cannot silently switch', async () => {
   const s = setup(), model = encodeRouteModelId('router/a', 'vendor/model');
-  s.native.pickerCatalog = { models: async () => [{ provider: 'commander-codex', id: model, name: 'Actual model', inputModalities: ['text'] }] };
+  s.native.pickerCatalog = catalogFixture([{ provider: 'commander-codex', id: model, name: 'Actual model', inputModalities: ['text'] }]);
   assert.deepEqual((await s.adapter.listModels('commander-codex')).map(row => row.id), [model]);
   await collect(s.adapter.stream({ ...request([human('one', 'hello')]), model }));
   assert.equal(s.native.records[0].model, 'vendor/model');
@@ -82,7 +90,7 @@ test('provider route identity reaches native create and existing conversations c
 });
 test('same tool and supplier can change models on its existing idle native conversation', async () => {
   const s = setup(), first = encodeRouteModelId('router/a', 'vendor/one'), second = encodeRouteModelId('router/a', 'vendor/two');
-  s.native.pickerCatalog = { models: async () => [first, second].map(id => ({ provider: 'commander-codex', id, name: id, inputModalities: ['text'] })) };
+  s.native.pickerCatalog = catalogFixture([first, second].map(id => ({ provider: 'commander-codex', id, name: id, inputModalities: ['text'] })));
   await collect(s.adapter.stream({ ...request([human('one', 'hello')]), model: first }));
   await collect(s.adapter.stream({ ...request([human('two', 'switch')]), model: second }));
   assert.equal(s.native.records.length, 1);
@@ -103,7 +111,7 @@ test('changing models and effort retains a complete reconnectable binding on the
   s.native.create = async options => create({ ...options, route: await routes.capture({ tool: options.provider, ...options.route }) });
   const first = encodeRouteModelId('router', 'vendor/one'), second = encodeRouteModelId('router', 'vendor/two');
   const reasoning = { defaultEffort: 'low', efforts: ['low', 'high'].map(id => ({ id, name: id })) };
-  s.native.pickerCatalog = { models: async () => [first, second].map(id => ({ id, provider: 'commander-codex', name: id, inputModalities: ['text'], reasoning })) };
+  s.native.pickerCatalog = catalogFixture([first, second].map(id => ({ id, provider: 'commander-codex', name: id, inputModalities: ['text'], reasoning })));
   await collect(s.adapter.stream({ ...request([human('one', 'hello')]), model: first }));
   const before = structuredClone(s.native.records[0].route);
   assert.equal(before.advancedConfig.config.model_reasoning_effort, 'low');
@@ -137,7 +145,7 @@ test('native adapters reject API effort IDs instead of silently ignoring a saved
   await s.dispose();
 });
 test('managed picker requires an explicit executable API route', async () => {
-  const s = setup(); s.native.pickerCatalog = { models: async () => [] };
+  const s = setup(); s.native.pickerCatalog = catalogFixture([]);
   await assert.rejects(collect(s.adapter.stream({ ...request([human('one', 'hello')]), model: 'native-default' })), /API 模型目录/);
   await assert.rejects(collect(s.adapter.stream({ ...request([human('one', 'hello')]), model: encodeRouteModelId('removed', 'model') })), /重新选择/);
   assert.equal(s.native.records.length, 0);
@@ -147,6 +155,33 @@ const human = (id, text) => ({ role: 'user', id, source: { kind: 'user' }, conte
 const selectedApiModel = encodeRouteModelId('test-api', 'real-model');
 const request = messages => ({ provider: 'commander-codex', model: selectedApiModel, sessionId: 'harness', messages });
 async function collect(stream) { const chunks = []; for await (const chunk of stream) chunks.push(chunk); return chunks; }
+
+test('the first native submission proceeds while another supplier catalog is blocked', { timeout: 3000 }, async t => {
+  const s = setup();
+  const slow = Promise.withResolvers(), slowStarted = Promise.withResolvers();
+  let selectedReads = 0;
+  t.after(() => { slow.resolve([]); return s.dispose(); });
+  s.native.pickerCatalog = createPickerCatalog({
+    installer: { list: async () => [{ id: 'codex', installed: true, chatSupported: true }] },
+    routeService: { supports: () => true },
+    providers: { list: async () => ['test-api', 'slow-api'].map(id => ({ id, authMode: 'api', configured: true, modelProtocol: 'responses' })) },
+    llm: { listModels: async id => {
+      if (id === 'slow-api') { slowStarted.resolve(); return slow.promise; }
+      selectedReads++;
+      return [{ id: 'real-model' }];
+    } },
+  });
+  const full = s.native.pickerCatalog.list();
+  await slowStarted.promise;
+  await s.adapter.resolveModel('commander-codex', selectedApiModel);
+  const readsBeforeSend = selectedReads;
+  await collect(s.adapter.stream(request([human('first', 'hello')])));
+  assert.equal(selectedReads, readsBeforeSend);
+  assert.deepEqual(s.native.sent, ['hello']);
+  assert.equal(s.native.records[0].route.model, 'real-model');
+  slow.resolve([]);
+  await full;
+});
 
 test('native providers and discovered models enter the official catalog without creating sessions', async () => {
   const s = setup();
@@ -178,9 +213,9 @@ test('official text stream forwards only durable human inputs and preserves nati
 });
 
 test('official native replay keeps the external media receipt and its original group', async t => {
-  const s = setup(), session = Session.create('harness', undefined, {
+  const s = setup(), session = detachedSession('harness', { header: {
     id: 'harness', version: SESSION_FORMAT_VERSION, cwd: process.cwd(), createdAt: 1, isSeeded: false,
-  });
+  } });
   t.after(s.dispose);
   s.ctx.agents.requireInitiator = () => ({ session });
   s.native.respond = false;

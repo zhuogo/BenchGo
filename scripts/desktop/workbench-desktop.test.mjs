@@ -35,7 +35,8 @@ test('desktop and CLI use the identical profile and preserve the installation id
     },
     waitForWorkbenchStop: async () => { events.push('stopped'); },
   };
-  const workbench = await beginDesktopWorkbench({ ...f, initialize: async options => {
+  const stages = [];
+  const workbench = await beginDesktopWorkbench({ ...f, mark: stage => stages.push(stage), initialize: async options => {
     events.push('enroll');
     assert.equal(options.profile, f.paths.profile);
     assert.equal((await shared.readWorkbenchLease({ home: f.home })).kind, 'desktop');
@@ -43,6 +44,7 @@ test('desktop and CLI use the identical profile and preserve the installation id
   } }, api);
   t.after(() => workbench.dispose());
   assert.deepEqual(events, ['graceful-stop', 'stopped', 'enroll', 'profile-guard']);
+  assert.deepEqual(stages, ['enrollment-lock-acquired', 'enrollment-runtime-checked', 'enrollment-plugin-ready', 'enrollment-profile-checked']);
   const current = await shared.readWorkbenchInstallation({ home: f.home });
   assert.equal(current.id, old.id); assert.equal(current.kind, 'desktop');
   assert.equal(current.profile, old.profile); assert.equal(current.runtime, f.runtime);

@@ -8,6 +8,7 @@ export function createChatScroll({ scroller, content, sessionKey, onChange, redu
   let following = true, unread = false, frame = null, animating = false, disposed = false;
   let anchor = null, previousTop = scroller.scrollTop, initialized = false;
   let latestUser = null, latestReply = null, lastTailKey = null, touchY = null;
+  let previousRows, reply, replyIndex;
   let published;
   const knownUsers = new Set();
   const floor = () => Math.max(0, scroller.scrollHeight - scroller.clientHeight);
@@ -46,7 +47,9 @@ export function createChatScroll({ scroller, content, sessionKey, onChange, redu
   }
   function restoreAnchor() {
     if (!anchor) return;
-    const row = elements().find(element => element.getAttribute('data-chat-key') === anchor.key);
+    const row = anchor.key && (typeof CSS === 'undefined'
+      ? elements().find(element => element.getAttribute('data-chat-key') === anchor.key)
+      : content.querySelector(`[data-chat-key="${CSS.escape(anchor.key)}"]`));
     scroller.scrollTop = row
       ? scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset
       : anchor.top;
@@ -56,7 +59,7 @@ export function createChatScroll({ scroller, content, sessionKey, onChange, redu
     following = true; unread = false;
     if (!smooth || reducedMotion() || Math.abs(floor() - scroller.scrollTop) < 1) {
       stopAnimation();
-      scroller.scrollTop = floor(); previousTop = scroller.scrollTop; capture(); emit(); save(); return;
+      scroller.scrollTop = floor(); previousTop = scroller.scrollTop; emit(); save(); return;
     }
     // One critically damped trajectory retains its velocity when the tail
     // grows. Text chunks never restart an ease-out from a fresh zero speed.
@@ -69,7 +72,7 @@ export function createChatScroll({ scroller, content, sessionKey, onChange, redu
       const destination = floor();
       if (reducedMotion() || destination <= scroller.scrollTop) {
         scroller.scrollTop = destination; previousTop = scroller.scrollTop;
-        animating = false; capture(); emit(); save(); return;
+        animating = false; emit(); save(); return;
       }
       const dt = previousTime === undefined ? 0 : Math.max(0, (time - previousTime) / 1000);
       const offset = position - destination, carry = velocity + FOLLOW_RATE * offset;
@@ -84,7 +87,7 @@ export function createChatScroll({ scroller, content, sessionKey, onChange, redu
       if (destination - position > .5 || Math.abs(velocity) > 3) frame = requestFrame(tick);
       else {
         scroller.scrollTop = destination; previousTop = scroller.scrollTop;
-        animating = false; capture(); emit(); save();
+        animating = false; emit(); save();
       }
     };
     frame = requestFrame(tick); emit();
@@ -104,7 +107,7 @@ export function createChatScroll({ scroller, content, sessionKey, onChange, redu
     if (!initialized || animating || disposed) return;
     if (following) { bottom(true); return; }
     restoreAnchor();
-    capture(); emit(); save();
+    emit(); save();
   }
   const wheel = event => { if (event.deltaY < 0 || animating) interrupt(); };
   const touchStart = event => { touchY = event.touches[0]?.clientY ?? null; if (animating) interrupt(); };
@@ -123,18 +126,23 @@ export function createChatScroll({ scroller, content, sessionKey, onChange, redu
   return {
     bottom, resize,
     holdPosition() { previousTop = scroller.scrollTop; interrupt(); },
-    update(rows) {
-      const users = rows.filter(row => row.role === 'user');
-      const user = users.at(-1);
-      const ids = row => [row?.rpcId && `rpc:${row.rpcId}`, Number.isFinite(row?.seq) && `seq:${row.seq}`, row?.key].filter(Boolean);
-      const currentUser = ids(user);
-      const previousTailIndex = rows.findIndex(row => row.key === lastTailKey);
-      const ownInput = initialized && user && rows.indexOf(user) >= previousTailIndex
-        && currentUser.every(id => !knownUsers.has(id)) && user.key !== latestUser;
-      for (const row of users) for (const id of ids(row)) knownUsers.add(id);
-      latestUser = user?.key;
-      const reply = rows.findLast(row => row.role === 'assistant');
-      const replySignature = reply ? `${reply.key}\0${reply.text || ''}` : null;
+    update(rows, liveRows) {
+      const changed = rows !== previousRows;
+      const previousTailIndex = changed ? rows.findIndex(row => row.key === lastTailKey) : rows.length - 1;
+      let ownInput = false;
+      if (changed) {
+        const ids = row => [row?.rpcId && `rpc:${row.rpcId}`, Number.isFinite(row?.seq) && `seq:${row.seq}`, row?.key].filter(Boolean);
+        const userIndex = rows.findLastIndex(row => row.role === 'user'), user = rows[userIndex];
+        ownInput = initialized && user && userIndex >= previousTailIndex
+          && ids(user).every(id => !knownUsers.has(id)) && user.key !== latestUser;
+        for (const row of rows) if (row.role === 'user') for (const id of ids(row)) knownUsers.add(id);
+        latestUser = user?.key;
+        replyIndex = rows.findLastIndex(row => row.role === 'assistant');
+        reply = rows[replyIndex];
+        previousRows = rows;
+      }
+      const currentReply = liveRows?.get(reply?.key) || reply;
+      const replySignature = currentReply ? `${currentReply.key}\0${currentReply.text || ''}` : null;
       if (!initialized) {
         initialized = true;
         const saved = positions.get(sessionKey);
@@ -142,8 +150,9 @@ export function createChatScroll({ scroller, content, sessionKey, onChange, redu
         else bottom();
       } else if (ownInput) bottom();
       else {
-        if (!following && replySignature !== latestReply && reply && rows.indexOf(reply) >= previousTailIndex) unread = true;
-        resize();
+        if (!following && replySignature !== latestReply && reply && replyIndex >= previousTailIndex) unread = true;
+        if (changed || (following && reducedMotion())) resize();
+        else emit();
       }
       latestReply = replySignature;
       lastTailKey = rows.at(-1)?.key;

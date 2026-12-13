@@ -25,7 +25,7 @@ const transform = filename => {
 
 test('model adoption never waits on external metadata and loading is explicit', async () => {
   const { contents } = await transform('ModelListEditor.tsx');
-  assert.match(contents, /const adoptPicked = \(\): void/);
+  assert.match(contents, /const adoptPicked = useCallback\(\(\): void/);
   assert.match(contents, /onChange\(\[\.\.\.keptRows, \.\.\.addedRows\]\)/);
   assert.match(contents, /listed\.has\(id\) && !isPicked\(id\)/);
   assert.match(contents, /disabled=\{emptiesList\}/);
@@ -50,7 +50,7 @@ test('provider picker adapts official add flow and leaves upstream file unchange
   assert(contents.includes('declared={row.entry.declared === true}'));
   assert(!contents.includes('<select\n'));
   assert.doesNotMatch(contents, /nativeOptions|nativeRows|nativeNamespace/);
-  assert(contents.includes('preset={selection.type === "custom" ? undefined : selection}'));
+  assert.match(contents, /preset=\{selection\.type === "custom" \? undefined : selection\.type === "routergo"/);
   assert(!contents.includes("t('customTag')"));
   assert(!contents.includes('<ModelOperations'));
   assert(contents.includes('setAddOpen(false)'));
@@ -112,10 +112,10 @@ test('model editors save through the official API configuration without a Harnes
     assert.doesNotMatch(contents, /useProviderHarness|ProviderHarnessField|harness\.save/);
     if (filename === 'ProviderEditor.tsx') {
       assert(contents.includes('<ProviderBrandIcon id={props.provider}'));
-      assert(contents.indexOf('await applyOnce()') < contents.indexOf('props.onClose(true)'));
+      assert.match(contents, /await applyOnce\(\)[\s\S]*?onClose\(true\)/);
     } else {
       assert(contents.includes('if (reasoningFailure !== undefined) { setFailure(reasoningFailure); return }'));
-      assert(contents.indexOf('await createOnce()') < contents.indexOf('props.onClose(true)'));
+      assert.match(contents, /await createOnce\(\)[\s\S]*?onClose\(true\)/);
     }
     assert.equal(await readFile(path, 'utf8'), original);
   }
@@ -139,11 +139,11 @@ async function componentHarness(filename) {
       return [values[id], next => { values[id] = typeof next === 'function' ? next(values[id]) : next; }];
     },
     useRef(initial) { const id = cursor++; return values[id] ??= { current: initial }; },
-    useMemo: compute => compute(), useEffect() {},
+    useCallback: callback => callback, useMemo: compute => compute(), useEffect() {}, useId: () => 'model-field',
   };
   const primitives = new Proxy({ useRowDragPreview: () => ({ start() {}, clear() { return true; } }) }, { get: (target, key) => target[key] ?? key });
-  const deepSeekModels = { modelDrafts: models => models || [], validateDeepSeekModels: () => undefined, formatCapacity: String, parseCapacity: Number, DeepSeekModelsEditor: 'DeepSeekModelsEditor' };
-  const jsx = (type, props) => ({ type, props });
+  const deepSeekModels = { modelDrafts: models => models || [], validateDeepSeekModels: () => undefined, modelRowFailures: models => models.map(() => new Map()), formatCapacity: String, parseCapacity: Number, DeepSeekModelsEditor: 'DeepSeekModelsEditor' };
+  const jsx = (type, props) => ['CatalogRow', 'ModelRowItem'].includes(type?.name) ? type(props) : { type, props };
   const module = { exports: {} };
   const { contents } = await transform(filename);
   const code = transformSync(contents, { loader: 'tsx', jsx: 'automatic', format: 'cjs' }).code;
@@ -170,12 +170,13 @@ async function componentHarness(filename) {
       if (id.endsWith('text-search/src/index.ts') || id.endsWith('text-search\\src\\index.ts')) return { TextSearchIndex };
       if (id.endsWith('protocol-rules.ts')) return protocolRules;
       if (id.endsWith('ModelReasoningEfforts.tsx')) return { ...reasoningEfforts.exports, ModelReasoningEfforts: 'ModelReasoningEfforts' };
+      if (id.endsWith('useInvalidFocus.ts')) return { useInvalidFocus: () => ({ current: null }) };
       if (id.endsWith('useModelRows.ts')) return { useModelRows(models) {
         const [expanded, setExpanded] = react.useState(new Set());
         return { rows: models.map((model, key) => ({ model, key, expanded: expanded.has(key), order: {}, editing: new Map() })),
           toggle(index) { setExpanded(current => { const next = new Set(current); if (!next.delete(index)) next.add(index); return next; }); },
           edit() {}, forget() {}, reset() {} };
-      } };
+      }, shownFailures: (_marked, failures) => failures };
       if (id.endsWith('provider-settings.jsx')) return { ProviderBrandIcon: 'ProviderBrandIcon', isRouterGo, routerGo };
       if (id.endsWith('routergo-account.mjs')) return routerGoAccount;
       if (id.endsWith('provider-templates.mjs')) return providerTemplates;
@@ -301,8 +302,7 @@ for (const filename of ['CustomProviderCard.tsx', 'ProviderEditor.tsx']) {
     for (const invalid of [{}, { high: '' }, { high: null }, { off: null }, { ultra: 'deep' }]) {
       pick(render(props), 'ModelListEditor').props.onChange([{ id: 'a', reasoningEfforts: invalid }]);
       const footer = pick(render(props), 'EditorFooter');
-      assert.equal(footer.props.submitDisabled, true);
-      footer.props.onSubmit(); // Prove the handler refuses even if a caller bypasses disabled.
+      footer.props.onSubmit(); // Alpha.4 reports field errors on a refused submit.
       await new Promise(resolve => setImmediate(resolve));
       assert.equal(writes.length, 0);
       assert.equal(closes.length, 0);
@@ -376,7 +376,9 @@ test('Gemini renders fixed protocol levels and writes only supported mappings', 
   assert.equal(pick(renderRow({ ...row.props, expanded: true }), 'ModelReasoningEfforts').props.levelsOnly, true);
 
   list.props.onChange([{ id: original.models[0].id, reasoningEfforts: { high: 'deep' } }]);
-  assert.equal(pick(render(props), 'EditorFooter').props.submitDisabled, true);
+  pick(render(props), 'EditorFooter').props.onSubmit();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(writes, []);
   list = pick(render(props), 'ModelListEditor');
   list.props.onChange([{ id: original.models[0].id, reasoningEfforts: { high: 'high' } }]);
   const footer = pick(render(props), 'EditorFooter');

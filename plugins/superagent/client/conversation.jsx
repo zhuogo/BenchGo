@@ -37,7 +37,7 @@ export const assistantConversationChildren = {
 function ModelSetupDock() {
   const onConfigureModel = useContext(HomeContext)?.onConfigureModel;
   if (!onConfigureModel) return null;
-  return <ModelSetupNotice className="ba-model-setup" icon={<UIIcon name="bulb" size={20} />}
+  return <ModelSetupNotice className="ba-model-setup"
     message="还没有给你的助手配置模型" actionLabel="配置模型" onAction={onConfigureModel} />;
 }
 
@@ -136,6 +136,7 @@ function PetConversationStatus({ home, session, chat, renderSlot, setError }) {
   }
   return <div className="ba-pet-chat"><style>{css}{activityCss}</style><div className="ba-chat-heading"><div className="ba-chat-identity"><Button variant="ghost" type="button" className="ba-chat-identity-link" aria-label={`查看${name}的身份`} onClick={() => { if (document.dispatchEvent(new Event('benchgo:assistant-open-identity', { cancelable: true }))) home.onOpenResources('resources'); }}><PetAvatar key={transient?.eventId || 'live'} pet={pet} src={petImageUrl(pet, document.baseURI, face)} size={36} action={action} expression={face} /><span>{name}</span></Button><ConversationActivity activity={activity} compact /></div>
     <div className="ba-chat-heading-actions">
+      {home.conversationPicker}
       {home.threadId === 'main' && home.history?.error && home.onClear && <Button variant="destructive" size="icon" className="ba-chat-clear" title="清理主聊天记录" disabled={clearing || session.running} aria-busy={clearing || undefined} onClick={clear}>
         <UIIcon name="trash" size={16} />
       </Button>}
@@ -143,14 +144,23 @@ function PetConversationStatus({ home, session, chat, renderSlot, setError }) {
     </div></div>{draft && <div className="ba-pet-chat-draft"><PetAvatar pet={draft.pet} src={draft.src} size={72} motion={false} /><div><strong>新形象预览</strong><p>应用后仍是同一个助手，记忆与会话保留。</p><div className="ba-pet-editor-actions"><Button variant="default" type="button" className="ba-primary" disabled={busy || session.running} onClick={apply}>{busy ? '应用中…' : '应用形象'}</Button><Button variant="ghost" type="button" className="ba-quiet" onClick={() => { petDesignIntent.request(home.threadId, 'refine'); }}>继续修改</Button><Button variant="ghost" type="button" className="ba-quiet" disabled={busy} onClick={discard}>取消预览</Button></div></div></div>}</div>;
 }
 
-function OfficialConversation({ useSession, useConversation, renderFactorySlot, renderSlot }) {
+function OfficialConversation({ useSession, useConversation, renderFactorySlot, renderSlot, inputActions, bindDraftPersistence, actions }) {
   const home = useContext(HomeContext);
+  // FixedChatView replaces the default view that normally binds the semantic
+  // draft writer. Execution views keep the default writer and its lifetime.
+  const customView = Boolean(home);
+  useLayoutEffect(() => {
+    if (!customView || !bindDraftPersistence) return;
+    const unbind = bindDraftPersistence(actions.setDraft);
+    inputActions.persistDraft();
+    return unbind;
+  }, [customView, inputActions, bindDraftPersistence, actions]);
   const [petError, setPetError] = useState('');
   const session = useSession(value => value);
   const conversation = useConversation(value => value);
   const active = conversation.activeTargets.size > 0
     || (!session.blank && !session.awaitingFirstTurn) || session.running;
-  if (session.openState === 'error') return <ChatConnectionState message="聊天暂未连接" onRetry={home?.reconnect} />;
+  if (session.openState === 'error') return <>{home?.conversationPicker && <div className="ba-picker-fallback">{home.conversationPicker}</div>}<ChatConnectionState message="聊天暂未连接" onRetry={home?.reconnect} /></>;
   const hero = false;
   const phase = !active && session.openState === 'loading' ? 'settling' : 'active';
   return <PetErrorContext.Provider value={petError}>{home && <PetConversationStatus home={home} session={session} chat={conversation.views?.get('chat')} renderSlot={renderSlot} setError={setPetError} />}{renderFactorySlot('conversation.content', { variant: 'main', phase, hero }, {
@@ -159,7 +169,7 @@ function OfficialConversation({ useSession, useConversation, renderFactorySlot, 
 }
 
 /** The official renderer supplies both props through the host's session child declaration. */
-export function AssistantConversation({ ctx, sessionId, SessionProvider, renderSlot, api, assistantName, assistantConfig, petExpression, onOpenResources, onOpenExecution, threadId, channel, history, onLoadEarlier, onRefresh, loadError, onRetryLoad, onDismissLoadError, onClear, clearPending = false, onConfigureModel, execution = false, active = true }) {
+export function AssistantConversation({ ctx, sessionId, SessionProvider, renderSlot, api, assistantName, assistantConfig, petExpression, onOpenResources, onOpenExecution, threadId, channel, history, onLoadEarlier, onRefresh, loadError, onRetryLoad, onDismissLoadError, onClear, clearPending = false, onConfigureModel, conversationPicker, execution = false, active = true }) {
   const [retained, setRetained] = useState(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -185,16 +195,16 @@ export function AssistantConversation({ ctx, sessionId, SessionProvider, renderS
   const reconnect = useCallback(() => setRetry(value => value + 1), []);
   const sessionStatus = sessionStatusSource(ctx);
   // Every consumer of this context re-renders when its value changes identity.
-  const home = useMemo(() => api ? { ctx, api, SessionProvider, renderSlot, assistantName, assistantConfig, petExpression, onOpenResources, onOpenExecution, threadId, channel, history, onLoadEarlier, onRefresh, reconnect, sessionStatus, sessionId, onClear, onConfigureModel } : null,
-    [ctx, api, SessionProvider, renderSlot, assistantName, assistantConfig, petExpression, onOpenResources, onOpenExecution, threadId, channel, history, onLoadEarlier, onRefresh, reconnect, sessionStatus, sessionId, onClear, onConfigureModel]);
+  const home = useMemo(() => api ? { ctx, api, SessionProvider, renderSlot, assistantName, assistantConfig, petExpression, onOpenResources, onOpenExecution, threadId, channel, history, onLoadEarlier, onRefresh, reconnect, sessionStatus, sessionId, onClear, onConfigureModel, conversationPicker } : null,
+    [ctx, api, SessionProvider, renderSlot, assistantName, assistantConfig, petExpression, onOpenResources, onOpenExecution, threadId, channel, history, onLoadEarlier, onRefresh, reconnect, sessionStatus, sessionId, onClear, onConfigureModel, conversationPicker]);
   const composerOptions = useMemo(() => ({
     submitMode: api && !channel ? 'steer' : undefined,
     loadError, onRetryLoad, onDismissLoadError,
   }), [api, channel, loadError, onRetryLoad, onDismissLoadError]);
   if (error) return execution
     ? <div className="ba-resource-initial"><ResourceState kind="error" title="执行会话暂未连接" description={error} actionLabel="重新连接" onAction={reconnect} /></div>
-    : <ChatConnectionState message="聊天暂未连接" onRetry={reconnect} />;
-  if (!retained || retained.sessionId !== sessionId) return <div className="ba-resource-initial"><ResourceState kind="loading" title={execution ? "正在连接执行会话" : "正在连接聊天"} /></div>;
+    : <>{conversationPicker && <div className="ba-picker-fallback">{conversationPicker}</div>}<ChatConnectionState message="聊天暂未连接" onRetry={reconnect} /></>;
+  if (!retained || retained.sessionId !== sessionId) return <>{conversationPicker && <div className="ba-picker-fallback">{conversationPicker}</div>}<div className="ba-resource-initial"><ResourceState kind="loading" title={execution ? "正在连接执行会话" : "正在连接聊天"} /></div></>;
   return <div className="ba-official-conversation" inert={clearPending} data-assistant-chat="" data-assistant-notebook={execution ? undefined : ''} style={{ display: 'flex', flex: '1 1 0', minHeight: 0, minWidth: 0, flexDirection: 'column' }}>
     <style>{notebookCss}</style>
     <SuperAgentSurfaceContext.Provider value={true}><HomeContext.Provider value={home}><ComposerContext.Provider value={composerOptions}><SessionProvider session={retained.reference}>
@@ -204,8 +214,11 @@ export function AssistantConversation({ ctx, sessionId, SessionProvider, renderS
 }
 
 export function mountAssistantConversation(ctx) {
+  const session = ctx.slots.entries('conversation.session')[0];
   ctx.effect(() => ctx.slots.inject(ASSISTANT_CONVERSATION_SLOT, () => ctx.slots.register({
     name: ASSISTANT_CONVERSATION_SLOT,
+    store: session?.store,
+    inject: session?.inject,
     children: workbenchSessionSurfaceChildren,
   }, OfficialConversation)));
   ctx.effect(() => ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({

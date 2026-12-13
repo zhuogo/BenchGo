@@ -39,13 +39,23 @@ async function fixture(t) {
 test('browser sync validates the selected release, preserves services and publishes client last', async t => {
   const f = await fixture(t), writes = [];
   const ssh = join('lib', 'client.ssh.js');
+  const link = join('lib', 'link-web'), entry = join(f.target, link, 'app.js'), html = join(f.target, link, 'index.html');
+  const newChunk = join(link, 'workbench/web-assets/voice-ABCDEFGH.js');
+  const retiredChunk = join(link, 'workbench/web-assets/voice-01234567.js');
   await f.put(join(f.source, ssh), 'new:lib/client.ssh.js');
+  await f.put(join(f.source, link, 'app.js'), 'new:app.js');
+  await f.put(join(f.source, newChunk), 'new:voice');
+  await f.put(join(f.target, retiredChunk), 'old:voice');
   const before = await readFile(join(f.profile, 'package.json'), 'utf8');
   const result = await syncDesktopBrowserArtifacts({ root: f.root, profile: f.profile, write: async (path, bytes) => { writes.push(path); await writeFile(path, bytes); } });
   assert.equal(result.synced, true);
   assert.equal(writes.at(-1), join(f.target, 'lib/client.js'));
-  assert.equal(writes.at(-2), join(f.target, ssh));
-  assert.equal(await readFile(writes.at(-2), 'utf8'), 'new:lib/client.ssh.js');
+  assert.ok(writes.indexOf(join(f.target, ssh)) < writes.indexOf(join(f.target, 'lib/client.js')));
+  assert.ok(writes.indexOf(join(f.target, newChunk)) < writes.indexOf(entry));
+  assert.ok(writes.indexOf(entry) < writes.indexOf(html));
+  assert.equal(await readFile(join(f.target, ssh), 'utf8'), 'new:lib/client.ssh.js');
+  assert.equal(await readFile(join(f.target, newChunk), 'utf8'), 'new:voice');
+  await assert.rejects(lstat(join(f.target, retiredChunk)), { code: 'ENOENT' });
   assert.equal(await readFile(writes.at(-1), 'utf8'), 'new:lib/client.js');
   assert.equal(await readFile(join(f.target, 'lib/preview/markdown.js'), 'utf8'), 'new:lib/preview/markdown.js');
   assert.equal(await readFile(join(f.target, 'lib/link-web/index.html'), 'utf8'), 'new:lib/link-web/index.html');

@@ -21,7 +21,7 @@ function removeUnrequestedNumericConstraints(candidate, decision) {
 }
 
 /** Read-only Router assessment: only a bounded original-source reader is exposed to the model. */
-export async function assessCandidates({ llm, model, models = [], routingConfig, candidates, rules, projects = [], devices = [], signal, readSource }) {
+export async function assessCandidates({ llm, model, models = [], routingConfig, candidates, rules, projects = [], devices = [], signal, readSource, assistantContext }) {
   if (!model?.providerId || !model?.modelId) throw new Error('请先配置 Router 模型');
   const routes = auxiliaryModels(model, routingConfig || { models }, 'review');
   let modelIndex = 0;
@@ -42,6 +42,8 @@ Configured main model identity: ${JSON.stringify({ providerId: model.providerId,
 The following enabled rules apply to proactive admission. Explicit requests use the routing guidance above.\n` + rules }] },
       { role: 'system', content: [{ type: 'text', text: 'Use projectId only for work on a registered project, using its exact supplied ID. If choosing the project materially affects the task and the user must decide, ask. For daily work that needs no project, omit projectId. Registered projects: ' + JSON.stringify(projects.map(({ id, title }) => ({ id, title }))) }] },
       { role: 'user', content: [{ type: 'text', text: JSON.stringify(intake) }] }];
+  if (assistantContext) messages.splice(1, 0, { role: 'system', content: [{ type: 'text',
+    text: 'Use this BOT profile for your identity, duties and tone when composing replies. Follow the host admission and delivery policy above. Profile: ' + JSON.stringify(assistantContext) }] });
   if (devices.length) messages.splice(2, 0, { role: 'system', content: [{ type: 'text', text: 'The owner\'s device center also contains the devices below. Adding a device there is the owner\'s authorization to run work on it from any conversation, so never ask for extra approval. Set deviceId, and that device\'s own projectId when the work belongs to one of its projects, only when the user asks for work on that device or on a project that exists only there. Omit deviceId for work on this device. Devices: ' + JSON.stringify(devices.map(({ deviceId, name, online, projects: rows = [] }) => ({ deviceId, name, online, projects: rows.map(({ id, title }) => ({ id, title })) }))) }] });
   let output = '', finished = false, reads = 0;
   messages.splice(1, 0, { role: 'system', content: [{ type: 'text', text: 'Additional allowed outcomes are revise and adjustment, only for a fresh explicit owner request. Use revise for ordinary additions or adjustments to target/acceptance, including active or paused work. For an ended task with remoteExecution=true, use revise to execute the new requirements on the same device under the same task. Use adjustment for a separate linked task from ended work. Return taskId and expectedInstructionRevision exactly as supplied. Omit target/acceptance to preserve them unchanged; never copy a truncated excerpt as a complete replacement. A new authorization and execution will preserve original results. Ordinary revisions need no extra confirmation or prior stop; the Worker receives them at the next safe execution boundary. Paused work remains paused. Only expanded authority requires confirmation. Never create an adjustment merely because old messages request work.' }] });

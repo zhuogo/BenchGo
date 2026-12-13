@@ -2,6 +2,7 @@ import { access, cp, mkdir, readFile, readdir, stat, writeFile, realpath, lstat,
 import { isAbsolute, join, dirname, relative, resolve, sep } from 'node:path';
 import { releaseBundleName } from '../../plugins/base/shared/plugin-install.mjs';
 import { createRequire } from 'node:module';
+import { sharedPackage } from './plugin-bundle.mjs';
 
 async function findPackage(name, from, { optional = false } = {}) {
   for (let current = from; ; current = dirname(current)) {
@@ -18,8 +19,6 @@ const inside = (root, path) => {
   const child = relative(root, path);
   return child !== '..' && !child.startsWith(`..${sep}`) && !isAbsolute(child);
 };
-// Match release packaging: these pure utility libraries may keep private versions.
-const sharedPackage = name => name.startsWith('@deepseek-ai/') && !['@deepseek-ai/schemastery', '@deepseek-ai/cosmokit'].includes(name);
 const infoAt = path => lstat(path).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
 
 async function checkedPath(root, path, allowLeafLink = false) {

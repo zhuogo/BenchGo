@@ -1,6 +1,7 @@
+import { detachedSession } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Session, SessionId } from '@deepseek-ai/dsh-session';
+import { SessionId } from '@deepseek-ai/dsh-session';
 import { createAssistantOrchestrationStore } from '../src/orchestration-store.mjs';
 import { installWorkerVault } from '../src/worker-vault.mjs';
 import { createVault } from '../../base/src/vault.mjs';
@@ -15,7 +16,7 @@ async function fixture(t, { approve } = {}) {
   const [assignment] = database.claimAssignments('worker', { validateMandate: () => true });
   const run = database.prepareRun(assignment.id, { owner: assignment.owner, fence: assignment.fence, sessionId: 'worker-session', directory: '/isolated' });
   database.updateRun(run.id, { owner: assignment.owner, fence: assignment.fence, state: 'submitted' });
-  const session = Session.create(SessionId('worker-session')), agent = { id: 'worker-session', session };
+  const session = detachedSession(SessionId('worker-session')), agent = { id: 'worker-session', session };
   const vault = createVault({ credentials: { readRecord: async key => structuredClone(records.get(key)), modifyRecord: async (key, fn) => { const next = await fn(structuredClone(records.get(key))); records.set(key, next); return structuredClone(next); } } });
   t.after(() => { vault.dispose(); database.close(); });
   const { entry } = await vault.save({ address: 'Private API', credentials: [{ name: '密钥', value: 'VERY_PRIVATE_KEY' }] });

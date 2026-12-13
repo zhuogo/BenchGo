@@ -38,7 +38,7 @@ export function sendWorkbenchTheme(frame, url, theme = readHostTheme()) {
   frame?.contentWindow?.postMessage({ type: 'dsh-devices:theme', theme }, new URL(url).origin);
 }
 
-/** The remote presenter can reapply its saved preference after the shell boots. */
+/** Follow the embedding page until the remote presenter supplies a fixed palette. */
 export function inheritWorkbenchTheme(host = globalThis) {
   if (!host.parent || host.parent === host) return;
   const params = new URLSearchParams(host.location.hash.slice(1));
@@ -47,6 +47,15 @@ export function inheritWorkbenchTheme(host = globalThis) {
   if (!origin || !theme) return;
   const { document } = host, root = document.documentElement;
   const apply = () => {
+    const fixedTheme = scheme(root.getAttribute('data-ds-theme-source'));
+    if (fixedTheme) {
+      if (root.hasAttribute('data-dsh-workbench-theme')) {
+        // The boot script publishes the saved preference before the presenter sets the inline scheme.
+        root.style.colorScheme = fixedTheme;
+        root.removeAttribute('data-dsh-workbench-theme');
+      }
+      return;
+    }
     if (root.style.colorScheme !== theme) root.style.colorScheme = theme;
     if (root.getAttribute('data-dsh-workbench-theme') !== theme) root.setAttribute('data-dsh-workbench-theme', theme);
     const body = document.body;
@@ -56,7 +65,7 @@ export function inheritWorkbenchTheme(host = globalThis) {
   style.textContent = 'html[data-dsh-workbench-theme] body{background-color:var(--dsw-alias-bg-base,var(--dsh-boot-bg))}html[data-dsh-workbench-theme=light] body{--dsh-boot-bg:#fff}html[data-dsh-workbench-theme=dark] body{--dsh-boot-bg:#151517}';
   document.head.append(style);
   const observer = new host.MutationObserver(apply);
-  observer.observe(root, { attributes: true, attributeFilter: ['style'] });
+  observer.observe(root, { attributes: true, attributeFilter: ['style', 'data-ds-theme-source'] });
   const watchBody = () => {
     observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] });
     apply();

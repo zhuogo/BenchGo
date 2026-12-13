@@ -3,11 +3,12 @@ import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DEFAULT_UPDATE_CONFIG, normalizeUpdateConfig, fetchVerifiedRelease, fetchVerifiedDownloadCatalog, fetchReleaseArtifact, fetchUpdateArtifact, fetchLatestDownloadCatalog, compareVersions, isNewerVersion, resolveUpdateUrl } from '../shared/update-feed.mjs';
-import { prepareRelease, activateRelease, getInstallState } from '../shared/plugin-install.mjs';
+import { prepareRelease, activateRelease, getInstallState, prunePluginReleases } from '../shared/plugin-install.mjs';
 import { extractServerUpdateSeed, selectServerArtifact } from '../shared/server-resources.mjs';
 import { assertSameOrigin } from '../shared/http.mjs';
 import { readLimited } from '../shared/http.mjs';
 import { managedServerRestart } from './server-restart.mjs';
+import { pluginChecks } from '../shared/harness-feed.mjs';
 
 const json = async path => JSON.parse(await readFile(path, 'utf8'));
 const conflict = message => Object.assign(new Error(message), { status: 409 });
@@ -341,6 +342,22 @@ export async function mountUpdates(ctx, commander, options = {}) {
   const appVersion = context?.name === 'desktop' ? await desktopApplicationVersion() : undefined;
   const directory = options.directory ?? commander?.store.directory;
   const serverRestart = context?.name === 'web' ? await managedServerRestart(context.dir) : undefined;
+  if (serverRestart && runtime) {
+    const retention = new AbortController();
+    let timer;
+    ctx.on('webserver/entry-url', () => {
+      if (timer) return;
+      timer = setTimeout(async () => {
+        try {
+          const receipt = await json(serverRestart.receiptPath).catch(() => null);
+          await prunePluginReleases({ profile: context.dir, runtime, runningVersion: pkg.version,
+            protectedVersions: receipt?.target === pkg.version ? [receipt.previous] : [], signal: retention.signal });
+        } catch (error) { ctx.logger?.warn?.('BenchGo 插件版本回收将在下次启动时重试', error); }
+      }, 10_000);
+      timer.unref();
+    });
+    ctx.effect(() => () => { clearTimeout(timer); retention.abort(); });
+  }
   const restartAdmission = serverRestart && ctx.get('benchgo')?.restartAdmission;
   if (restartAdmission) ctx.on('connection/request', async (request, response, next) => {
     if (['GET', 'HEAD'].includes(request.method) || new URL(request.url, 'http://localhost').pathname === '/api/commander/updates') return next();
@@ -350,7 +367,9 @@ export async function mountUpdates(ctx, commander, options = {}) {
       response.writeHead(503, { 'retry-after': '5' }); response.end();
     }
   });
-  const service = await createUpdates({ directory, profile: context?.dir, runtime, installation: context?.name === 'desktop' ? 'desktop' : 'server', version: pkg.version, releaseVersion: pkg.benchgo?.releaseVersion, engineVersion, appVersion,
+  const service = pkg.benchgo?.standalone
+    ? pluginChecks(pkg.version, engineVersion, await readFile(new URL('../shared/update-public-key.pem', import.meta.url)))
+    : await createUpdates({ directory, profile: context?.dir, runtime, installation: context?.name === 'desktop' ? 'desktop' : 'server', version: pkg.version, releaseVersion: pkg.benchgo?.releaseVersion, engineVersion, appVersion,
     restartServer: serverRestart?.request, restartAdmission, restartFile: serverRestart?.receiptPath, instanceId: serverRestart ? process.env.INVOCATION_ID : undefined,
     serverReadiness: () => ({ workbench: !!ctx.get('commander'), assistant: !!ctx.get('assistant') }),
     isBusy: () => {

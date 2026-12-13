@@ -8,6 +8,7 @@ export function defaultWorkbench(host = globalThis) {
 
 export function saveDefaultWorkbench(device, host = globalThis) {
   try {
+    if (device.kind !== 'local' && (device.groupMember || device.groupAsset)) return false;
     if (device.kind === 'local') host.localStorage.removeItem(defaultKey);
     else host.localStorage.setItem(defaultKey, device.hostId || device.id);
     return true;
@@ -16,7 +17,8 @@ export function saveDefaultWorkbench(device, host = globalThis) {
 
 export function defaultWorkbenchDevice(devices, identity) {
   if (!identity) return undefined;
-  return devices.find(device => device.id === identity) ?? devices.find(device => device.hostId === identity);
+  const independent = devices.filter(device => !device.groupMember && !device.groupAsset);
+  return independent.find(device => device.id === identity) ?? independent.find(device => device.hostId === identity);
 }
 
 export function deviceSwitchItems(devices) {
@@ -25,6 +27,13 @@ export function deviceSwitchItems(devices) {
   const seen = new Set([local.id]);
   const remote = rows.filter(item => item.kind !== 'local' && !(item.groupAsset && item.kind === 'ssh' && !item.hostId) && !seen.has(item.id) && seen.add(item.id));
   return [{ ...local, name: labelOf(local.name) || '本机' }, ...remote.map(item => ({ ...item, name: labelOf(item.name) }))];
+}
+
+export function setWorkbenchActive(document, active) {
+  const root = document?.documentElement;
+  if (!root || root.hasAttribute('data-benchgo-workbench-inactive') === !active) return;
+  root.toggleAttribute('data-benchgo-workbench-inactive', !active);
+  document.dispatchEvent(new Event('benchgo:workbench-visibility'));
 }
 
 /** Embedded workbenches receive public device labels, never owner credentials. */
@@ -44,20 +53,23 @@ export function connectDeviceSwitch({ host = globalThis, onChange = () => {}, on
     } catch { return; }
     origin = event.origin;
     desktopSidebar = event.data.desktopSidebar === true;
-    if (desktopSidebar && onSidebarToggle) host.document?.documentElement?.setAttribute('data-benchgo-device-parent', origin);
+    setWorkbenchActive(host.document, event.data.workbenchActive !== false);
     onChange({ devices: deviceSwitchItems(event.data.devices), activeId: event.data.activeId, busy: event.data.busy, error: event.data.error, desktopSidebar });
   };
   host.addEventListener('message', receive); ready();
   return {
     select(deviceId) { if (origin) parent.postMessage({ type: 'benchgo:device-switch:select', deviceId }, origin); },
     sidebarState(collapsed) { if (origin && desktopSidebar && typeof collapsed === 'boolean') parent.postMessage({ type: 'benchgo:sidebar:state', collapsed }, origin); },
-    dispose() { host.removeEventListener('message', receive); if (desktopSidebar && onSidebarToggle) host.document?.documentElement?.removeAttribute('data-benchgo-device-parent'); },
+    dispose() {
+      host.removeEventListener('message', receive);
+      setWorkbenchActive(host.document, true);
+    },
   };
 }
 
 /** Only the mounted active frame can ask its owner to select a saved device. */
 export function deviceSwitchFrameMessage(event, frames) {
-  if (!['benchgo:device-switch:ready', 'benchgo:device-switch:select', 'benchgo:device-switch:resource', 'benchgo:resource:ready', 'benchgo:resource:opened', 'benchgo:sidebar:state'].includes(event.data?.type)) return null;
+  if (!['benchgo:device-switch:ready', 'benchgo:device-switch:select', 'benchgo:sidebar:state'].includes(event.data?.type)) return null;
   const frame = frames.find(item => item.window === event.source && new URL(item.url).origin === event.origin);
   return frame ? { id: frame.id, type: event.data.type, deviceId: event.data.deviceId, ...(event.data.type === 'benchgo:sidebar:state' ? { collapsed: event.data.collapsed } : {}) } : null;
 }

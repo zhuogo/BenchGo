@@ -13,7 +13,7 @@ const require = createRequire(new URL('../../../deepseek-harness/apps/web/packag
 const { chromium } = require('playwright');
 const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH || [chromium.executablePath(), 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
 
-test('sidebar keeps panel navigation below quick actions across rail, drawer and resource states', { skip: !executablePath }, async () => {
+test('sidebar keeps the activity rail and both list headings visible across layouts and states', { skip: !executablePath }, async () => {
   const result = await build({ stdin: { resolveDir: root, loader: 'jsx', contents: `
     import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
     import {SidebarRoot} from './deepseek-harness/packages/client/ui-sidebar/src/client/SidebarRoot.tsx';
@@ -27,7 +27,15 @@ test('sidebar keeps panel navigation below quick actions across rail, drawer and
         usePanels={select=>select(panels)} useEntryPins={select=>select([])} useEntryActions={select=>select(false)} useRemoteAccess={()=>true}
         useShortcuts={select=>select([])} usePanelInfo={select=>select({activePanelId:active})} t={key=>key}
         renderSlot={(name,props={},options={})=>name==='sidebar.panellist'?<UIIcon name={options.only} size={props.size} selected={props.active}/>:name==='sidebar.workspaces'?
-          <section className={'cmd-projects '+(props.wide?'':'cmd-narrow')}><nav className='cmd-sidebar-nav' aria-label='快捷工具栏'>{['连接','新对话','搜索'].map(label=><button aria-label={label} key={label}>{label.slice(0,1)}</button>)}</nav><div className='cmd-sidebar-navigation'>{props.panelNavigation}<div className='cmd-resource-scope'><button aria-label='显示范围' aria-haspopup='menu'><UIIcon name="filter" size={16}/><span className="cmd-resource-scope-label">显示</span></button></div></div>{props.wide&&<div className='cmd-sidebar-content'>{mode==='data'?Array.from({length:60},(_,i)=><p key={i}>会话 {i+1}</p>):<p role={mode==='error'?'alert':'status'}>{mode==='loading'?'正在加载':mode==='error'?'连接失败，请重试':'暂无对话'}</p>}</div>}</section>:
+          <section className={'cmd-projects cmd-sidebar-layout '+(props.wide?'':'cmd-narrow')}>
+            <div className='cmd-sidebar-rail'><div className='cmd-sidebar-navigation'>{props.panelNavigation}</div></div>
+            {props.wide&&<div className='cmd-sidebar-decks'><header className='cmd-sidebar-header'><button className='cmd-search-toggle'>搜索对话</button><button className='cmd-new-chat' aria-label='新对话'><UIIcon name='edit' size={16}/></button></header>
+              <div className='cmd-sidebar-deck'><div className='cmd-sidebar-content' data-recent-open='true'>
+                <div className='cmd-sidebar-scope'><div className='cmd-resource-scope'><button aria-label='显示范围' aria-haspopup='menu'><UIIcon name='filter' size={16}/><span className='cmd-resource-scope-label'>当前设备</span></button></div></div>
+                <div className='cmd-section-title'><button>项目</button></div><div id='cmd-project-section' className='cmd-section-body'>{mode==='data'?Array.from({length:60},(_,i)=><p key={i}>项目 {i+1}</p>):null}</div>
+                <div className='cmd-section-title cmd-recent-title'><button>最近</button></div><div id='cmd-recent-section' className='cmd-section-body'>{mode==='data'?Array.from({length:60},(_,i)=><p key={i}>会话 {i+1}</p>):<p role={mode==='error'?'alert':'status'}>{mode==='loading'?'正在加载':mode==='error'?'连接失败，请重试':'暂无对话'}</p>}</div>
+              </div></div></div>}
+          </section>:
           name==='sidebar.settings'?<button aria-label='设置'>设置</button>:null}/></div></>;
     }createRoot(document.getElementById('app')).render(<App/>);
   ` }, bundle: true, write: false, format: 'iife', jsx: 'automatic', outdir: join(root, 'artifacts/unused-sidebar-layout'),
@@ -49,27 +57,23 @@ test('sidebar keeps panel navigation below quick actions across rail, drawer and
         await page.locator(collapsed&&!drawer?'.cmd-projects.cmd-narrow':'.cmd-projects:not(.cmd-narrow)').waitFor();
         await page.getByRole('button',{name:'定时任务',exact:true}).waitFor().catch(async error=>{throw new Error(JSON.stringify({width,collapsed,mode,errors,body:await page.locator('body').innerText()}),{cause:error})});
         const geometry=await page.evaluate(()=>{
-          const quick=document.querySelector('.cmd-sidebar-nav'),panels=document.querySelector('.cmd-sidebar-panels'),footer=document.querySelector('[class*="_footArea"]');
-          const a=quick.getBoundingClientRect(),b=panels.getBoundingClientRect(),c=footer.getBoundingClientRect();
-          const buttons=[...panels.querySelectorAll('button'),document.querySelector('.cmd-resource-scope button')],rows=buttons.map(button=>{const r=button.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,center:r.y+r.height/2}});
-          return {quickBottom:a.bottom,panelTop:b.top,footerBottom:c.bottom,rows,labels:buttons.map(button=>button.getAttribute('aria-label')),overflow:document.documentElement.scrollWidth>innerWidth,ordered:!!(quick.compareDocumentPosition(panels)&Node.DOCUMENT_POSITION_FOLLOWING)};
+          const panels=document.querySelector('.cmd-sidebar-panels'),footer=document.querySelector('[class*="_footArea"]');
+          const rect=selector=>document.querySelector(selector)?.getBoundingClientRect().toJSON();
+          const rows=Array.from(panels.querySelectorAll('button'),button=>button.getBoundingClientRect().toJSON());
+          const project=document.querySelector('#cmd-project-section'),recent=document.querySelector('#cmd-recent-section');
+          if(project) project.scrollTop=200;
+          return {footerBottom:footer.getBoundingClientRect().bottom,rows,header:rect('.cmd-sidebar-header'),recentTitle:rect('.cmd-recent-title'),recentList:rect('#cmd-recent-section'),projectScroll:project?.scrollTop,recentScroll:recent?.scrollTop,overflow:document.documentElement.scrollWidth>innerWidth};
         });
-        assert(geometry.ordered && geometry.panelTop>=geometry.quickBottom,JSON.stringify({width,mode,geometry}));
         assert(!geometry.overflow);assert(geometry.footerBottom<=901);
-        assert.deepEqual(geometry.labels,['工具','定时任务','显示范围']);
+        assert(geometry.rows[0].bottom<=geometry.rows[1].top && geometry.rows[0].x===geometry.rows[1].x);
         for(const label of ['工具','定时任务'])assert.equal(await page.getByRole('button',{name:label,exact:true}).locator('.cmd-ui-icon svg').count(),2,'Panel entries must render their real Iconsax assets');
         if(!collapsed || drawer){
-          assert(Math.abs(geometry.rows[0].center-geometry.rows[1].center)<1,'工具与定时任务必须在同一行：'+JSON.stringify(geometry.rows));
-          assert(geometry.rows[0].right<=geometry.rows[1].left,'两个入口不可重叠');
-          assert(Math.abs(geometry.rows[1].center-geometry.rows[2].center)<1,'显示范围必须与工具、定时任务同行');
-          assert(geometry.rows[1].right<=geometry.rows[2].left,'显示范围不可与定时任务重叠');
-          const widths=geometry.rows.map(row=>row.right-row.left);
-          assert(widths[1]>widths[0]&&widths[0]>widths[2],'Schedule entry needs more room: '+JSON.stringify(widths));
-          assert.equal(await page.locator('.cmd-resource-scope-label').innerText(),'显示');
-          assert(await page.locator('.cmd-resource-scope-label').isVisible());
+          assert(geometry.rows.every(row=>row.right<=geometry.header.left));
+          assert(geometry.recentTitle.top>geometry.header.bottom&&geometry.recentList.height>32);
+          if(mode==='data')assert(geometry.projectScroll>0&&geometry.recentScroll===0,'Scrolling projects leaves Recent in place');
+          assert.equal(await page.locator('.cmd-resource-scope-label').innerText(),'当前设备');
         }else{
-          assert(geometry.rows[1].bottom<=geometry.rows[2].top,'收起后显示范围应位于面板入口下方');
-          assert.equal(await page.locator('.cmd-resource-scope-label').isVisible(),false);
+          assert.equal(geometry.header,undefined);
         }
         assert.equal(await page.getByRole('button',{name:'工作台',exact:true}).count(),0);
         if(!collapsed)await page.getByText(mode==='data'?'会话 1':mode==='loading'?'正在加载':mode==='error'?'连接失败，请重试':'暂无对话',{exact:true}).waitFor();

@@ -1,3 +1,4 @@
+import { enterSession, SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -9,7 +10,8 @@ const upstream = createRequire(new URL('../../../deepseek-harness/packages/core/
 const load = async name => import(pathToFileURL(upstream.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
 const { default: LlmRuntime, LlmAdapter, createUserMessage } = await load('@deepseek-ai/dsh-llm');
-const { default: SessionStore, SessionId, appendPluginRecord } = await load('@deepseek-ai/dsh-session');
+const { default: SessionStore, appendPluginRecord } = await load('@deepseek-ai/dsh-session-store');
+const { SessionId } = await load('@deepseek-ai/dsh-session');
 const { default: SessionProjections } = await load('@deepseek-ai/dsh-session-projection');
 const { default: SystemPrompt } = await load('@deepseek-ai/dsh-system-prompt');
 const { default: Tools } = await load('@deepseek-ai/dsh-tools');
@@ -29,11 +31,12 @@ test('真实官方会话摘要投影接收纯语音标题，不发送正式用�
     }
   }
   const ctx = new Context();
+  await ctx.plugin(SessionDataProvider);
   t.after(() => ctx.fiber.dispose());
   await ctx.plugin(LlmRuntime); await ctx.plugin(SessionStore); await ctx.plugin(SessionProjections);
   await ctx.sessionProjections.register(titleProjectionDefinition);
   const adapter = new TitleAdapter(); ctx.llm.registerAdapter(['voice-title-local'], adapter);
-  const session = ctx.sessions.create(SessionId('voice-title-integration'));
+  const session = enterSession(ctx, 'voice-title-integration');
   const bridge = createConversationBridge(ctx, { appendRecord: appendPluginRecord });
   t.after(() => bridge.dispose());
   assert.equal(ctx.sessionProjections.snapshot(session, ctx.sessionProjections.summaryKeys()).values.title, null);
@@ -68,6 +71,7 @@ test('真实 Cordis + 官方 AgentLoop/Session 运行有界任务交接与完成
     }
   }
   const ctx = new Context();
+  await ctx.plugin(SessionDataProvider);
   t.after(() => ctx.fiber.dispose());
   await ctx.plugin(LlmRuntime);
   await ctx.plugin(SessionStore);
@@ -76,7 +80,7 @@ test('真实 Cordis + 官方 AgentLoop/Session 运行有界任务交接与完成
   await ctx.plugin(Tools);
   await ctx.plugin(nativeExecutor);
   await ctx.plugin(Agents);
-  await ctx.plugin(AgentLoop, { agents: [] });
+  await ctx.plugin(AgentLoop);
   const adapter = new LocalAdapter();
   ctx.llm.registerAdapter(['local-test'], adapter);
   const agent = await ctx.agentLoop.create(SessionId('voice-integration'), { provider: 'local-test', model: 'opaque/model' });

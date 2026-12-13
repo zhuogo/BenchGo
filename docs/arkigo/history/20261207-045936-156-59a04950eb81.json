@@ -1,0 +1,51 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-07T04:59:36.156Z",
+  "by": "codex",
+  "reason": "完成工作台目的地切换和草稿保留的 Windows 验证",
+  "base": "917e92e618ef",
+  "result": "59a04950eb81",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.base.sidebar.check",
+      "fields": [
+        "verification.checkedAt",
+        "verification.evidence",
+        "verification.note",
+        "verification.status"
+      ],
+      "before": {
+        "id": "workbench.base.sidebar.check",
+        "type": "acceptance",
+        "title": "验证工作台侧栏与 Windows 活动栏",
+        "summary": "在真实工作台核对分区、会话、项目和原生窗口行为。",
+        "parent": "workbench.base.sidebar",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "打开 BenchGo Windows 工作台并有可选的本地测试项目目录"
+          ],
+          "then": [
+            "普通窗口中活动栏与窗口使用同色连续轮廓，两个凹形接缝外可看到并点击底层窗口。拖动只改变纵向位置，释放后保持位置并可跨进程恢复。",
+            "BOT、项目、最近按顺序独立展开和收起。项目标题在滚动时保留。仅全收起时标题紧排，搜索与标题在首屏分行。",
+            "资源范围、搜索、添加项目、主聊、旁聊和最近新建对话使用真实工作台流程。设备中心、扩展、定时服务和设置使用现有服务入口，活动栏提示支持鼠标和键盘。"
+          ],
+          "when": "在 Windows 隔离档案启动，切换页面、主题和窗口模式，并验证侧栏和活动栏。"
+        },
+        "verification": {
+          "checkedAt": "2026-12-07T04:37:10.568Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "artifacts/qa/workbench-destination-report.md"
+            }
+          ],
+          "note": "Windows 150% 隔离构建验证活动栏、全宽页面、快捷键、窄窗和草稿。报告保存同口径的首次及重复切换时间。",
+          "status": "failed"
+        }
+      }
+    }
+  ]
+}

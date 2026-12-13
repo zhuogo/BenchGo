@@ -5,22 +5,75 @@ import { resolveApprovalOrigins } from './execution-approval-origin.mjs';
 import { channelDefinition } from './channel-catalog.mjs';
 import { readAssessmentPolicy } from './assessment-policy.mjs';
 import { taskStopped } from './task-lifecycle.mjs';
-import { profileDocuments } from './profile-documents.mjs';
 import { resolveReplyFileSource } from './reply-file-source.mjs';
 import { managementOwner } from './management-http.mjs';
+import { createGroupBotDirectory, isGroupBotConnectionAction } from './group-bot-directory.mjs';
+
+const groupCommunications = {
+  groupBotCommunications: 'communications', openBotChannel: 'openChannel',
+  groupBotChannelHistory: 'channelHistory', groupBotChannelSend: 'channelSend',
+};
+const groupThreadOperations = new Map([['list', 'sideThreads'], ['create', 'createSide'], ['open', 'openSide'], ['archive', 'archiveSide']]);
 
 /** The owner-facing HTTP action table behind POST /api/commander/assistant. */
 export function createAssistantDispatch(runtime) {
-  const { ctx, store, shutdown, historySearch, readLedger, channelCredentials, database, goals, engine, feishu, feishuStream, channels, orchestrationRuntime,
-    executionSummaries, projectSchedules, pet, restartFeishu, evaluations, taskChanges, taskManagement, projectTasks, capabilities, management, state, personalChannelSources,
-    artifacts, auxiliary, systemFiles, skillProvider, workerArchive, sessionOwnership } = runtime;
+  const { ctx, store, shutdown, historySearch, readLedger, channelCredentials, database, goals, engine, channels, orchestrationRuntime,
+    executionSummaries, projectSchedules, pet, petForThread, evaluations, taskChanges, taskManagement, projectTasks, capabilities, management, state, personalChannelSources,
+    artifacts, auxiliary, systemFiles, skillProvider, workerArchive, sessionOwnership, groupTaskDirectory } = runtime;
+  const groupBots = engine?.groupBots ?? createGroupBotDirectory({ engine, link: () => ctx?.get?.('benchgoLink') });
   return async function dispatch(input, peer, { signal } = {}) {
     if (shutdown.signal.aborted) throw Object.assign(new Error('SuperAgent 已停用'), { status: 503, code: 'ASSISTANT_UNAVAILABLE' });
     const queryOptions = { signal: AbortSignal.any([shutdown.signal, signal].filter(Boolean)) };
     queryOptions.signal.throwIfAborted();
     const threadId = input.threadId ?? 'main';
+    const currentPet = () => petForThread?.(threadId) ?? pet;
+    async function connectionBot() {
+      if (input.botId === undefined && input.threadId === undefined) return store.bots.defaultId;
+      const bot = input.threadId === undefined
+        ? (await store.getState()).bots.find(item => item.id === input.botId)
+        : await store.bots.forThread(threadId);
+      if (!bot || input.botId !== undefined && input.botId !== bot.id) throw Object.assign(new Error('BOT 不在当前设备'), { status: 404 });
+      return bot.id;
+    }
     switch (input.action) {
-      case 'state': return state({ integrationTitles: input.integrationTitles === true });
+      case 'groupBotThreads': {
+        managementOwner(peer);
+        const op = groupThreadOperations.get(input.operation);
+        if (!op) throw Object.assign(new Error('未知 BOT 旁聊操作'), { status: 422 });
+        return groupBots.operate({ ...input, op }, queryOptions.signal);
+      }
+      case 'groupBotCommunications':
+      case 'openBotChannel':
+      case 'groupBotChannelHistory':
+      case 'groupBotChannelSend': {
+        managementOwner(peer);
+        return groupBots.operate({ ...input, op: groupCommunications[input.action] }, queryOptions.signal);
+      }
+      case 'groupBotConnection': {
+        managementOwner(peer);
+        if (!isGroupBotConnectionAction(input.connection?.action)) throw new Error('未知 BOT 渠道操作');
+        return groupBots.operate({ ...input, op: 'connection' }, queryOptions.signal);
+      }
+      case 'state': return state({ integrationTitles: input.integrationTitles === true, signal: queryOptions.signal });
+      case 'listBots': return (await groupBots.list(queryOptions.signal)).bots;
+      case 'groupBots': return groupBots.list(queryOptions.signal);
+      case 'createBot': return groupBots.create({ name: input.name });
+      case 'pinBot': return groupBots.operate({ ...input, op: 'pin' }, queryOptions.signal);
+      case 'openBot': return groupBots.operate({ ...input, op: 'open' }, queryOptions.signal);
+      case 'botDocument': {
+        managementOwner(peer);
+        return groupBots.operate({ ...input, op: 'document' }, queryOptions.signal);
+      }
+      case 'botModelCatalog':
+      case 'setBotModel': {
+        managementOwner(peer);
+        return groupBots.operate({ ...input, op: input.action === 'setBotModel' ? 'setModel' : 'modelCatalog' }, queryOptions.signal);
+      }
+      case 'groupBotHistory':
+      case 'groupBotSend': {
+        managementOwner(peer);
+        return groupBots.operate({ ...input, op: input.action === 'groupBotHistory' ? 'history' : 'send' }, queryOptions.signal);
+      }
       case 'workerArchiveInfo': {
         managementOwner(peer);
         return { worker: workerArchive.describe(input.sessionId, input.device) };
@@ -36,8 +89,9 @@ export function createAssistantDispatch(runtime) {
       case 'approvalOrigins': return resolveApprovalOrigins({ store, engine, input, peer,
         readPolicy: id => readAssessmentPolicy(store, ctx.workspaceRegistry, id) });
       case 'executionSessions': {
-        const [snapshot, records] = await Promise.all([store.getState(), ctx.sessionQuery.listSessions()]);
-        return { sessions: superagentSessionInventory({ state: snapshot, database: store.orchestration, records }).sessions };
+        const [snapshot, records] = await Promise.all([store.getState(), ctx.sessionQuery.listSessions(queryOptions.signal)]);
+        queryOptions.signal.throwIfAborted();
+        return { sessions: superagentSessionInventory({ state: snapshot, database: store.orchestration, records, taskId: input.taskId }).sessions };
       }
       case 'replyFileSource': {
         if (![input.sessionId, input.requestId].every(value => typeof value === 'string' && value.trim()
@@ -57,60 +111,63 @@ export function createAssistantDispatch(runtime) {
         return resolveReplyFileSource({ database: store.orchestration, state: snapshot, threadId,
           sessionId: input.sessionId, requestId: input.requestId, requestSource: source, resultIndex: input.resultIndex });
       }
-      case 'petCatalog': return pet.catalog();
-      case 'petUpload': return pet.upload(input);
-      case 'petUploadPackage': return pet.uploadPackage(input);
-      case 'petExportPackage': managementOwner(peer); return pet.exportPackage();
-      case 'petPreview': return pet.preview(input);
-      case 'petApply': return pet.apply(input);
-      case 'petRestore': return pet.restore(input);
-      case 'petDiscard': return pet.discard(input);
-      case 'petExpress': return pet.express(input);
-      case 'connections': return store.connections.read(input.channel);
+      case 'petCatalog': return (await currentPet()).catalog();
+      case 'petUpload': return (await currentPet()).upload(input);
+      case 'petUploadPackage': return (await currentPet()).uploadPackage(input);
+      case 'petExportPackage': managementOwner(peer); return (await currentPet()).exportPackage();
+      case 'petPreview': return (await currentPet()).preview(input);
+      case 'petApply': return (await currentPet()).apply(input);
+      case 'petRestore': return (await currentPet()).restore(input);
+      case 'petDiscard': return (await currentPet()).discard(input);
+      case 'petExpress': return (await currentPet()).express(input);
+      case 'connections': return store.connections.read(input.channel, await connectionBot());
       case 'connectionCatalog': {
-        const catalog = await channels.catalog(async () => ({ ...await feishu.status(), ...feishuStream.status(), connection: feishuStream.status(), callback: channels.callbackStatus('feishu') }));
+        const botId = await connectionBot(), catalog = await channels.catalog(botId);
         const channel = catalog.channels.find(item => item.id === 'feishu'), status = channel?.status;
         if (status?.enabled && !status.error && status.connection?.state === 'connected'
           && (status.connection.authenticated === true || status.authentication === 'verified')) {
-          channel.sourceNames = await feishu.sourceNames((await store.getState()).threads);
+          const row = store.connections.read('feishu', botId);
+          const threads = (await store.getState()).threads.filter(thread => (thread.botId || store.bots.defaultId) === botId);
+          channel.sourceNames = await channels.get('feishu', row.connectionId)?.sourceNames(threads);
         }
         if (peer?.principal?.kind === 'owner') for (const item of catalog.channels) {
           if (!item.capabilities?.personalScope || !item.status?.enabled) continue;
-          item.recentSources = personalChannelSources?.list(item.id, store.connections.read(item.id).revision) || [];
+          const row = store.connections.read(item.id, botId);
+          item.recentSources = personalChannelSources?.list(row.connectionId, row.revision) || [];
         }
         return catalog;
       }
-      case 'connectionStatus': {
-        if (input.channel && input.channel !== 'feishu') return channels.status(input.channel);
-        const connection = feishuStream.status();
-        return { ...await feishu.status(), events: connection.events, lastEventAt: connection.lastEventAt, connection, callback: channels.callbackStatus('feishu') };
-      }
+      case 'connectionStatus': return channels.status(input.channel || 'feishu', await connectionBot());
       case 'connectionVerify': {
-        const channel = input.channel || 'feishu', current = store.connections.read(channel);
-        const adapter = channel === 'feishu' ? feishu : await channels.ready(channel);
+        const botId = await connectionBot(), channel = input.channel || 'feishu', current = store.connections.read(channel, botId);
+        const adapter = await channels.ready(channel, botId);
         if (!adapter?.verify) throw new Error('此渠道不支持认证验证');
         const status = await adapter.verify();
-        if (store.connections.read(channel).revision !== current.revision) throw Object.assign(new Error('链接配置已更新，请重新验证'), { code: 'REVISION_CONFLICT' });
+        if (store.connections.read(channel, botId).revision !== current.revision) throw Object.assign(new Error('链接配置已更新，请重新验证'), { code: 'REVISION_CONFLICT' });
         if (channel !== 'feishu') return { ...current, status };
-        const saved = current.config.botOpenId === status.botOpenId ? current : store.connections.update({ botOpenId: status.botOpenId }, { revision: current.revision });
-        if (saved.config.enabled && ['stopped', 'failed'].includes(feishuStream.status().state)) restartFeishu();
-        const connection = feishuStream.status();
-        return { ...saved, status: { ...status, events: connection.events, lastEventAt: connection.lastEventAt, connection, callback: channels.callbackStatus('feishu') } };
+        const saved = current.config.botOpenId === status.botOpenId ? current : store.connections.update({ botOpenId: status.botOpenId }, { channel, botId, revision: current.revision });
+        if (saved !== current || saved.config.enabled && ['stopped', 'failed', 'error'].includes(status.connection?.state)) {
+          await channels.restart(channel, { botId, waitForConnection: false });
+        }
+        const latest = await channels.status(channel, botId);
+        return { ...saved, status: { ...latest, authentication: status.authentication, botOpenId: status.botOpenId, botName: status.botName } };
       }
-      case 'connectionConfigure': return management.patchConnection(input, peer);
+      case 'connectionConfigure': return management.patchConnection({ ...input, botId: await connectionBot() }, peer);
       case 'connectionCredential': {
         const channel = input.channel || 'feishu';
+        store.connections.read(channel, await connectionBot());
         if (!channelDefinition(channel).fields.some(field => field.key === input.field && field.key.endsWith('Ref'))) throw new Error('未知渠道凭据字段');
         return channelCredentials.save({ channel, field: input.field, secret: input.secret });
       }
       case 'connectionAction': {
         const principal = peer?.principal?.kind === 'owner'
           ? { ...peer.principal, id: 'desktop-owner' } : peer?.principal;
-        if (input.channel === 'feishu') {
-          if (input.operation === 'listChats') return feishu.listChats({ pageToken: input.pageToken });
+        const botId = await connectionBot(), channel = input.channel;
+        const adapter = await channels.ready(channel, botId);
+        if (channel === 'feishu') {
+          if (input.operation === 'listChats') return adapter?.listChats({ pageToken: input.pageToken });
           throw new Error('飞书不支持此操作');
         }
-        const channel = input.channel, adapter = await channels.ready(channel);
         if (!adapter) throw new Error('链接渠道不可用');
         if (typeof adapter.action === 'function') return adapter.action({ ...input, ownerAuthenticated: principal?.kind === 'owner' }, { principal });
         if (typeof adapter.operation === 'function') return adapter.operation(input, { principal });
@@ -118,6 +175,24 @@ export function createAssistantDispatch(runtime) {
       }
       case 'capabilities': return capabilities();
       case 'tasks': return { tasks: projectTasks(orchestrationRuntime.state({ newestFirst: true, archived: input.archived, taskId: input.taskId, limit: input.limit, offset: input.offset })) };
+      case 'groupTasks': {
+        managementOwner(peer);
+        return groupTaskDirectory.list(ctx.get?.('benchgoLink')?.taskScope?.(), queryOptions.signal);
+      }
+      case 'groupTaskDetail': {
+        managementOwner(peer);
+        return groupTaskDirectory.detail(ctx.get?.('benchgoLink')?.taskScope?.(), input, queryOptions.signal);
+      }
+      case 'groupTaskConversation': {
+        managementOwner(peer);
+        return groupTaskDirectory.conversation(ctx.get?.('benchgoLink')?.taskScope?.(), input, queryOptions.signal);
+      }
+      case 'groupTaskControl': {
+        managementOwner(peer);
+        const link = ctx.get?.('benchgoLink');
+        if (!link?.controlGroupTask) throw Object.assign(new Error('设备组工单服务尚不可用'), { status: 503 });
+        return link.controlGroupTask(input.hostId, { taskId: input.taskId, command: input.command, change: input.change }, queryOptions.signal);
+      }
       case 'executionSummaryActivity': return { config: executionSummaries.config,
         ...store.orchestration.auxiliaryActivities({ taskId: input.taskId, after: input.after, limit: input.limit }) };
       case 'taskUpdate': return taskManagement.update(input);
@@ -204,7 +279,7 @@ export function createAssistantDispatch(runtime) {
         return engine.resetMain();
       }
       case 'resetThread': return engine.resetThread(threadId);
-      case 'createThread': return engine.createThread({ title: input.title });
+      case 'createThread': return engine.createThread({ title: input.title, parentThreadId: threadId });
       case 'renameThread': return engine.updateThread(threadId, { title: input.title });
       case 'archiveThread': return engine.updateThread(threadId, { archived: input.archived ?? true }, { stopActivity: input.stopActivity === true });
       case 'archiveIntegrationThreads': return engine.archiveIntegrationThreads(input.threadIds, input.archived);
@@ -212,17 +287,18 @@ export function createAssistantDispatch(runtime) {
       case 'deleteThread': return engine.deleteThread(threadId);
       case 'deleteArchivedThreads': return engine.deleteArchivedThreads();
       case 'bringToMain': {
-        if (threadId === 'main' || typeof input.text !== 'string' || !input.text.trim()) throw new Error('请选择旁聊并填写摘要');
+        const bot = await store.bots.forThread(threadId);
+        if (threadId === bot.threadId || typeof input.text !== 'string' || !input.text.trim()) throw new Error('请选择旁聊并填写摘要');
         const thread = (await store.getState()).threads.find(row => row.id === threadId);
         if (!thread) throw new Error('旁聊不存在');
-        return engine.send({ threadId: 'main', text: `旁聊摘要（来源：${thread.title}，${threadId}）：\n${input.text}`, requestId: input.requestId });
+        return engine.send({ threadId: bot.threadId, text: `旁聊摘要（来源：${thread.title}，${threadId}）：\n${input.text}`, requestId: input.requestId });
       }
       case 'config': return management.patchAssistant(input, peer);
       case 'profileInfo': return store.profileInfo();
       case 'profileExport': return store.profileExport();
       case 'profileImport': return store.profileImport(input.bundle, { apply: input.apply === true, overwrite: input.overwrite === true, includeMemories: input.includeMemories !== false });
-      case 'profileDocuments': return profileDocuments(store, input, { kind: 'user', threadId });
-      case 'memorySearch': return { memories: await store.memory.search(input) };
+      case 'profileDocuments': return store.groupProfile.documents(input, { kind: 'user', threadId }, queryOptions.signal);
+      case 'memorySearch': return store.groupProfile.searchMemories(input, queryOptions.signal);
       case 'sessionSearch': return historySearch.search(input, queryOptions);
       case 'sessionHistory': return historySearch.history(input, queryOptions);
       case 'sessionList': return historySearch.sessions(input, queryOptions);
@@ -237,8 +313,9 @@ export function createAssistantDispatch(runtime) {
       case 'ownedSkillRestore':
         if (!skillProvider) throw new Error('当前未启用官方技能服务，无法恢复技能');
         return store.ownedSkills.restore(input.id, { revision: input.revision, snapshotSeq: input.snapshotSeq });
-      case 'memoryForget': return { removed: await store.memory.forget(input.id, { revision: input.revision }) };
-      case 'memoryLearning': return input.patch ? management.patchLearning(input, peer) : store.memory.learning();
+      case 'memoryForget':
+      case 'memoryDelete': return store.groupProfile.forgetMemory(input.id, { revision: input.revision }, { kind: 'user', threadId }, queryOptions.signal);
+      case 'memoryLearning': return input.patch ? management.patchLearning(input, peer) : store.groupProfile.learning(queryOptions.signal);
       case 'review': {
         if (input.op === 'enqueue') {
           if (input.kind !== 'learning') throw new Error('未知后台整理任务');
@@ -249,8 +326,7 @@ export function createAssistantDispatch(runtime) {
       case 'reviewClaim': return store.review.claim(input);
       case 'reviewComplete': return store.review.complete(input.id, input);
       case 'reviewFail': return store.review.fail(input.id, input);
-      case 'memorySave': return store.saveMemory({ ...input.memory, source: input.memory?.source ?? { kind: 'user', threadId } }, { revision: input.revision });
-      case 'memoryDelete': return { removed: await store.memory.forget(input.id, { revision: input.revision }) };
+      case 'memorySave': return store.saveMemory({ ...input.memory, source: { ...(input.memory?.source ?? { kind: 'user' }), threadId } }, { revision: input.revision }, queryOptions.signal);
       case 'artifacts': {
         return artifacts.list({ after: input.after, limit: input.limit, category: input.category });
       }

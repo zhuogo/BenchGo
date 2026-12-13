@@ -72,8 +72,9 @@ export function createOrchestrationRuntime({ ctx, store, feishu, channels, deliv
   // usable during preparation; a missing official dependency still rejects it.
   executionProgress.ready.catch(() => {});
   const readPolicy = threadId => readAssessmentPolicy(store, ctx.workspaceRegistry, threadId);
+  const getAdapter = (channel, id = channel) => channels?.get(channel, id) || (channel === 'feishu' && id === channel ? feishu : undefined);
   const directReplies = createDirectReplyDelivery({ database, readPolicy, signal: shutdown.signal, onDelivered: mirrorDelivered,
-    getAdapter: channel => channels?.get(channel) || (channel === 'feishu' ? feishu : null) });
+    getAdapter });
   const pendingDrafts = new Map();
   async function commitResult(result, { assignment, task, beforeCommit }) {
     if (beforeCommit) { try { await beforeCommit(); } catch { /* Lease renewal cannot discard an existing draft. */ } }
@@ -82,7 +83,7 @@ export function createOrchestrationRuntime({ ctx, store, feishu, channels, deliv
   }
   const executeTask = execute || createAssignmentExecutor({ ctx, database, workspaceRoot: join(store.paths.workspace, 'workers'), readPolicy,
     onTaskTitleChanged,
-    readSourceContext: input => input.source?.channel === 'feishu' ? feishu?.readContext?.(input) : undefined,
+    readSourceContext: input => getAdapter(input.source?.channel, input.source?.connectionId)?.readContext?.(input),
   });
   const remoteExecutor = createRemoteAssignmentExecutor({ ctx, database, readPolicy, commitResult, signal: shutdown.signal, now });
   const worker = createAssistantAssignmentWorker({
@@ -242,7 +243,7 @@ export function createOrchestrationRuntime({ ctx, store, feishu, channels, deliv
           finish: options => finishDelivery(delivery.id, { owner, ...options }), onDelivered: mirrorDelivered });
         continue;
       }
-      const adapter = channels?.get(payload.source?.channel) || (payload.source?.channel === 'feishu' ? feishu : null);
+      const adapter = getAdapter(payload.source?.channel, payload.source?.connectionId);
       if (!adapter?.send) {
         finishDelivery(delivery.id, { owner, error: '来源交付服务不可用', retryMs: 30000 });
         continue;
@@ -315,8 +316,7 @@ export function createOrchestrationRuntime({ ctx, store, feishu, channels, deliv
     const activationFailed = remote?.available === true && observed?.error?.code === 'TOOL_ACTIVATION_FAILED'
       && (phase === 'failed' || phase === 'uncertain' && observed.appliedInstructionRevision === 0);
     const activationFailure = '远端首次模型请求前加载工具失败';
-    const status = unavailable ? 'unknown' : phase === 'prepared' ? 'waiting' : phase === 'submitted' ? 'running'
-      : phase === 'paused' ? 'waiting' : phase;
+    const status = unavailable ? 'unknown' : ['prepared', 'submitted', 'verifying', 'paused'].includes(phase) ? 'waiting' : phase;
     const activities = { prepared: '正在准备远端执行', submitted: '远端已受理执行', running: '正在远端执行', waiting: '等待补充信息',
       paused: '远端执行已暂停', completed: '远端执行已结束', failed: '远端执行失败', cancelled: '远端执行已停止', uncertain: '远端执行状态待核实' };
     if (assignment.remoteStopDetached) {
@@ -337,7 +337,8 @@ export function createOrchestrationRuntime({ ctx, store, feishu, channels, deliv
     return { taskId: task.id, assignmentId: assignment.id, runId: run?.id || null, sessionId: run?.sessionId || null,
       fence: assignment.fence, instructionRevision: task.instructionRevision,
       appliedInstructionRevision: remote?.appliedInstructionRevision ?? remote?.observed?.appliedInstructionRevision ?? run?.instructionRevision ?? assignment.instructionRevision,
-      phase: unavailable ? 'unknown' : terminal ? 'finished' : phase === 'prepared' ? 'preparing' : ['waiting', 'paused'].includes(phase) ? 'waiting' : 'executing',
+      phase: unavailable ? 'unknown' : terminal ? 'finished' : ['prepared', 'submitted'].includes(phase) ? 'preparing'
+        : ['verifying', 'waiting', 'paused'].includes(phase) ? 'waiting' : 'executing',
       observed: !!remote?.observedAt && !unavailable, updatedAt: remote?.observedAt || run?.updatedAt || assignment.updatedAt,
       worker: { id: run?.sessionId || assignment.id, label: '主 Worker', status,
         activity: activity || (activationFailed ? activationFailure : unavailable ? activities.uncertain : activities[phase]),

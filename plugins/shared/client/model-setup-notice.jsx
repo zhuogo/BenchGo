@@ -1,4 +1,5 @@
 import React from 'react';
+import { UIIcon } from '../../base/client/iconsax.jsx';
 import { Button } from './ui/button.jsx';
 import css from './model-setup-notice.css';
 
@@ -17,5 +18,5 @@ export function ComposerNotice({ message, icon, actionLabel, actionAriaLabel, on
 }
 
 export function ModelSetupNotice(props) {
-  return <ComposerNotice {...props} />;
+  return <ComposerNotice icon={<UIIcon name="bulb" size={20} />} {...props} />;
 }

@@ -1,0 +1,113 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T08:26:44.409Z",
+  "by": "codex",
+  "reason": "记录普通会话发送期间的归属复用与浏览器验收",
+  "base": "1d63ea9136e6",
+  "result": "0c2b0cabf09f",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.session-role",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "workbench.session-role",
+        "type": "rule",
+        "title": "按会话核验归属",
+        "summary": "单会话归属查询复用索引和官方会话头，私有聊天在归属确认后开放对应入口。",
+        "parent": "workbench",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "按真实会话 ID 查询角色和执行记录，仅沿官方子会话父链追溯。客户端合并同会话请求，在当前连接内复用服务端确认的独立普通会话归属。发送、完成以及普通会话的模型、权限或预设变化保留原聊天。连接或会话归属依据变化后重新核验，迟到响应不得放开私有会话。",
+          "when": "打开、切换或在工作台会话发送消息。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/02-工作台与Agent/统一选择器.md"
+          },
+          {
+            "kind": "conversation",
+            "ref": "用户确认优化会话归属查询并移除旧查询路径。"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T16:00:36.640Z",
+              "hash": "663da06451c2691a284118990923603577fbc7989eec6c2429e743496cdddf01",
+              "path": "plugins/superagent/src/execution-session.mjs",
+              "symbol": "readSessionOwnership"
+            },
+            {
+              "checkedAt": "2026-11-29T16:00:36.640Z",
+              "hash": "fe218df92d274bd37029a4a1aea9f18ab8574c1b55b5a41264d240da915db6dc",
+              "path": "plugins/superagent/client/session-role-controls.mjs",
+              "symbol": "createSessionRoleDirectory"
+            },
+            {
+              "checkedAt": "2026-11-29T16:00:36.640Z",
+              "hash": "6b0e479ca9f62b37fad396e82c23439b679f1bcf270505be1b664e1d0fea940c",
+              "path": "plugins/superagent/client/session-role-controls.jsx",
+              "symbol": "mountSessionRoleControls"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.session-role-check",
+      "fields": [
+        "verification.checkedAt",
+        "verification.note"
+      ],
+      "before": {
+        "id": "workbench.session-role-check",
+        "type": "acceptance",
+        "title": "会话归属性能与隐私",
+        "summary": "普通会话只读取必要数据，历史执行和私有 Router 仍按可信归属进入对应界面。",
+        "parent": "workbench",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "then": [
+            "普通查询不枚举会话或任务。",
+            "历史父链和远端同名记录保持原有归属边界。",
+            "已确认的独立普通会话可立即重用，连接变化和错误时丢弃旧查询结果。",
+            "已确认的普通会话首条和后续发送、运行完成时，正文与输入框持续显示，期间无需额外查询归属。"
+          ],
+          "when": "打开、切回或重连后查看会话，以及普通会话发送消息时。"
+        },
+        "verification": {
+          "checkedAt": "2026-11-29T16:00:36.640Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/superagent/test/private-router-sessions.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/superagent/test/assistant-fetch-route.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/superagent/test/session-role-controls.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/superagent/test/session-role-controls-layout.test.mjs"
+            }
+          ],
+          "note": "定向回归覆盖历史角色、正式 Fetch 路由和浏览器角色保护。本机 Chromium、回环 HTTP 与 SQLite 基准使用 250 个任务，每组采样 30 次。500 和 5,000 条会话头下首次显示聊天框的 P95 分别为 7.6 和 7.2 毫秒，切回分别为 1.1 和 0.8 毫秒，且未发归属请求。会话头取自内存，安装版桌面的首次加载耗时待实测。",
+          "status": "passed"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-02T13:14:08.722Z",
+  "by": "codex",
+  "reason": "记录首装工具配置、浏览器发现和原生助手打包实现",
+  "base": "2dda97338bde",
+  "result": "9dbc1dc3334b",
+  "changes": [
+    {
+      "op": "update",
+      "id": "release.first-install-tools",
+      "fields": [
+        "body.constraint",
+        "implementation.evidence",
+        "implementation.status"
+      ],
+      "before": {
+        "id": "release.first-install-tools",
+        "type": "rule",
+        "title": "新安装默认启用操作工具",
+        "summary": "新档案默认启用 Browser Use 与持久终端，支持的桌面宿主另启用 Computer Use。",
+        "parent": "release",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "Browser Use 使用 Playwright MCP 的隔离 Chromium，持久终端使用官方组合包。原生 Windows 与 macOS 桌面启用官方 Computer Use，应用和系统权限沿用官方流程。升级和重装保留档案内的用户选择。",
+          "when": "首次创建 BenchGo 桌面或受管服务档案"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-02 用户确认全新安装默认启用 Browser Use、Computer Use 和持久终端，时间线按需开启。"
+          },
+          {
+            "kind": "file",
+            "ref": "deepseek-harness/docs/subsystems/browser-use.zh.md"
+          },
+          {
+            "kind": "file",
+            "ref": "deepseek-harness/packages/experimental/cua-bundle/README.zh.md"
+          },
+          {
+            "kind": "file",
+            "ref": "deepseek-harness/packages/experimental/terminal-bundle/README.zh.md"
+          }
+        ],
+        "implementation": {
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "release.first-install-tools-check",
+        "to": "release.first-install-tools",
+        "type": "verifies"
+      }
+    }
+  ]
+}

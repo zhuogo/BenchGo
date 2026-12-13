@@ -329,6 +329,12 @@
                 "type": "object",
                 "additionalProperties": true
               },
+              "groupBotThreads": {
+                "type": "object",
+                "description": "List side chats for one BOT, open or create an original session, or return an archive or restore receipt. The main chat and IM channel sessions are excluded from this action.",
+                "required": ["botId"],
+                "additionalProperties": true
+              },
               "deleteArchivedThreads": {
                 "type": "object",
                 "additionalProperties": true
@@ -1082,7 +1088,7 @@
               },
               "executionSessions": {
                 "type": "object",
-                "description": "Trusted same-origin authenticated owner peer only. All persisted Worker runs and verified official subagents, including historical and archived sessions. Ordinary forks are excluded.",
+                "description": "Trusted same-origin authenticated owner peer only. An optional taskId scopes the persisted Worker runs and verified official subagents to that task. Historical and archived sessions are included. Ordinary forks are excluded.",
                 "additionalProperties": true,
                 "properties": {
                   "sessions": {
@@ -2300,6 +2306,7 @@
               "goalGet",
               "goalList",
               "goalUpdate",
+              "groupBotThreads",
               "history",
               "ledgerRead",
               "memoryDelete",
@@ -2377,6 +2384,9 @@
           "threadId": {
             "type": "string"
           },
+          "botId": { "type": "string", "minLength": 1 },
+          "hostId": { "type": "string", "minLength": 1 },
+          "hostGeneration": { "type": "string", "minLength": 1 },
           "id": {
             "type": "string"
           },
@@ -2694,6 +2704,27 @@
         },
         "additionalProperties": true,
         "allOf": [
+          {
+            "if": { "properties": { "action": { "const": "groupBotThreads" } } },
+            "then": {
+              "required": ["botId", "operation"],
+              "properties": { "operation": { "enum": ["list", "create", "open", "archive"] } },
+              "allOf": [
+                {
+                  "if": { "properties": { "operation": { "enum": ["open", "archive"] } } },
+                  "then": { "required": ["threadId"] }
+                },
+                {
+                  "if": { "properties": { "operation": { "const": "archive" } } },
+                  "then": { "required": ["archived"] }
+                },
+                {
+                  "if": { "required": ["hostId"] },
+                  "then": { "required": ["hostGeneration"] }
+                }
+              ]
+            }
+          },
           {
             "if": {
               "required": ["channel"],

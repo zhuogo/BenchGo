@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -22,7 +23,7 @@ const load = name => import(pathToFileURL(requireHarness.resolve(name)).href);
 const loadPackage = (directory, name) => import(pathToFileURL(createRequire(new URL(`../../../deepseek-harness/packages/${directory}/package.json`, import.meta.url)).resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
 const { default: LlmRuntime, LlmAdapter } = await load('@deepseek-ai/dsh-llm');
-const modules = await Promise.all(['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(load));
+const modules = await Promise.all(['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(load));
 const { default: Compaction } = await loadPackage('compaction/compaction-basic', '@deepseek-ai/dsh-compaction-basic');
 const { default: TokenMeter } = await loadPackage('llm/token-meter', '@deepseek-ai/dsh-token-meter');
 const NativeToolRegistry = await loadPackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native');
@@ -40,9 +41,9 @@ const historyMarker = 'previous-Hong-Kong-inspection-marker';
 /** Scripted Router decisions validate the real official tool loop, not language accuracy. */
 async function fixture(t, { mode, proposal, waitForSsh }) {
   const ctx = new Context();
+  await ctx.plugin(SessionDataProvider);
   await ctx.plugin(LlmRuntime);
-  for (let index = 0; index < modules.length; index++) await ctx.plugin(modules[index].default,
-    index === modules.length - 1 ? { agents: [] } : undefined);
+  for (let index = 0; index < modules.length; index++) await ctx.plugin(modules[index].default);
   await ctx.plugin(TokenMeter);
   await ctx.plugin(NativeToolRegistry);
   await installRoleHost(ctx);

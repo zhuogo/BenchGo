@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as filesystem from 'node:fs/promises';
-import { mkdtemp, mkdir, readFile, writeFile, rm, symlink, realpath, readdir, lstat } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rename, rm, symlink, realpath, readdir, lstat } from 'node:fs/promises';
 import { createRequire, registerHooks, syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as tar from 'tar';
-import { prepareRelease, activateRelease, getInstallState, releaseBundleName } from '../shared/plugin-install.mjs';
+import { prepareRelease, activateRelease, getInstallState, prunePluginReleases, releaseBundleName } from '../shared/plugin-install.mjs';
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'benchgo-install-'));
@@ -45,12 +45,51 @@ test('complete archive installs offline and upgrades atomically with settings an
   assert.equal(state.appVersion, '0.1.0', 'plugin updates do not change the installed app version');
   assert.equal(Object.hasOwn(state, 'previous'), false);
   const manifest = JSON.parse(await readFile(join(profile, 'package.json')));
-  assert.equal(Object.hasOwn(manifest.dsh.plusInstall, 'previous'), false, 'activation does not store a former-version pointer');
+  assert.equal(manifest.dsh.plusInstall.previousVersion, '0.1.0');
   assert.equal(manifest.dependencies.kept, '1.0.0');
   assert.equal(Object.hasOwn(manifest.dependencies, first.bundleName), false);
   assert.equal(manifest.dsh.profile.bundles.includes(first.bundleName), false);
   assert.equal(await readFile(join(profile, 'cordis.patch.yml'), 'utf8'), '# keep user config\n');
   assert.equal(state.enabled, true);
+});
+
+test('retention waits for activation to be running and keeps rollback, referenced and staged releases', async t => {
+  const { profile, releases, seed, put } = await fixture(t);
+  for (const version of ['0.1.0', '0.1.1', '0.1.2']) {
+    const release = await prepareRelease(await seed(version));
+    await activateRelease({ profile, release, enabled: true });
+  }
+  for (const version of ['0.0.1', '0.0.3', '0.0.6', '0.1.3']) await prepareRelease(await seed(version));
+  const manifestPath = join(profile, 'package.json');
+  const manifest = JSON.parse(await readFile(manifestPath));
+  manifest.dependencies[releaseBundleName('0.0.6')] = 'fixture-reference';
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  await put('profile/.benchgo/releases/0.0.2/user.txt', 'unknown');
+  await put('profile/.benchgo/releases/.retired-0.0.4/user.txt', 'unknown');
+  const retired = join(releases, '.retired-0.0.3');
+  await rename(join(releases, '0.0.3'), retired);
+  const stat = await lstat(retired, { bigint: true });
+  await put('profile/.benchgo/releases/.retired-0.0.3.json', { version: '0.0.3', identity: `${stat.dev}:${stat.ino}` });
+  await rm(join(retired, 'release.json'));
+  await put('profile/.benchgo/releases/.retired-0.0.5.json', { version: '0.0.5', identity: '0:0' });
+  await prunePluginReleases({ profile, runningVersion: '0.1.1' });
+  assert.equal((await readdir(releases)).length, 11);
+  await prunePluginReleases({ profile, runningVersion: '0.1.2', signal: AbortSignal.abort() });
+  assert.equal((await readdir(releases)).length, 11);
+  await prunePluginReleases({ profile, runningVersion: '0.1.2', protectedVersions: ['0.0.1'] });
+  assert.deepEqual((await readdir(releases)).sort(), ['.retired-0.0.4', '0.0.1', '0.0.2', '0.0.6', '0.1.1', '0.1.2', '0.1.3']);
+  await assert.rejects(lstat(join(profile, 'node_modules', releaseBundleName('0.1.0'))), { code: 'ENOENT' });
+  assert.ok((await lstat(join(profile, 'node_modules', releaseBundleName('0.1.1')))).isSymbolicLink());
+  assert.equal((await getInstallState(profile)).version, '0.1.2');
+});
+
+test('retention reserves the newest older release when upgrading a profile without a rollback pointer', async t => {
+  const { profile, releases, seed, put } = await fixture(t);
+  for (const version of ['0.1.8', '0.1.9']) await prepareRelease(await seed(version));
+  await activateRelease({ profile, release: await prepareRelease(await seed('0.1.10')), enabled: true });
+  await put('profile/.benchgo/releases/0.1.11/user.txt', 'keep');
+  await prunePluginReleases({ profile, runningVersion: '0.1.10' });
+  assert.deepEqual((await readdir(releases)).sort(), ['0.1.10', '0.1.11', '0.1.9']);
 });
 
 test('reactivating an unchanged release preserves the manifest file', async t => {

@@ -2,7 +2,7 @@ import { roleModels } from './routing.mjs';
 import { readAdmissionRules } from './admission-rules.mjs';
 import { createHash } from 'node:crypto';
 import { isScheduledTrigger } from './schedule-bridge.mjs';
-import { assessChannelAdmission, validateChannelMandate } from './channel-policy.mjs';
+import { assessChannelAdmission, sourceConnectionPolicy, validateChannelMandate } from './channel-policy.mjs';
 
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const desktopHistory = new WeakMap();
@@ -36,7 +36,7 @@ export async function readAssessmentPolicy(store, workspaceRegistry, threadId) {
   // Channel revisions belong to their adapter; unrelated channels never revoke work.
   const projects = (workspaceRegistry?.list() || []).map(({ id, path, title }) => ({ id, path, title }));
   const bindings = projects.map(({ id, path }) => [id, path]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-  const connections = store.connections.list();
+  const connections = new Map([...store.connections.list(), ...(store.connections.listSaved?.() || [])].map(row => [row.connectionId || row.channel, row]));
   let admissionRules = [], ruleDocumentValid = true;
   try { admissionRules = readAdmissionRules(document.content); }
   catch (error) {
@@ -48,19 +48,18 @@ export async function readAssessmentPolicy(store, workspaceRegistry, threadId) {
   const desktopVersion = digest(['desktop-admission-rules', rules]);
   const legacyDesktopVersions = ruleDocumentValid
     ? (await desktopDocumentHashes(store.documents, document, rules)).map(hash => digest(['desktop', hash, bindings])) : [];
-  const channel = threadId ? store.orchestration.getThread(threadId)?.source?.type : 'feishu';
-  const selected = connections.find(row => row.channel === channel) || connection;
+  const thread = threadId ? store.orchestration.getThread(threadId) : undefined;
+  const selected = connections.get(thread?.metadata?.connectionId || thread?.source?.type) || connection;
   const enabled = new Set(selected.config.enabledRuleIds || []);
   const writtenRules = admissionRules.filter(rule => enabled.has(rule.id));
   return { version, desktopVersion, legacyDesktopVersions, desktopDelegationVersion: desktopOwnerDelegationVersion, ruleDocumentValid,
     ruleVersions: Object.fromEntries(admissionRules.map(rule => [rule.id, digest(rule.instruction)])),
-    connections: Object.fromEntries(connections.map(row => [row.channel, { ...row, enabledRuleIds: admissionRules.filter(rule => (row.config.enabledRuleIds || []).includes(rule.id)).map(rule => rule.id) }])), projects, model: roleModels(undefined, config, 'router')[0], models: roleModels(undefined, config, 'router'), workerHarness: config.workerHarness, workerModels: config.workerModels, routingConfig: { revision: config.revision, auxiliary: config.auxiliary, models: config.models, workerHarness: config.workerHarness, workerModels: config.workerModels }, rules: document.content + '\nEnabled admission rules (exact IDs):\n' + JSON.stringify(writtenRules), connection: connection.config, mode: selected.config.admissionMode || 'manual', enabledRuleIds: writtenRules.map(rule => rule.id) };
+    connections: Object.fromEntries([...connections].map(([id, row]) => [id, { ...row, enabledRuleIds: admissionRules.filter(rule => (row.config.enabledRuleIds || []).includes(rule.id)).map(rule => rule.id) }])), projects, model: roleModels(undefined, config, 'router')[0], models: roleModels(undefined, config, 'router'), workerHarness: config.workerHarness, workerModels: config.workerModels, routingConfig: { revision: config.revision, auxiliary: config.auxiliary, models: config.models, workerHarness: config.workerHarness, workerModels: config.workerModels }, rules: document.content + '\nEnabled admission rules (exact IDs):\n' + JSON.stringify(writtenRules), connection: connection.config, mode: (selected.channel === 'feishu' ? selected : connection).config.admissionMode || 'manual', enabledRuleIds: admissionRules.filter(rule => (connection.config.enabledRuleIds || []).includes(rule.id)).map(rule => rule.id) };
 }
 
 /** Admission records a trusted instruction; it does not preapprove controlled actions. */
 export function authorizeAssessment({ policy, candidate, trigger, decision, task }) {
-  const channel = trigger.source?.channel || 'feishu';
-  const config = channel === 'feishu' ? policy.connection : policy.connections?.[channel]?.config;
+  const { config } = sourceConnectionPolicy(policy, trigger.source);
   if (!config && !isScheduledTrigger(trigger)) return { allowed: false, reason: 'unknown-channel' };
   if (decision.outcome === 'ignore') return { allowed: true, reason: 'read-only-ignore' };
   // Resolve remote projects in the target's catalog after source admission.

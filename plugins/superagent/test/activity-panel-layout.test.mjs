@@ -149,7 +149,7 @@ async function fixture() {
     bundle:true, write:false, outdir:join(root,'artifacts','unused-activity-test-output'), format:'iife', jsx:'automatic',
     nodePaths:[join(root,'plugins/base/node_modules'),join(root,'deepseek-harness/apps/web/node_modules')],
     alias:{...await officialUiEntries(),react:dirname(webRequire.resolve('react/package.json')),'react-dom':dirname(webRequire.resolve('react-dom/package.json')),
-      '@deepseek-ai/dsh-client-ui-primitives':join(root,'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
+       '@deepseek-ai/dsh-client-ui-primitives/client':join(root,'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
       '@deepseek-ai/dsh-util-workspace-path':join(root,'deepseek-harness/packages/util/workspace-path/src/index.ts')},
     loader:{'.css':'text','.module.css':'local-css','.svg':'text','.woff2':'dataurl','.woff':'dataurl','.ttf':'dataurl'},
     plugins:[sharedUiStyles()],define:{'process.env.NODE_ENV':'"production"'},logLevel:'silent',
@@ -297,6 +297,26 @@ test('activity count matches current task rows and narrow overlays cover the com
       await page.getByRole('button',{name:'发送消息',exact:true}).click();
     }
     assert.equal(await page.evaluate(()=>window.sentMessages),2,'closing restores send controls');
+    await page.setViewportSize({width:1440,height:900});
+    const main=page.locator('.fixture-chat');
+    const region=main.locator('..');
+    await region.evaluate(node=>{node.style.width='820px';});
+    await trigger.click();
+    await panel.waitFor();
+    assert.ok((await main.boundingBox()).width>=400,'the docked board leaves room for chat');
+    await region.evaluate(node=>{node.style.width='424px';});
+    await panel.locator('.ba-activity-trigger').waitFor();
+    assert.equal((await main.boundingBox()).width,424,'opening the workbench leaves the full chat width beneath the overlay');
+    assert.equal(await main.evaluate(node=>node.inert),true);
+    await region.evaluate(node=>{node.style.width='820px';});
+    await main.locator('.ba-activity-trigger').waitFor();
+    assert.equal(await main.evaluate(node=>node.inert),false);
+    await region.evaluate(node=>{node.style.width='424px';});
+    await panel.locator('.ba-activity-trigger').waitFor();
+    await trigger.press('Escape');
+    await panel.waitFor({state:'hidden'});
+    await page.waitForFunction(()=>!document.querySelector('.fixture-chat').inert&&document.activeElement===document.querySelector('.ba-activity-trigger'));
+    assert.equal(await page.getByRole('textbox',{name:'发送内容'}).inputValue(),'保留草稿');
     await page.evaluate(()=>window.renderScenario('dynamic'));
     await page.waitForFunction(()=>document.querySelector('.ba-activity-count')?.textContent==='1');
     await trigger.click();await panel.locator('[data-task-key="task:running"] button').click();

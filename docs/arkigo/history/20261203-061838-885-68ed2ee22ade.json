@@ -1,0 +1,68 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T06:18:38.885Z",
+  "by": "codex",
+  "reason": "确认设备组用量实施并明确中继错误恢复验收",
+  "base": "b5810b04e82d",
+  "result": "68ed2ee22ade",
+  "changes": [
+    {
+      "op": "add",
+      "id": "link.connect.relay-error-recovery"
+    },
+    {
+      "op": "add",
+      "id": "link.connect.relay-error-recovery-check"
+    },
+    {
+      "op": "update",
+      "id": "workbench.base.group-usage",
+      "fields": [
+        "status"
+      ],
+      "before": {
+        "id": "workbench.base.group-usage",
+        "type": "rule",
+        "title": "设备组用量合并显示",
+        "summary": "同一设备组的设备合用一份用量统计，页面只标出设备名称。",
+        "parent": "workbench.base",
+        "status": "proposed",
+        "origin": "user",
+        "body": {
+          "constraint": "按选定时间范围，把同一设备组内所有设备的用量合并为一份统计。页面列出组内设备名称。",
+          "when": "已加入设备组的用户查看用量统计"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-03 用户建议一个设备组的所有设备用量采用合并显示"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-12-03 用户澄清设备组内的设备合并统计，界面只需标出设备名称"
+          }
+        ]
+      }
+    },
+    {
+      "op": "add",
+      "id": "workbench.base.group-usage-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "link.connect.relay-error-recovery-check",
+        "to": "link.connect.relay-error-recovery",
+        "type": "verifies"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.base.group-usage-check",
+        "to": "workbench.base.group-usage",
+        "type": "verifies"
+      }
+    }
+  ]
+}

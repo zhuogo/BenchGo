@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -121,7 +122,8 @@ test('official tool execution archives the full frozen DeepSeek scope, including
   const load = name => loadRolePackage('core/agent-loop', name);
   const { Context } = await load('@deepseek-ai/cordis');
   const ctx = new Context(); t.after(() => ctx.fiber.dispose());
-  for (const name of ['session', 'session-projection', 'system-prompt', 'tools', 'agent']) await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default);
+  await ctx.plugin(SessionDataProvider);
+  for (const name of ['session-store', 'session-projection', 'system-prompt', 'tools', 'agent']) await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default);
   await ctx.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   const f = await sessionArchiveFixture(t);
   for (let index = 0; index < 32; index++) f.items.push({ sessionId: `extra-${index}`, updatedAt: index + 100 });
@@ -221,7 +223,8 @@ test('Workbench archive uses the native tool executor and persists recoverable o
   const { Context } = await load('@deepseek-ai/cordis');
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
-  for (const name of ['session', 'session-projection', 'system-prompt', 'tools', 'agent']) {
+  await ctx.plugin(SessionDataProvider);
+  for (const name of ['session-store', 'session-projection', 'system-prompt', 'tools', 'agent']) {
     await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default);
   }
   await ctx.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
@@ -517,7 +520,8 @@ test('replayed cleanup reads its durable receipt without a second confirmation',
   const load = name => loadRolePackage('core/agent-loop', name);
   const { Context } = await load('@deepseek-ai/cordis');
   const ctx = new Context(); t.after(() => ctx.fiber.dispose());
-  for (const name of ['session', 'session-projection', 'system-prompt', 'tools', 'agent']) await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default);
+  await ctx.plugin(SessionDataProvider);
+  for (const name of ['session-store', 'session-projection', 'system-prompt', 'tools', 'agent']) await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default);
   const f = fixture();
   await ctx.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   const definition = f.definitions.get('assistant_task_cleanup');

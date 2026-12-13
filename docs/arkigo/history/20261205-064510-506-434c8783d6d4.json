@@ -1,0 +1,39 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-05T06:45:10.506Z",
+  "by": "Codex",
+  "reason": "回写官网首屏文案上线与浏览器验证",
+  "base": "757ab57442ee",
+  "result": "434c8783d6d4",
+  "changes": [
+    {
+      "op": "update",
+      "id": "release.website-home",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "release.website-home",
+        "type": "screen",
+        "title": "官网首页首屏",
+        "summary": "用品牌文案表达 BenchGo 对个性化的主张。",
+        "parent": "release",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "elements": [
+            "主标题「我们没有亮点，只是认为，个性化才是未来」",
+            "副标题「因热爱而生，为每一个builder准备」"
+          ],
+          "route": "/"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-05 用户指定官网两句文案"
+          }
+        ]
+      }
+    }
+  ]
+}

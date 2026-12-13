@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { privateRouterSessionIds, superagentSessionInventory, readSessionOwnership } from '../src/execution-session.mjs';
+import { privateRouterSessionIds, sidebarPrivateSessionIds, superagentSessionInventory, readSessionOwnership } from '../src/execution-session.mjs';
 
 test('private Router identities include historical and deleted side chats while preserving channels and unrelated Workers', () => {
  const state = { mainSessionId: 'main', threads: [
@@ -51,6 +51,13 @@ test('sidebar hides Router surfaces while exposing original Worker and official 
  assert.equal(result.sessions.find(row => row.sessionId === 'child').promptable, true);
  assert.equal(result.sessions.find(row => row.sessionId === 'old-worker').promptable, true);
  assert.deepEqual(privateRouterSessionIds(f.state), ['main', 'side', 'old-main', 'deleted-side'], 'history-search scope does not gain Workers or channels');
+});
+
+test('sidebar and task detail preserve ownership without listing the task database', () => {
+ const f = inventoryFixture(), all = superagentSessionInventory(f);
+ assert.deepEqual(sidebarPrivateSessionIds(f.state, { listSessionRoles: f.database.listSessionRoles }), all.privateSessionIds);
+ f.database.listTasks = () => assert.fail('task detail must use the requested task');
+ assert.deepEqual(superagentSessionInventory({ ...f, taskId: 't' }).sessions, all.sessions);
 });
 
 for (const boundary of ['expired', 'fence', 'owner', 'unclaimed', 'completed', 'stopped', 'missing-agent', 'wrong-gate']) test(`official session retains input admission at ${boundary}`, () => {

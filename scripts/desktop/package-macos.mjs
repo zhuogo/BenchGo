@@ -1,7 +1,7 @@
 /** Build BenchGo on a native Mac without changing official engine source. */
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -84,6 +84,7 @@ export async function packageMacOS(arch, { serverResources = 'full', version } =
   const pm = (args, cwd = engine, overrides) => run([pnpm, ...args], cwd, overrides);
   await pm(['run', 'build:official']);
   await pm(['run', 'build:native', '--arch', arch], desktop);
+  await pm(['--dir', 'packages/experimental/cua-macos', 'run', 'build:native', '--arch', arch === 'x64' ? 'x86_64' : arch]);
   await run([join(root, 'scripts/desktop/prepare-tray.mjs')], root);
   for (const [family, directory] of [['dsh', 'dsh'], ['vendor', 'vendor']]) {
     await pm(['run', 'release:pack', '--family', family, '--out', join(build, 'packed', directory)]);
@@ -93,6 +94,9 @@ export async function packageMacOS(arch, { serverResources = 'full', version } =
   await pm(['--dir', 'native/system', 'run', 'build:ts']);
   await pm(['--dir', 'native/system/packages/entry', 'pack', '--pack-destination', join(build, 'packed/landlock')]);
   for (const stage of ['runtime', 'packages', 'dsh']) await pm(['run', `prepare:${stage}`], desktop);
+  const helper = join(build, 'dsh/node_modules/@deepseek-ai/dsh-cua-macos/native/bin', `darwin-${arch}`);
+  const { bundle } = JSON.parse(await readFile(join(helper, 'current.json'), 'utf8'));
+  await access(join(helper, bundle, 'DSH Computer Use.app/Contents/MacOS/dsh-cua-native'));
   await rm(join(build, 'plus-seed'), { recursive: true, force: true });
   await run([join(root, 'scripts/desktop/plugin-bundle.mjs'), 'stage', '--runtime', join(build, 'dsh'), '--output', join(build, 'plus-seed'), '--server-resources', serverResources], root);
   await pm(['exec', 'tsx', join(root, 'scripts/desktop/seal-runtime.mjs'), join(build, 'dsh')], desktop);

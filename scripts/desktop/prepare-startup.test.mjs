@@ -14,7 +14,8 @@ test('Desktop main claims common ownership before profile preparation and publis
   const result = plugin.transform(source, main).code;
   plugin.generateBundle();
   assert(result.indexOf('benchgoWorkbench = await ensureBenchgoPlugin(process.resourcesPath)') < result.indexOf('const paths = resolveDesktopPaths()'));
-  assert.match(result, /beginDesktopWorkbench\(\{ resources: resourcesPath, initialize: initializePluginProfile \}\)/);
+  assert.match(result, /beginDesktopWorkbench\(\{ resources: resourcesPath, initialize: initializePluginProfile, prune: prunePluginReleases, mark: benchgoStartupTiming\?\.mark \}\)/);
+  assert.match(result, /NODE_COMPILE_CACHE: hostEnvironment\.NODE_COMPILE_CACHE \?\? join\(app\.getPath\('userData'\), 'host-compile-cache'\)/);
   assert.match(result, /const cookie = ready\.authenticationCookie;\s*await benchgoWorkbench\.publishReady\(\{ url: ready\.url, inspect: \(\) => host\.inspectQuit\(\) \}\)/);
   assert.match(result, /app\.once\('will-quit'.*benchgoWorkbench\.dispose/s);
   assert.match(result, /cleanupRetiredInstalls/);

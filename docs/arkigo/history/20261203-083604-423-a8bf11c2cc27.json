@@ -1,0 +1,28 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T08:36:04.423Z",
+  "by": "codex",
+  "reason": "连通服务器部署资源、通话模型选择等跨板块依赖",
+  "base": "1a6263b29152",
+  "result": "a8bf11c2cc27",
+  "changes": [
+    {
+      "op": "link",
+      "relation": {
+        "from": "link.ssh.register",
+        "to": "release.install.resources",
+        "type": "depends_on",
+        "label": "取得兼容部署资源"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.expression",
+        "to": "models.providers",
+        "type": "relates",
+        "label": "选用可用语音模型"
+      }
+    }
+  ]
+}

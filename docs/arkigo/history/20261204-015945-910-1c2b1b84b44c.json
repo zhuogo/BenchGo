@@ -1,0 +1,38 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-04T01:59:45.910Z",
+  "by": "codex",
+  "reason": "记录 P1 性能优化与验收结果",
+  "base": "5744b1ae7ae4",
+  "result": "1c2b1b84b44c",
+  "changes": [
+    {
+      "op": "add",
+      "id": "assistant.transcript-streaming-cost"
+    },
+    {
+      "op": "add",
+      "id": "assistant.transcript-streaming-cost-check"
+    },
+    {
+      "op": "add",
+      "id": "link.connect.active-workbench-poll"
+    },
+    {
+      "op": "add",
+      "id": "link.connect.active-workbench-poll-check"
+    },
+    {
+      "op": "add",
+      "id": "workbench.navigation.sidebar-poll"
+    },
+    {
+      "op": "add",
+      "id": "workbench.navigation.sidebar-poll-check"
+    },
+    {
+      "op": "add",
+      "id": "workbench.official.startup-reuse"
+    }
+  ]
+}

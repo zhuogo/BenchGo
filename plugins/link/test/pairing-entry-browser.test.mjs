@@ -5,42 +5,27 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { officialUiEntries, officialUiLoaders } from '../scripts/official-ui.mjs';
-import { sharedUiStyles } from '../../base/scripts/shared-ui.mjs';
+import { linkWebAsset } from '../src/transport/web-assets.mjs';
 
-const root = fileURLToPath(new URL('../../../', import.meta.url));
-const require = createRequire(new URL('../package.json', import.meta.url));
-const { build } = require('esbuild');
 const { chromium } = createRequire(new URL('../../../deepseek-harness/apps/web/package.json', import.meta.url))('playwright');
 const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH || [chromium.executablePath(), 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
-let assets;
-async function productionAssets() {
-  return assets ??= (async () => {
-    const result = await build({ absWorkingDir: root, entryPoints: [join(root, 'plugins/link/client/main.jsx')], outfile: join(root, 'artifacts/link-pairing-check/app.js'),
-      bundle: true, write: false, metafile: true, platform: 'browser', format: 'iife', jsx: 'automatic', target: 'es2022', minify: true,
-      nodePaths: [join(root, 'plugins/link/node_modules'), join(root, 'plugins/base/node_modules')],
-      alias: { react: fileURLToPath(new URL('../node_modules/react', import.meta.url)), 'react-dom': fileURLToPath(new URL('../node_modules/react-dom', import.meta.url)), ...await officialUiEntries() },
-      plugins: [sharedUiStyles()], loader: { '.css': 'text', '.svg': 'text', '.json': 'json', ...officialUiLoaders },
-      logLevel: 'silent', define: { 'process.env.NODE_ENV': '"production"' } });
-    const css = await readFile(new URL('../client/style.css', import.meta.url), 'utf8');
-    return { script: result.outputFiles.find(file => file.path.endsWith('.js')).text,
-      css: css + '\n' + result.outputFiles.filter(file => file.path.endsWith('.css')).map(file => file.text).join('\n'), inputs: Object.keys(result.metafile.inputs) };
-  })();
-}
+const webRoot = new URL('../dist/web/', import.meta.url);
 
 test('the production Link entry bundles pairing and no retired mobile workspace modules', async () => {
-  const { inputs } = await productionAssets();
+  const { linkWebInputs } = await import('../scripts/build-web.mjs');
+  const inputs = linkWebInputs.map(path => '/' + path.replaceAll('\\', '/'));
   assert(inputs.some(path => path.endsWith('link/client/pairing.jsx')));
   assert(inputs.some(path => path.endsWith('link/client/pairing.css')));
   for (const name of ['mobile.jsx', 'mobile.css', 'mobile-navigation.jsx', 'mobile-state.mjs', 'interaction.jsx', 'preview.mjs']) {
     assert(!inputs.some(path => path.endsWith('link/client/' + name)), name + ' must stay out of production');
   }
+  assert.match(await readFile(new URL('index.html', webRoot), 'utf8'), /<script type="module" src="\.\/app\.js">/u);
   const preview = await readFile(new URL('../scripts/build-preview.mjs', import.meta.url), 'utf8');
   assert.match(preview, /location\.replace\("\/link\/" \+ location\.search \+ location\.hash\)/);
 });
 
 test('the real Link entry renders pairing states and hands approval to the shared workbench without legacy RPC', { skip: !executablePath && 'Chromium/Edge is required', timeout: 60_000 }, async () => {
-  const { script, css } = await productionAssets();
+  await import('../scripts/build-web.mjs');
   const browser = await chromium.launch({ headless: true, executablePath });
   const screenshotDir = process.env.BENCHGO_LINK_PAIRING_SCREENSHOTS;
   if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
@@ -53,9 +38,8 @@ test('the real Link entry renders pairing states and hands approval to the share
       let mode = 'empty', status = 'pending', releasePair, workbenchError = false, serial = 0;
       await context.route('https://desk.example.com/**', async route => {
         const path = new URL(route.request().url()).pathname;
-        if (path === '/link/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>BenchGo</title><link id="dsh-link-style" rel="stylesheet" href="./app.css"></head><body style="margin:0"><div id="root"></div><script src="./app.js"></script></body></html>' });
-        if (path === '/link/app.js') return route.fulfill({ contentType: 'text/javascript', body: script });
-        if (path === '/link/app.css') return route.fulfill({ contentType: 'text/css', body: css });
+        const file = path.startsWith('/link/') && linkWebAsset(path.slice('/link/'.length));
+        if (file) return route.fulfill({ path: fileURLToPath(new URL(file, webRoot)) });
         if (path === '/link/workbench/') return route.fulfill({ contentType: 'text/html', body: '<main data-shared-workbench>Shared official workbench</main>' });
         const body = route.request().postDataJSON(); calls.push({ path, body });
         if (path === '/link/api/pair') {

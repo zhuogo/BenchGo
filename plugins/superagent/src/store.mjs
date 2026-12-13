@@ -14,6 +14,8 @@ import { loadChannelModules } from './channel-catalog.mjs';
 import { createAssistantOrchestrationStore } from './orchestration-store.mjs';
 import { migrateTaskState, migrateTaskMemoryDocument } from './task-storage-migration.mjs';
 import { createAssistantIdentity, identityName, withIdentityName } from './identity.mjs';
+import { createBots, defaultBot } from './bots.mjs';
+import { createGroupProfile } from './group-profile.mjs';
 import { applySettingsOps, assertSettingsExpected, notifySettings, settingsSnapshot } from '../../base/shared/settings-adapter-utils.mjs';
 import { ASSISTANT_BLOCKED_PATHS, ASSISTANT_CONFIG_SCHEMA } from './settings-schema.mjs';
 
@@ -112,7 +114,8 @@ function validateConfig(value) {
 }
 function validateState(value) {
   validateVersion(value, 'state');
-  if (!Array.isArray(value.threads) || value.requests !== undefined && !Array.isArray(value.requests)) {
+  if (!Array.isArray(value.threads) || value.requests !== undefined && !Array.isArray(value.requests)
+    || value.groupBotConsultations !== undefined && !Array.isArray(value.groupBotConsultations)) {
     throw Object.assign(new Error('Invalid assistant state'), { code: 'INVALID_ASSISTANT_JSON' });
   }
 }
@@ -142,14 +145,14 @@ function checkRevision(value, revision) {
   }
 }
 
-export async function createAssistantStore({ dataDirectory, onRecovery } = {}) {
+export async function createAssistantStore({ dataDirectory, onRecovery, profileScope } = {}) {
   if (typeof dataDirectory !== 'string' || !dataDirectory) throw new Error('dataDirectory is required');
   const rootDirectory = resolve(dataDirectory, 'assistant');
   const directory = rootDirectory;
   const paths = { directory, workspace: join(directory, 'workspace'), config: join(directory, 'config.json'), state: join(directory, 'state.json'), identity: join(directory, 'IDENTITY.md'), user: join(directory, 'USER.md'), database: join(directory, 'assistant.db') };
   await Promise.all([mkdir(paths.workspace, { recursive: true }), loadChannelModules()]);
   const defaults = { schemaVersion: 1, revision: 0, name: '', models: [], workerHarness: 'official', tts: null, asr: null, capabilities: { proactive: false } };
-  const initialState = { schemaVersion: 1, revision: 0, mainSessionId: null, threads: [] };
+  const initialState = { schemaVersion: 1, revision: 0, mainSessionId: null, threads: [], bots: [defaultBot] };
   async function readVersioned(path, validate) {
     const value = JSON.parse(await readFile(path, 'utf8'));
     validate(value);
@@ -178,6 +181,20 @@ export async function createAssistantStore({ dataDirectory, onRecovery } = {}) {
       await write(paths.state, value);
     }
   });
+  const getState = async () => {
+    const state = await readVersioned(paths.state, validateState);
+    return { ...state, bots: state.bots ?? [defaultBot] };
+  };
+  const updateState = (patch, options) => update(paths.state, validateState, patch, options);
+  async function changeState(transform) {
+    return serialize(directory, async () => {
+      const state = await getState();
+      const next = { ...state, ...transform(state), revision: state.revision + 1 };
+      validateState(next);
+      await write(paths.state, next);
+      return next;
+    });
+  }
   const documents = await createAssistantDocuments({ directory });
   try {
     for (const document of await documents.list({ recursive: true })) {
@@ -242,6 +259,7 @@ export async function createAssistantStore({ dataDirectory, onRecovery } = {}) {
   }
   function configurationValue(config) { const { schemaVersion, revision, ...value } = config; return value; }
   async function configurationSnapshot() { const config = await getConfig(), base = copy(defaults); validateConfig(base); return settingsSnapshot(configurationValue(config), config.revision, { base: configurationValue(base) }); }
+  const bots = createBots({ paths, documents, getState, changeState, getConfig, updateConfig, validateAssistantModels });
   let memory;
   try { memory = await createAssistantMemory({ directory, documents }); }
   catch (error) { documents.close(); throw error; }
@@ -270,9 +288,12 @@ export async function createAssistantStore({ dataDirectory, onRecovery } = {}) {
     ideas.invalidate(change);
     ownedSkills.invalidateSources(change);
   });
-  async function getProfile() {
-    const rows = await documents.list();
-    return { identity: rows.find(row => row.name === 'IDENTITY.md').content, user: rows.find(row => row.name === 'USER.md').content };
+  const groupProfile = createGroupProfile({ documents, memory, bots, getState, scope: profileScope });
+  async function getProfile(signal) {
+    const [identity, { document, sharedProfile }] = await Promise.all([
+      documents.read('IDENTITY.md'), groupProfile.documents({ op: 'read', name: 'USER.md' }, { kind: 'user' }, signal),
+    ]);
+    return { identity: identity.content, user: document.content, ...(sharedProfile ? { sharedProfile } : {}) };
   }
   const exportConfig = config => {
     const value = JSON.parse(JSON.stringify(config));
@@ -373,7 +394,9 @@ export async function createAssistantStore({ dataDirectory, onRecovery } = {}) {
     connections,
     orchestration,
     documents,
+    bots,
     memory,
+    groupProfile,
     review,
     learning,
     ownedSkills,
@@ -383,26 +406,21 @@ export async function createAssistantStore({ dataDirectory, onRecovery } = {}) {
     updateConfig,
     configurationSnapshot,
     subscribeConfig(listener) { configListeners.add(listener); return () => configListeners.delete(listener); },
-    getState: () => readVersioned(paths.state, validateState),
-    updateState: (patch, options) => update(paths.state, validateState, patch, options),
+    getState,
+    updateState,
     getProfile,
     profileInfo,
     profileExport,
     profileImport,
     // Ordered five-document context for the assistant runtime. getProfile is
     // the two-field identity/user projection.
-    async getContext() {
-      // memory.context() applies USER.md learning exclusions and tombstones
-      // before data is exposed to the prompt. Do not use memory.list() here:
-      // that API is intentionally an administrative/raw view.
-      return memory.context();
-    },
+    getContext: groupProfile.context,
     async getSessionContext(sessionId) {
       return await documents.sessionContext(sessionId, memory.redactForgottenContext)
         ?? documents.freezeSessionContext(sessionId, await memory.context(), memory.redactForgottenContext);
     },
-    listMemories: () => memory.list(),
-    saveMemory: (input, options) => memory.save(input, options),
+    listMemories: async () => (await groupProfile.listMemories()).memories,
+    saveMemory: groupProfile.saveMemory,
     deleteMemory: (id, options) => memory.remove(id, options),
     close,
   };

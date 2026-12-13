@@ -1,0 +1,42 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-04T02:02:11.083Z",
+  "by": "codex",
+  "reason": "Associate P1 checks with performance rules",
+  "base": "1c2b1b84b44c",
+  "result": "1c19b3731e00",
+  "changes": [
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.transcript-streaming-cost-check",
+        "to": "assistant.transcript-streaming-cost",
+        "type": "verifies"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "link.connect.active-workbench-poll-check",
+        "to": "link.connect.active-workbench-poll",
+        "type": "verifies"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.navigation.sidebar-poll-check",
+        "to": "workbench.navigation.sidebar-poll",
+        "type": "verifies"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.official.cold-start",
+        "to": "workbench.official.startup-reuse",
+        "type": "verifies"
+      }
+    }
+  ]
+}

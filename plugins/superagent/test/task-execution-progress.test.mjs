@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire, registerHooks } from 'node:module';
@@ -21,7 +22,7 @@ test.after(() => resolver.deregister());
 const load = name => import(pathToFileURL(requireOfficial.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
 const llm = await load('@deepseek-ai/dsh-llm');
-const modules = await Promise.all(['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt',
+const modules = await Promise.all(['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt',
   '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-tool-registry-native', '@deepseek-ai/dsh-agent',
   '@deepseek-ai/dsh-session-persistence-jsonl', '@deepseek-ai/dsh-agent-loop'].map(load));
 const Query = await import(pathToFileURL(requireQuery.resolve('@deepseek-ai/dsh-session-query-sqlite')).href);
@@ -51,6 +52,7 @@ async function fixture(t, { begin = true, target = 'PRIVATE TARGET', acceptance 
   });
   async function newHost() {
     const ctx = new Context(), handles = []; let closed = false;
+    await ctx.plugin(SessionDataProvider);
     const value = { ctx, handles, async close() {
       if (closed) return; closed = true;
       for (const handle of handles.splice(0).reverse()) await handle.dispose();
@@ -59,7 +61,7 @@ async function fixture(t, { begin = true, target = 'PRIVATE TARGET', acceptance 
     contexts.push(value); host = value;
     await ctx.plugin(llm.default);
     for (let index = 0; index < modules.length; index++) await ctx.plugin(modules[index].default || modules[index],
-      index === 6 ? { root: join(directory, 'official-sessions'), compression: 'none' } : index === 7 ? { agents: [] } : undefined);
+      index === 6 ? { root: join(directory, 'official-sessions'), compression: 'none' } : undefined);
     await ctx.plugin(Query.default || Query, { path: ':memory:', openAt: 'never' });
   }
   async function createAgent(sessionId, meta = {}) {

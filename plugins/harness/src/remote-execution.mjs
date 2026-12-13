@@ -27,13 +27,13 @@ const hasModelActivity = log => {
   return events.slice(turnStart + 1).some(event => ['request/header', 'assistant/message'].includes(event.type));
 };
 const startupFailure = (row, log, evidence) => evidence.completion?.kind === 'error'
-  && evidence.completion.error?.code === 'TOOL_ACTIVATION_FAILED' && row.appliedInstructionRevision === 0
+  && ['TOOL_ACTIVATION_FAILED', 'EXECUTION_INPUT_REQUIRES_OWNER'].includes(evidence.completion.error?.code) && row.appliedInstructionRevision === 0
   && !row.pauseRequested && !row.cancelRequested && evidence.executionEffects.effectsVerified
   && !log.events.some(event => ['request/header', 'assistant/message', 'tool/result', 'tool/ptc-dispatch-start', 'tool/ptc-dispatch'].includes(event.type));
 const neverStarted = message => ({ reason: message, error: { code: 'EXECUTION_NEVER_STARTED', message },
   executionEffects: { effectsVerified: true, unknownCallIds: [] } });
 const publicExecution = row => {
-  const { principal, messages, pendingInputs, pendingCommands, nativeSubmission, text, binding, ...value } = row;
+  const { principal, messages, toolContexts, pendingInputs, pendingCommands, nativeSubmission, text, binding, ...value } = row;
   return { ...value, executionId: row.id };
 };
 
@@ -198,7 +198,9 @@ export async function createRemoteExecutionService({ ctx, directory, commander =
       && !row.pendingCommands.length && !row.pendingInputs.length) {
       store.tx(() => { emitPhase(row, 'completed'); store.event(row.id, 'result', evidence); });
     } else if (startupFailure(row, log, evidence)) {
-      emitPhase(row, 'failed', { reason: '远端首次模型请求前加载工具失败', error: { code: 'TOOL_ACTIVATION_FAILED', message: '远端首次模型请求前加载工具失败' } });
+      const { code, message } = evidence.completion.error;
+      const reason = `Worker 未进入首次模型请求：${message || (code === 'TOOL_ACTIVATION_FAILED' ? '加载工具失败' : '输入未获原工单授权')}`;
+      emitPhase(row, 'failed', { reason, error: { code, message: reason }, executionEffects: evidence.executionEffects });
     } else if (row.submittedAt && !row.pauseRequested && !row.cancelRequested && evidence.executionEffects.effectsVerified && hasModelActivity(log)
       && (evidence.completion?.kind === 'error' || (!evidence.completion && (failure || recovering)))) {
       const cause = evidence.completion?.error ?? failure;
@@ -271,6 +273,7 @@ export async function createRemoteExecutionService({ ctx, directory, commander =
     });
     if (!submission) { store.save(row); return; }
     store.tx(() => {
+      if (['accepted', 'paused'].includes(row.phase)) emitPhase(row, 'running', { workerStartedAt: new Date().toISOString() });
       row.appliedInstructionRevision = submission.requirements.instructionRevision;
       row.appliedRequirements = submission.requirements;
       const sent = new Set(submission.commands.map(command => command.requestId));
@@ -343,7 +346,7 @@ export async function createRemoteExecutionService({ ctx, directory, commander =
       const submission = { requirements: structuredClone(row.requirements), commands: structuredClone(row.pendingCommands) };
       row.nativeSubmission = submission;
       row.submittedAt = new Date().toISOString();
-      emitPhase(row, 'running');
+      store.save(row);
       const receipt = await commander.submit(session.id, externalPrompt(row, submission), { requestId: row.nativeResumeRequestId || row.submitRequestId });
       if (receipt.status !== 'accepted') throw executionError('EXECUTION_SUBMISSION_UNCERTAIN', '原生工具尚未确认收到任务');
       await commander.persist();
@@ -484,7 +487,8 @@ export async function createRemoteExecutionService({ ctx, directory, commander =
         scope.on('agent/pre-step', async (payload, next) => {
           row = store.get(id); active(row);
           if (row.pauseRequested || row.cancelRequested) return { kind: 'reject' };
-          if (payload.messages.some(message => !row.messages.includes(message.id))) throw executionError('EXECUTION_INPUT_REQUIRES_OWNER', '远端执行只接收业务宿主已入账的输入', 403);
+          if (payload.messages.some(message => !row.messages.includes(message.id)
+            && row.toolContexts?.[message.id] !== executionFingerprint(message))) throw executionError('EXECUTION_INPUT_REQUIRES_OWNER', '远端执行只接收业务宿主已入账的输入', 403);
           if (row.project && !projects().some(item => item.id === row.project.id && resolve(item.path) === resolve(row.workingDirectory))) throw executionError('EXECUTION_PROJECT_CHANGED', '冻结工作区已变化');
           const decision = await next();
           if (decision.kind !== 'enter') return decision;
@@ -492,8 +496,10 @@ export async function createRemoteExecutionService({ ctx, directory, commander =
           if (row.pauseRequested || row.cancelRequested) return { kind: 'reject' };
           // Harness can add extension context to the admitted messages. Only registered commands get receipts.
           const admitted = new Set(decision.messages.map(message => message.id));
+          const claimedContexts = payload.messages.filter(message => Object.hasOwn(row.toolContexts || {}, message.id));
           const commands = row.pendingCommands.filter(command => admitted.has(command.messageId));
-          if (commands.length) store.tx(() => {
+          if (commands.length || claimedContexts.length) store.tx(() => {
+            for (const message of claimedContexts) delete row.toolContexts[message.id];
             if (commands.some(command => ['submit', 'revision'].includes(command.kind))) {
               row.appliedInstructionRevision = row.receivedInstructionRevision; row.appliedRequirements = structuredClone(row.requirements);
             }
@@ -506,6 +512,14 @@ export async function createRemoteExecutionService({ ctx, directory, commander =
           stepSnapshot = structuredClone(row.appliedRequirements || row.requirements);
           return decision;
         }, { prepend: true });
+        // Official tool results can enqueue model context in the next-step inbox.
+        scope.on('tools/result', (execution, result) => {
+          if (execution.agent !== agent || !result.additionalContexts?.length) return;
+          const current = store.get(id);
+          if (!current || executionTerminal(current.phase)) return;
+          current.toolContexts = { ...current.toolContexts, ...Object.fromEntries(result.additionalContexts.map(message => [message.id, executionFingerprint(message)])) };
+          store.save(current);
+        });
         scope.on('tools/pre-execute', (execution, next) => {
           if (execution.agent !== agent) return next();
           row = store.get(id);
@@ -516,6 +530,7 @@ export async function createRemoteExecutionService({ ctx, directory, commander =
         scope.on('agent/request', async (_payload, next) => {
           const { provider: _p, model: _m, reasoningEffort: _r, maxTokens: _t, temperature: _temp, stop: _stop, ...inherited } = await next();
           row = store.get(id); active(row);
+          if (['accepted', 'paused'].includes(row.phase)) emitPhase(row, 'running', { workerStartedAt: new Date().toISOString() });
           return { ...inherited, ...(model.params || {}), provider: model.providerId, model: model.modelId };
         });
         scope.on('user-questions/request', async (request, next) => {
@@ -556,6 +571,7 @@ export async function createRemoteExecutionService({ ctx, directory, commander =
         // Publish ownership only at its synchronous registration boundary.
         return { commit() {
           const current = store.get(id); active(current); current.sessionOwned = true; store.save(current);
+          state.agent = agent;
           officialProgressOwners.set(current.sessionId, state.progress);
         } };
       };
@@ -576,7 +592,8 @@ export async function createRemoteExecutionService({ ctx, directory, commander =
       const text = resume ? 'Continue this same execution from its verified paused transcript. Preserve all completed tool effects. Apply the latest owner snapshot; do not restart the original Task.' : row.text;
       const message = persistMessage(row, text, { requestId: resume ? undefined : row.submitRequestId });
       // The write intent precedes official submission. A crash never triggers blind replay.
-      emitPhase(row, 'running', { submittedAt: new Date().toISOString(), pauseRequested: false });
+      Object.assign(row, { submittedAt: new Date().toISOString(), pauseRequested: false });
+      store.save(row);
       state.handle.agent.followup(message);
       for (const input of row.pendingInputs) state.handle.agent.followup(input);
       row.pendingInputs = []; store.save(row);
@@ -730,7 +747,7 @@ export async function createRemoteExecutionService({ ctx, directory, commander =
     const row = store.bySession(agent.id);
     if (!row?.sessionOwned) return next();
     const instance = live.get(row.id);
-    if (instance?.handle?.agent !== agent || executionTerminal(row.phase)) throw executionError('EXECUTION_INPUT_REQUIRES_OWNER', '此会话归远端业务宿主管理，请在原工单提交输入', 403);
+    if (instance?.agent !== agent || executionTerminal(row.phase)) throw executionError('EXECUTION_INPUT_REQUIRES_OWNER', '此会话归远端业务宿主管理，请在原工单提交输入', 403);
     return next();
   }, { prepend: true, global: true });
   const offArchive = ctx.on?.('domain/changed', change => {
@@ -743,6 +760,11 @@ export async function createRemoteExecutionService({ ctx, directory, commander =
   commander?.on?.('session/archive', nativeArchive);
   return {
     ownerOfSession(sessionId) { const row = store.bySession(sessionId); return row?.sessionOwned ? { ...row.identity, executionId: row.id, sessionId, promptable: false } : null; },
+    matchesSession({ executionId, sessionId, ownerHostId, taskId, authorizationId, native }) {
+      const row = store.bySession(sessionId);
+      return !!row?.sessionOwned && row.id === executionId && row.identity.ownerHostId === ownerHostId
+        && row.identity.taskId === taskId && row.principal === authorizationId && (row.config.harness !== 'official') === (native === true);
+    },
     async revokePrincipal(principal) {
       if (closed) return;
       const pending = [];

@@ -5,7 +5,10 @@
 .ba-root .ba-artifacts .ba-artifact-menu-trigger{width:34px;height:34px;padding:0}
 .ba-artifact-form{display:grid;gap:12px;padding:12px 0}.ba-artifact-form label{display:grid;gap:8px;font-size:14px}.ba-artifact-form input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:7px;background:transparent;color:inherit;font:inherit}.ba-artifact-form p{margin:0;overflow-wrap:anywhere}.ba-artifact-form [role=alert]{color:var(--dsw-alias-label-error,#c84c52);font-size:13px}
 .ba-artifact-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;min-width:0;margin-bottom:14px}.ba-artifact-toolbar .bg-segments-scroll{margin-bottom:0;min-width:0;flex:1 1 390px}
-.ba-artifact-search{position:relative;display:flex;align-items:center;min-width:0;flex:0 1 220px;margin:0!important;color:var(--ba-muted)}.ba-root .ba-artifact-search input{width:100%;min-width:0;min-height:36px;padding:7px 10px 7px 34px;font-size:13px}.ba-artifact-search>.cmd-ui-icon{position:absolute;left:10px;pointer-events:none}
+.ba-artifact-search{position:relative;display:flex;align-items:center;min-width:0;flex:0 1 220px;margin:0!important;color:var(--ba-muted)}
+.ba-root .ba-artifact-search input{width:100%;min-width:0;min-height:36px;padding:7px 10px;font-size:13px}
+.ba-root .ba-artifacts .ba-artifact-toolbar .ba-artifact-search>input[type="search"]{box-sizing:border-box;padding-inline-start:34px}
+.ba-artifact-search>.cmd-ui-icon{position:absolute;inset-inline-start:10px;pointer-events:none}
 .ba-artifact-view{display:flex;gap:2px;padding:3px;border:0;border-radius:9px;background:var(--ba-hover);flex:none}
 .ba-root .ba-artifacts .ba-artifact-view button{border:0;border-radius:6px;background:transparent;color:var(--ba-muted);font:inherit;font-size:12px;padding:5px 10px;cursor:pointer}.ba-root .ba-artifacts .ba-artifact-view button[aria-pressed=true]{color:inherit;background:var(--dsw-alias-bg-base,#fff)}
 .ba-artifact-view button:focus-visible,.ba-artifact-download:focus-visible,.ba-artifact-name:focus-visible,.ba-artifact-preview:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#315be8);outline-offset:3px}
@@ -43,7 +46,6 @@
 .ba-artifacts-compact .ba-artifact-toolbar .bg-segments button{flex:1;min-width:0;gap:0;padding:7px 6px;font-size:12px}
 .ba-artifacts-compact .ba-artifact-toolbar .bg-segments button>svg,.ba-artifacts-compact .ba-artifact-toolbar .bg-segments button>.cmd-ui-icon{display:none}
 .ba-artifacts-compact .ba-artifact-search{flex:1 1 100%}
-.ba-root .ba-artifacts-compact .ba-artifact-search input[type="search"]{box-sizing:border-box;padding-inline-start:34px}
 .ba-artifacts-compact .ba-artifact-list{padding:0;border:0;border-radius:0;background:transparent}
 .ba-artifacts-compact .ba-artifact-file{grid-template-columns:36px minmax(0,1fr) auto;gap:8px;padding:12px 0}
 .ba-root .ba-artifacts-compact button.ba-artifact-preview{width:36px;height:42px;border:0;background:transparent}

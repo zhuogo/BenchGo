@@ -1,0 +1,121 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T06:29:42.036Z",
+  "by": "codex",
+  "reason": "回写设备组用量合并与中继错误恢复的实现和验收",
+  "base": "b8971068e1fb",
+  "result": "693d43597a2f",
+  "changes": [
+    {
+      "op": "update",
+      "id": "link.connect.relay-error-recovery",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "link.connect.relay-error-recovery",
+        "type": "rule",
+        "title": "中继恢复后清理旧错误",
+        "summary": "数据转发恢复后移除已恢复的错误，保留仍在发生的错误。",
+        "parent": "link.connect",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "实际数据转发成功后清除此前的数据通道错误。数据成功不能覆盖较新的失败或控制通道故障。",
+          "when": "中继记录转发错误后，后续请求完成"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-03 用户要求修复中继恢复后仍显示旧错误"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.connect.relay-error-recovery-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "link.connect.relay-error-recovery-check",
+        "type": "acceptance",
+        "title": "验证中继错误显示随转发恢复",
+        "summary": "模拟数据通道断开，验证后续成功收发清除告警。",
+        "parent": "link.connect.relay-error-recovery",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "中继控制通道已连接"
+          ],
+          "then": [
+            "失败时状态返回真实错误",
+            "恢复后状态中的旧错误清空"
+          ],
+          "when": "上游中断后再次成功转发 HTTP 请求"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.base.group-usage",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "workbench.base.group-usage",
+        "type": "rule",
+        "title": "设备组用量合并显示",
+        "summary": "同一设备组的设备合用一份用量统计，页面只标出设备名称。",
+        "parent": "workbench.base",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "按选定时间范围，把同一设备组内所有设备的用量合并为一份统计。页面列出组内设备名称。",
+          "when": "已加入设备组的用户查看用量统计"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-03 用户建议一个设备组的所有设备用量采用合并显示"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-12-03 用户澄清设备组内的设备合并统计，界面只需标出设备名称"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.base.group-usage-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "workbench.base.group-usage-check",
+        "type": "acceptance",
+        "title": "验证设备组用量合并统计",
+        "summary": "验证跨设备总量、图表、分页及组授权。",
+        "parent": "workbench.base.group-usage",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "两台主机加入同一设备组并各有用量",
+            "另有一台独立配对设备"
+          ],
+          "then": [
+            "同组各主机的记录都计入同一个总量、图表和列表",
+            "页面列出设备名称",
+            "无法读取部分用量时说明汇总不完整",
+            "独立配对仍查看目标单机用量"
+          ],
+          "when": "打开同一时间范围的用量统计并翻页"
+        }
+      }
+    }
+  ]
+}

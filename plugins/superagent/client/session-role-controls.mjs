@@ -13,12 +13,14 @@ function roleResponse(value, sessionId) {
 }
 
 /** A read-only view of server ownership. No inferred roles or selector writes. */
-export function createSessionRoleDirectory(read, { timeoutMs = 15000, getRevision = () => undefined, connected = true } = {}) {
+export function createSessionRoleDirectory(read, {
+  timeoutMs = 15000, getRevision = () => undefined, getOwnershipRevision = getRevision, connected = true,
+} = {}) {
   const sources = new Map();
   let disposed = false;
   function sourceFor(sessionId) {
     if (sources.has(sessionId)) return sources.get(sessionId);
-    let state = LOADING, pending, controller, timer, generation = 0, queued = false, cacheable = false, revision;
+    let state = LOADING, pending, controller, timer, generation = 0, queued = false, cacheable = false, revision, ownershipRevision;
     const listeners = new Set();
     const publish = value => { state = value; for (const listener of listeners) listener(); };
     const cancel = () => { generation++; controller?.abort(); clearTimeout(timer); pending = undefined; queued = false; };
@@ -27,6 +29,7 @@ export function createSessionRoleDirectory(read, { timeoutMs = 15000, getRevisio
       if (disposed || !connected || !listeners.size) return;
       if (pending) { queued = true; return pending; }
       revision = getRevision(sessionId);
+      ownershipRevision = getOwnershipRevision(sessionId);
       controller = new AbortController();
       const signal = controller.signal, token = ++generation;
       if (state.phase === 'error') publish(LOADING);
@@ -49,18 +52,21 @@ export function createSessionRoleDirectory(read, { timeoutMs = 15000, getRevisio
         clearTimeout(timer);
         pending = undefined;
         if (queued) { queued = false; void refresh(); }
+        else if (state.phase === 'ready') refreshChanged();
       });
       return pending;
     };
-    const reusable = () => connected && cacheable && !pending && revision === getRevision(sessionId);
+    const ownershipChanged = () => ownershipRevision !== getOwnershipRevision(sessionId);
+    const refreshChanged = () => {
+      if (ownershipChanged()) reset();
+      else if (cacheable || pending || revision === getRevision(sessionId)) return;
+      void refresh();
+    };
+    const reusable = () => connected && cacheable && !pending && !ownershipChanged();
     const source = {
       getSnapshot: () => !listeners.size && state.phase === 'ready' && !reusable() ? LOADING : state,
       refresh, reset,
-      refreshChanged() {
-        if (revision === getRevision(sessionId)) return;
-        if (cacheable || pending && state.phase === 'loading') reset();
-        void refresh();
-      },
+      refreshChanged,
       subscribe(listener) {
         listeners.add(listener);
         if (listeners.size === 1 && !reusable()) {
@@ -115,6 +121,9 @@ export function shadowSessionControl(slots, name, id, wrap) {
       if (next === original) return;
       remove?.(); remove = undefined; original = next;
       if (!next) return;
+      // The upstream model control owns its label, options and pane slots.
+      // Leave it registered until the BenchGo picker occupies the same seat.
+      if (name === 'conversation.input.model' && next.children?.['conversation.input.model.pane']) return;
       // These public control slots are leaves. Do not steal child-slot ownership if upstream changes.
       if (next.children && Object.keys(next.children).length) throw new Error(`角色控件接缝已变更：${name}`);
       const child = `benchgo.superagent.role-control.${id ?? name}`;

@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -14,10 +15,11 @@ test('official Worker requests carry context once in the applied task package, i
   const { Context } = await load('@deepseek-ai/cordis');
   const { default: LlmRuntime, LlmAdapter } = await load('@deepseek-ai/dsh-llm');
   const ctx = new Context();
+  await ctx.plugin(SessionDataProvider);
   t.after(async () => { await ctx.fiber.dispose(); await store.close(); await rm(directory, { recursive: true, force: true }); });
   await ctx.plugin(LlmRuntime);
-  for (const name of ['session', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop'])
-    await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default, name === 'agent-loop' ? { agents: [] } : undefined);
+  for (const name of ['session-store', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop'])
+    await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default);
   await ctx.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   await ctx.plugin((await loadRolePackage('llm/token-meter', '@deepseek-ai/dsh-token-meter')).default);
   await installRoleHost(ctx);
@@ -77,7 +79,7 @@ test('official Worker requests carry context once in the applied task package, i
   for (const [index, request] of requests.entries()) {
     assert.match(JSON.stringify(request), /benchgo-worker-progress|Keep the task timeline understandable/);
     const system = request.messages.findLast(message => message.role === 'system' && message.content.length);
-    assert.match(system.content[0].text, /"timeZone":"Asia\/Shanghai","timeZoneSource":"request-client","originalRequestTime":"2026-11-24T00:05:00\+08:00"/);
+    assert.match(system.content.map(block => block.text).join('\n'), /"timeZone":"Asia\/Shanghai","timeZoneSource":"request-client","originalRequestTime":"2026-11-24T00:05:00\+08:00"/);
     const runtime = request.messages.findLast(message => message.source?.kind === 'runtime-context');
     assert.ok(runtime, 'the real request contains an official runtime context snapshot');
     const sections = runtime.source.sections;

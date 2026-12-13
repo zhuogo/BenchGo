@@ -1,0 +1,488 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T08:35:58.489Z",
+  "by": "codex",
+  "reason": "重建更新与发布地图，补齐版本、插件闭包和服务器部署资源",
+  "base": "79232e768c2a",
+  "result": "d514214d8b68",
+  "changes": [
+    {
+      "op": "update",
+      "id": "release",
+      "fields": [
+        "order",
+        "sources"
+      ],
+      "before": {
+        "id": "release",
+        "type": "module",
+        "title": "更新与发布",
+        "summary": "统一发行版本，对变化的组件构建、验签和分发，运行时按安装方式激活。",
+        "parent": "benchgo",
+        "group": "产品板块",
+        "order": 5,
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "boundaries": [
+            "每个平台保留自己的安装入口和兼容条件。真机和公开发行由各自实物验收。"
+          ],
+          "responsibilities": [
+            "维护引擎 pin 和组件版本",
+            "生成可验证安装包与离线插件种子",
+            "协调 Desktop、CLI 和服务器安装、复用及更新"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/05-更新与发布/设计.md"
+          },
+          {
+            "kind": "file",
+            "ref": "upstream.json"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "22d62c5bc083dfc33b7644621d3930af1cd02851fc9dc1198e5596e6b5a3b791",
+              "path": "scripts/release/plan.mjs",
+              "symbol": "createReleasePlan"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "370a48ba5a329032654e5e8849dc47abe5c76b6b5efe632cd2abf2175b15d6dd",
+              "path": "plugins/base/src/updates.mjs",
+              "symbol": "createUpdates"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "40d988e9b16621f7e38d30616cd3d01311e3d0ea4c3ba7325079b3bae34402b8",
+              "path": "packages/benchgo-cli/src/installer.mjs",
+              "symbol": "installWorkbench"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "release.activate",
+      "fields": [
+        "group",
+        "notes"
+      ],
+      "before": {
+        "id": "release.activate",
+        "type": "flow",
+        "title": "主机验签并激活更新",
+        "summary": "验签并激活兼容功能包，受管 Linux 自动重启，客户端确认目标版本就绪后恢复连接。",
+        "parent": "release",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "ends": [
+            "restart"
+          ],
+          "start": "check",
+          "steps": [
+            {
+              "action": "按选择的分发源取带签名的清单，核对引擎、应用及功能包版本。",
+              "failure": "检查失败时保留此前已确认版本并报告；缺少应用版本信息时不推断。",
+              "id": "check",
+              "title": "验签并核对主机兼容"
+            },
+            {
+              "action": "校验下载包并准备不可变版本目录。受管 Linux 可在任务运行时准备，任务结束后再激活。Windows 在安装前检查任务。",
+              "failure": "不兼容或校验失败时保留当前版本。任务未结束时保留准备结果并等待。",
+              "id": "prepare",
+              "title": "准备已验证插件"
+            },
+            {
+              "action": "经官方 profile 约束切换，并记录重启所需状态。",
+              "failure": "锁冲突或校验失败应保留当前可用版本。",
+              "id": "activate",
+              "title": "锁内切换激活指针"
+            },
+            {
+              "action": "受管 Linux 在任务空闲时自动重启。校验实际加载的版本、Link、工作台及原先可用的总助手，连接恢复后返回原页面。桌面壳和 Android 沿用平台入口。",
+              "failure": "保留准备结果并展示服务启动或模块就绪失败。只有主机确认正在重启或实例已变化时才进入更新恢复；状态探测临时失败时保留当前工作台。",
+              "id": "restart",
+              "title": "按重启后版本确认"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "check",
+              "to": "prepare"
+            },
+            {
+              "from": "prepare",
+              "to": "activate"
+            },
+            {
+              "from": "activate",
+              "to": "restart"
+            }
+          ],
+          "trigger": "用户在工作台执行检查或更新。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/05-更新与发布/设计.md",
+            "symbol": "插件安装与激活"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/05-更新与发布/设计.md",
+            "symbol": "更新入口与状态"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-11-28 用户确认落实更新后自动重启、就绪核验与重连。"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T04:12:19.384Z",
+              "hash": "370a48ba5a329032654e5e8849dc47abe5c76b6b5efe632cd2abf2175b15d6dd",
+              "path": "plugins/base/src/updates.mjs",
+              "symbol": "createUpdates"
+            },
+            {
+              "checkedAt": "2026-11-29T04:12:19.384Z",
+              "hash": "efdf62ce885c160fcf97e4a420d070ede320f0ec3ae2fb672ec0bc9d20d5477a",
+              "path": "plugins/base/src/server-restart.mjs",
+              "symbol": "managedServerRestart"
+            },
+            {
+              "checkedAt": "2026-11-29T04:12:19.384Z",
+              "hash": "70a7e987bad7f8d6d40bb460bd673a277790e2fc283e41e3f12dec99089226ca",
+              "path": "plugins/link/src/server/manager.mjs",
+              "symbol": "waitForServer"
+            },
+            {
+              "checkedAt": "2026-11-29T04:12:19.384Z",
+              "hash": "d65736be6093b48a93f2e5986f206490dc43538ad8dc375cc46bda59b80b93d2",
+              "path": "plugins/link/src/transport/workbench.mjs",
+              "symbol": "createWorkbench"
+            },
+            {
+              "checkedAt": "2026-11-29T04:12:19.384Z",
+              "hash": "17548606ca19a429325a4f7fee9fcf31cff3c1c8c6d6be18cf2d929c4090d637",
+              "path": "plugins/link/client/workbench-recovery.mjs",
+              "symbol": "watchWorkbench"
+            },
+            {
+              "checkedAt": "2026-11-29T04:12:19.384Z",
+              "hash": "20f5e8486765be13038c01dad009eb97264a9f1f90efc61feed78731ddfe4aae",
+              "path": "scripts/server/bootstrap.mjs"
+            }
+          ],
+          "note": "受管 Linux 重启使用服务所属 UID 的固定运行目录与用户总线，避免继承其他登录用户的总线。已通过任务等待、请求排空、持久收据和失败释放的定向回归，以及 v0.1.24 的 systemd 安装、应用内重启、已配对工作台恢复与原地更新验收。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "release.build"
+    },
+    {
+      "op": "add",
+      "id": "release.build.bundle"
+    },
+    {
+      "op": "update",
+      "id": "release.changelog",
+      "fields": [
+        "group"
+      ],
+      "before": {
+        "id": "release.changelog",
+        "type": "screen",
+        "title": "官网更新日志",
+        "summary": "在官网浏览 GitHub 正式发行说明和历史版本。",
+        "parent": "release",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "elements": [
+            "版本号、发布日期、发行说明和 GitHub 原文链接"
+          ],
+          "purpose": "将 GitHub Releases 的正式版本与发布说明同步到 BenchGo 官网。",
+          "route": "/changelog",
+          "states": [
+            "加载、可读的历史记录、空状态、失败重试"
+          ]
+        },
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-26T13:33:58.619Z",
+              "hash": "316ca0aeb7438883796e79fc8f481258aefb00a092e94ed1559e2cf109162f0b",
+              "path": "benchgo-web/site/changelog.html",
+              "symbol": "/changelog"
+            },
+            {
+              "checkedAt": "2026-11-26T13:33:58.619Z",
+              "hash": "78d76d2e6aaccbd7104351b1880c4750e60387fcd904f48c94c74ac14f314628",
+              "path": "benchgo-web/site/navigation.html",
+              "symbol": "benchgo-site-nav"
+            },
+            {
+              "checkedAt": "2026-11-26T13:33:58.619Z",
+              "hash": "abedc76d5c377df7e033dbc2b96e93d8f1c0e67a017aa243c442a121f8bb58c7",
+              "path": "scripts/release/publish-web-catalog.mjs",
+              "symbol": "changelogSnapshot"
+            }
+          ],
+          "note": "官网页面已部署，匿名浏览器从首页导航打开并读取 16 条 GitHub 历史发行。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "release.install",
+      "fields": [
+        "group",
+        "notes",
+        "sources"
+      ],
+      "before": {
+        "id": "release.install",
+        "type": "module",
+        "title": "安装、实例发现与所有权",
+        "summary": "Desktop 和 CLI 协作发现同一 canonical profile，SSH 服务和 Relay 各自管理。",
+        "parent": "release",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "boundaries": [
+            "未知旧 profile、不兼容引擎和已有 SSH/systemd 安装按实际状态报告。",
+            "Windows、macOS、Linux 实物和 GUI 交接按平台验收；Android 原生壳与内置页面单独发版。"
+          ],
+          "responsibilities": [
+            "CLI 先复用兼容已登记实例，必要时安装固定版本运行资源。",
+            "本机交互默认打开 Web；SSH 或无头会话后台启动并提供连接信息。",
+            "跨组件使用共同 registry、租约和 profile 唯一写入约束。"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/05-更新与发布/设计.md",
+            "symbol": "统一安装与启动入口"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/05-更新与发布/设计.md",
+            "symbol": "Desktop／CLI 的共同发现与复用"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-25T13:56:20.375Z",
+              "hash": "40d988e9b16621f7e38d30616cd3d01311e3d0ea4c3ba7325079b3bae34402b8",
+              "path": "packages/benchgo-cli/src/installer.mjs",
+              "symbol": "installWorkbench"
+            },
+            {
+              "checkedAt": "2026-11-25T13:56:20.375Z",
+              "hash": "e0713ff180c2910e738aa6a39005ce71302bbdce5363c724b258c2af3397dcf0",
+              "path": "packages/benchgo-cli/src/host.mjs"
+            },
+            {
+              "checkedAt": "2026-11-25T13:56:20.375Z",
+              "hash": "f383aa0974f2c0ef65296e4525064828bcfc351d99ed5093f66c20bf0fd9da6e",
+              "path": "scripts/desktop/workbench-desktop.mjs"
+            }
+          ],
+          "note": "核对安装、共同发现和实例租约源码。真实平台和 GUI 交接按发布设计验收。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "release.install.resources"
+    },
+    {
+      "op": "update",
+      "id": "release.publish",
+      "fields": [
+        "group",
+        "notes",
+        "sources"
+      ],
+      "before": {
+        "id": "release.publish",
+        "type": "flow",
+        "title": "按变更构建并签名发布",
+        "summary": "比较最近签名发行，构建受影响组件，复用兼容安装包后发布。",
+        "parent": "release",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "ends": [
+            "publish"
+          ],
+          "start": "plan",
+          "steps": [
+            {
+              "action": "检查本次变更和版本，并给出构建范围；无可信基线时采用完整计划。",
+              "failure": "版本冲突、基线或选中改动不满足条件时由预演报告。",
+              "id": "plan",
+              "title": "比较签名基线"
+            },
+            {
+              "action": "统一 Actions 按需构建插件、Windows、macOS、Linux 和 Android。插件版本变化时同步 macOS 与 Linux 原生种子。",
+              "failure": "组件任务失败时按实际 Actions 日志排查。",
+              "id": "build",
+              "title": "更新需要变化的组件"
+            },
+            {
+              "action": "验证引擎兼容、生产依赖和动态资源，签名清单包含版本、摘要与配置要求。",
+              "failure": "签名、校验或产物不满足时阻止推进正式通道。",
+              "id": "verify",
+              "title": "验证闭包并签名"
+            },
+            {
+              "action": "登记统一发行版本及已验证组件，推进正式下载清单。",
+              "failure": "所有验证产物已具备，仅最后发布失败时，可复用发行恢复工作流。",
+              "id": "publish",
+              "title": "发布不可变版本"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "plan",
+              "to": "build"
+            },
+            {
+              "from": "build",
+              "to": "verify"
+            },
+            {
+              "from": "verify",
+              "to": "publish"
+            }
+          ],
+          "trigger": "在已同步 main 上以 `npm run release:update -- --version X.Y.Z` 预演，明确发布时提交发布说明。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/05-更新与发布/设计.md",
+            "symbol": "发布操作与门槛"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/05-更新与发布/设计.md",
+            "symbol": "签名与分发渠道"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "22d62c5bc083dfc33b7644621d3930af1cd02851fc9dc1198e5596e6b5a3b791",
+              "path": "scripts/release/plan.mjs",
+              "symbol": "createReleasePlan"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "974971d17dde84686104f3ba24dacf4a5f50e9115bc4f3e572c32901d27566bc",
+              "path": "scripts/release/update.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "a7559c7b31e36f61599e0ae0ff449480d7dda7ac316c7400aef1cd3d1a11712e",
+              "path": ".github/workflows/unified-release.yml"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "54bedf02202203a8679448e80620524a59047c9a2009f0792420578355891deb",
+              "path": "scripts/release/publish.mjs"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "release.versions"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "release.build",
+        "to": "release.build.bundle",
+        "type": "relates",
+        "label": "构建产物 · 核验输入与构成"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "release.build.bundle",
+        "to": "release.publish",
+        "type": "relates",
+        "label": "完整插件包"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "release.install.resources",
+        "to": "release.install",
+        "type": "relates",
+        "label": "按需缺失资源"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "release.publish",
+        "to": "release.versions",
+        "type": "reads",
+        "label": "读取组件版本与签名基线"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "release.publish",
+        "to": "release.activate",
+        "type": "relates",
+        "label": "客户端获取"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "release.publish",
+        "to": "release.install",
+        "type": "relates",
+        "label": "独立平台发行"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "release.versions",
+        "to": "release.build",
+        "type": "relates",
+        "label": "版本与源码"
+      }
+    }
+  ]
+}

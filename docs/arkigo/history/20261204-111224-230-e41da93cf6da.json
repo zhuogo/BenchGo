@@ -1,0 +1,223 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-04T11:12:24.230Z",
+  "by": "codex",
+  "reason": "接通组内项目的文本编辑、Git 差异和会话终端",
+  "base": "3d356eaa35a1",
+  "result": "e41da93cf6da",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.collaboration-sidebar",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "workbench.collaboration-sidebar",
+        "type": "screen",
+        "title": "工作台与协作侧栏",
+        "summary": "在同一工作台切换项目和 BOT 侧栏，打开资源时定位设备。",
+        "parent": "workbench",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "elements": [
+            "侧栏顶部工作台与协作切换按钮",
+            "BOT 列表、创建与置顶入口",
+            "切换动效和减少动态效果"
+          ],
+          "purpose": "工作台保留项目、最近和人工会话，协作显示同级 BOT 与各自通讯区。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-04 用户确认协作、设备组和开发范围。"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-12-04T10:05:36.038Z",
+              "hash": "971df3ed065ae8b7a516f5122d907058d87d6ae912ba9b10cb40001ecc2e4808",
+              "path": "plugins/base/client/index.jsx",
+              "symbol": "Projects"
+            },
+            {
+              "checkedAt": "2026-12-04T10:05:36.038Z",
+              "hash": "c0e80ef6d8180a3a94883e15641917d3d7c0dad45055f26596db23ce6cb69666",
+              "path": "plugins/superagent/client/index.jsx",
+              "symbol": "AssistantSidebarEntry"
+            },
+            {
+              "checkedAt": "2026-12-04T10:05:36.038Z",
+              "hash": "db25197f4049d7b6db948c19509523effaefccec96b6bda45dd9cbef9340b868",
+              "path": "plugins/superagent/client/group-bot-chat.jsx",
+              "symbol": "GroupBotChat"
+            },
+            {
+              "checkedAt": "2026-12-04T10:05:36.038Z",
+              "hash": "f305fbfa43b71e0ca8cb67bc8fc03872b215c108dea329e5ff503c2c186e50ea",
+              "path": "plugins/link/client/device-switch.jsx",
+              "symbol": "DeviceSwitch"
+            },
+            {
+              "checkedAt": "2026-12-04T10:05:36.038Z",
+              "hash": "fd7b37682025228ddbcffdc373242b1e7ff11426caf46bfdf892662d2d37ec8e",
+              "path": "plugins/link/client/resource-navigation.jsx",
+              "symbol": "ResourceStage"
+            }
+          ],
+          "note": "侧栏切换保留原工作台，支持 BOT 创建、置顶、通讯和离线提示。异机 BOT 的草稿、滚动位置和发送重试已在 Chromium 验证。组成员入口用于管理，项目、会话和文件在原中心区按目标设备打开。桌面安装版待验。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.session",
+      "fields": [
+        "body.steps",
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "workbench.session",
+        "type": "flow",
+        "title": "打开项目、会话和产物",
+        "summary": "从项目导航进入所属设备，用真实会话处理任务和查看产物。",
+        "parent": "workbench",
+        "group": "导航与工作区",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "ends": [
+            "preview"
+          ],
+          "start": "find",
+          "steps": [
+            {
+              "action": "使用当前设备、全部设备或指定设备显示范围。跨设备列表通过 [[link.resources]] 查询。",
+              "failure": "加载失败或目标离线时保留来源并报告失败。项目登记成功后立即刷新所属设备的项目目录，打开新会话无需先等待完整侧栏状态。",
+              "id": "find",
+              "title": "定位项目与会话"
+            },
+            {
+              "action": "按资源所属设备进入会话。可查看远端执行会话并返回 A 工单。配对用户在授权范围内可归档与恢复会话，归档运行中的会话需确认并请求停止。",
+              "failure": "权限或目标能力不足时显示原因。补充、修订和问题答复通过原工单办理，退出状态取实际执行事实。",
+              "id": "open",
+              "title": "打开真实会话"
+            },
+            {
+              "action": "官方会话由 [[workbench.official]] 处理。已选择的原生路由经 Commander 连接实际 Agent。",
+              "failure": "工具未安装、会话失联或协议不支持时明确报告。",
+              "id": "agent",
+              "title": "发送、审批或继续"
+            },
+            {
+              "action": "按会话工作目录校验文件授权后加载预览。本机项目文件和终端受 owner 权限约束，远端官方 Worker 产物经原 Link 会话读取。",
+              "failure": "路径越界、内容超限或格式不支持时说明，保留合规的下载或其他入口。",
+              "id": "preview",
+              "title": "查看项目文件与产物"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "find",
+              "to": "open"
+            },
+            {
+              "from": "open",
+              "to": "agent"
+            },
+            {
+              "from": "agent",
+              "to": "preview"
+            }
+          ],
+          "trigger": "用户从工作台的项目、最近或归档列表进入。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/02-工作台与Agent/设计.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/02-工作台与Agent/跨设备资源导航.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/02-工作台与Agent/产物快览.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/02-工作台与Agent/项目文件操作.md"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "59add8afb6bd61550ee26687413b28e2744a1cdbc7455222eba2eab999b89f5e",
+              "path": "plugins/link/src/devices/resources.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "b3419a52ec87ee08d96b6e616654550827ab64ca05c7fba952776ef430accb29",
+              "path": "plugins/harness/src/plugin.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "6094f5618fbe89d796654ce1e03731cb6446f41ebcd1cdd8f0acf2f49d8b2a2c",
+              "path": "plugins/base/workbench/src/project-files.mjs",
+              "symbol": "mountProjectFiles"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "0ebf22cdc8fabd263bad36202ca5260481c622f9b0429ef62abbc1ee8aededda",
+              "path": "plugins/base/workbench/src/media.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "8cfcb9cea6a4ca1dba25f65e6627758eb74ef64c7625d3a703c46b88c010560d",
+              "path": "plugins/link/client/resource-navigation.jsx",
+              "symbol": "useResourceNavigation"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "49f7d002c4c2e2c1dae3a67b43be7d49906590f530bfe57d4c8ec2f905782e9c",
+              "path": "plugins/base/client/index.jsx",
+              "symbol": "Projects / refresh"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "427a6658c5f9a46f77563c27a9eb152e49eb9046610a0ef30d4c9dd6dfa20d7c",
+              "path": "plugins/link/src/devices/proxy.mjs",
+              "symbol": "createDeviceProxy"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "77e96081e20d331800d27e5a483e04d91a67fa6167c4e9f320184640df7bbda7",
+              "path": "plugins/link/client/project-bridge.mjs",
+              "symbol": "createProjectBridge"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "552c4d217397c33c36132320df2f88a96bc0e0c1a347279e96a2d47305e2003d",
+              "path": "plugins/link/src/session/actions.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "fe3ad75609b55dfa7dd708645e2ba6e6aab142eb6b81a66eafc997e5e6ad42a8",
+              "path": "plugins/superagent/client/execution-session-navigation.mjs",
+              "symbol": "openRemoteExecutionFile"
+            }
+          ],
+          "note": "项目登记确认后立即关闭添加等待，并行准备新会话与刷新所属设备项目。项目刷新独立于慢最近列表与设备读取，同类在途完成后补读；旧状态失败或取消不会覆盖新快照。襄阳轻量目录入口 468–660 毫秒，完整入口对照 5095 毫秒。字体同源排队对照中的状态请求由 8173–8461 毫秒降至 519–738 毫秒。新一轮完整页面采样中默认工作区初始化 878 毫秒、ensureRecent 1497 毫秒，更新状态仍有 3524 毫秒长尾。真实模型发送与目标端部署仍待验。",
+          "status": "implemented"
+        }
+      }
+    }
+  ]
+}

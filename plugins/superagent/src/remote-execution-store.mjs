@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { migrateRemoteExecutionOwnership } from './remote-execution-migration.mjs';
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -82,7 +81,6 @@ export function installRemoteExecutionStore({ db, tx, api, ownedAssignment }) {
         patch.phase ?? previous?.phase ?? 'prepared', patch.nextAt ?? previous?.nextAt ?? 0, JSON.stringify(next), at, at);
     return value(row(assignmentId));
   };
-  migrateRemoteExecutionOwnership({ db, tx });
   return {
     remoteExecution: assignmentId => value(row(assignmentId)),
     remoteArchiveDevices() {

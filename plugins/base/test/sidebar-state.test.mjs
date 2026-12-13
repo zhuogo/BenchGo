@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { isSidebarSessionVisible } from '../client/sidebar-state.mjs';
 import {isRecentWorkspace,projectWorkspaces,recentRows,startSidebarSession,isSidebarSessionSelected,sidebarWorkspaces,ensureSidebarWorkspace,sidebarSessionStatus,sidebarSessionTitle,sidebarCapabilityWarning,latestSidebarNativeSessions} from '../client/sidebar-state.mjs';
+
+test('official child chats follow their parent while standalone branches remain discoverable', () => {
+  const session = { parentId: 'main', blank: false };
+  for (const origin of ['side', 'subagent']) assert.equal(isSidebarSessionVisible({ ...session, origin }), false);
+  assert.equal(isSidebarSessionVisible({ ...session, origin: 'rewind' }), true);
+  assert.equal(isSidebarSessionVisible(session), true);
+});
 const projects=[{id:'auto',isDefault:true,title:'default-workspace',path:'/home/user/Documents/deepseek-harness/default-workspace'},{id:'user',title:'default-workspace',path:'/projects/default-workspace'},{id:'named',title:'自己的项目',path:'/projects/named'}];
 
 test('native owner index keeps the newest eligible original object and stable ties without mutating history',()=>{
@@ -53,6 +61,19 @@ test('Recent is host default identity, never a merely matching user title',()=>{
 test('Recent rows contain default workspace only',()=>{assert.deepEqual(recentRows([{projectId:'auto',id:'a'},{projectId:'user',id:'b'},{cwd:projects[0].path,id:'c'}],projects).map(p=>p.id),['a','c']);});
 test('missing paths never merge unrelated project rows into Recent',()=>{assert.deepEqual(recentRows([{projectId:'auto',id:'a'},{projectId:'user',id:'b'}],[{id:'auto',isDefault:true}]).map(p=>p.id),['a']);});
 test('generic new chat explicitly targets Recent, project add targets selected project',async()=>{const calls=[],host={workspaces:{initializeDefault:async()=>{throw Error('unexpected');}},sessions:{create:async request=>{assert.deepEqual(Object.keys(request),['workspaceId']);calls.push(request.workspaceId);return 'new-'+calls.length;}},uiWorkspace:{openSession(){}}};await startSidebarSession(host,projects);await startSidebarSession(host,projects,'named');assert.deepEqual(calls,['auto','named']);});
+test('project new chat sends the create request immediately and opens the confirmed session', async () => {
+  const create = Promise.withResolvers(), calls = [];
+  const host = {
+    workspaces: { list: { getSnapshot: () => assert.fail('project identity is already known') } },
+    sessions: { create: request => { calls.push(request); return create.promise; } },
+    uiWorkspace: { openSession: id => calls.push(id) },
+  };
+  const opening = startSidebarSession(host, projects, 'named');
+  assert.deepEqual(calls, [{ workspaceId: 'named' }]);
+  create.resolve('created');
+  assert.equal(await opening, 'named');
+  assert.deepEqual(calls, [{ workspaceId: 'named' }, 'created']);
+});
 test('missing default cannot silently reuse last project',async()=>{const host={workspaces:{initializeDefault:async()=>undefined},sessions:{create:()=>assert.fail('must not start last project')},uiWorkspace:{openSession:()=>assert.fail('must not open')}};await assert.rejects(startSidebarSession(host,projects.slice(1)),/最近工作区/);});
 test('official workspaces provide current titles, grouping and default identity before Commander state',()=>{
  const snapshot={phase:'ready',items:[{workspaceId:'auto',title:'official recent',path:'/current',sessionIds:['new']},{workspaceId:'fresh',title:'fresh project',path:'/fresh',sessionIds:['fresh-session']}]};

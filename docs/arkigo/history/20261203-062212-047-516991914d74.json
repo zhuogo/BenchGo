@@ -1,0 +1,22 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T06:22:12.047Z",
+  "by": "ai",
+  "reason": "落实桌面性能、插件版本保留和 Link 按需加载",
+  "base": "68ed2ee22ade",
+  "result": "516991914d74",
+  "changes": [
+    {
+      "op": "add",
+      "id": "link.web-loading"
+    },
+    {
+      "op": "add",
+      "id": "release.plugin-retention"
+    },
+    {
+      "op": "add",
+      "id": "workbench.base.startup-performance"
+    }
+  ]
+}

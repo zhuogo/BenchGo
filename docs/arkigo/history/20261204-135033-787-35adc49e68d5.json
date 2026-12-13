@@ -1,0 +1,86 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-04T13:50:33.787Z",
+  "by": "ai",
+  "reason": "按用户反馈统一 Work 和 Super 的提示条样式与宽度",
+  "base": "b59b6596d413",
+  "result": "35adc49e68d5",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.collaboration-sidebar",
+      "fields": [
+        "body.elements"
+      ],
+      "before": {
+        "id": "workbench.collaboration-sidebar",
+        "type": "screen",
+        "title": "工作台与协作侧栏",
+        "summary": "在同一工作台切换项目和 BOT 侧栏，打开资源时定位设备。",
+        "parent": "workbench",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "elements": [
+            "快捷栏提供设备中心、新建、搜索与 Work / Super 切换",
+            "Work 新建聊天并搜索对话，Super 新建 BOT 并搜索 BOT，两处共用扩展入口",
+            "BOT 行的更多菜单提供置顶、通讯和该 BOT 的协作资源",
+            "模型提示与输入框同宽，切换适配减少动态"
+          ],
+          "purpose": "在同一工作台选择项目或 BOT。设备中心添加和管理设备，跨设备资源在原工作台打开。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-04 用户确认协作、设备组和开发范围。"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-12-04 用户确认快捷栏、BOT 菜单及模型提示卡调整。"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-12-04T13:29:36.185Z",
+              "hash": "a8cd01af4eda35248b48dd54fff3e1a8d56f2be4db7279ff3b176738218fd356",
+              "path": "plugins/base/client/index.jsx",
+              "symbol": "Projects"
+            },
+            {
+              "checkedAt": "2026-12-04T13:29:36.185Z",
+              "hash": "82a15fcfadb058edacf25610e0bff7c37ba86d4438e2901ccb58aaf311a6b8bc",
+              "path": "plugins/superagent/client/index.jsx",
+              "symbol": "AssistantSidebarEntry"
+            },
+            {
+              "checkedAt": "2026-12-04T13:29:36.185Z",
+              "hash": "db25197f4049d7b6db948c19509523effaefccec96b6bda45dd9cbef9340b868",
+              "path": "plugins/superagent/client/group-bot-chat.jsx",
+              "symbol": "GroupBotChat"
+            },
+            {
+              "checkedAt": "2026-12-04T13:29:36.185Z",
+              "hash": "79551bd1c9c8db36edf3530f156ebe7e38600aecf71eb481bb09a4f31500fd50",
+              "path": "plugins/link/client/resource-navigation.jsx",
+              "symbol": "ResourceStage"
+            },
+            {
+              "checkedAt": "2026-12-04T13:29:36.185Z",
+              "hash": "95a0bc6facb5941058881d571a2d12fff2104ec8dfdaefc8c77adeb99394c3a6",
+              "path": "plugins/link/client/group-resource-stage.jsx",
+              "symbol": "GroupResourceStage"
+            },
+            {
+              "checkedAt": "2026-12-04T13:29:36.185Z",
+              "hash": "9ad32c75b25270e53adb941d61587d21e95c44730c82b0b8bef57c7e66d8a2be",
+              "path": "plugins/shared/client/model-setup-notice.css"
+            }
+          ],
+          "note": "设备组中的普通官方会话能在当前工作台浏览目录、编辑 UTF-8 文本、查看 Git 状态及差异，并打开目标 Harness 项目终端。Link 集成与 Chromium 验证了定址、版本冲突、终端输入回执和关闭。真实双机待验。 快捷栏与默认 BOT 菜单已在 Windows 隔离开发版打开验证。model-picker-browser 与 sidebar-selection-ui 合计 36 项通过，模型提示与原生输入框在 1280、390、320 像素下对齐。跨设备侧栏浏览器夹具通过。",
+          "status": "implemented"
+        }
+      }
+    }
+  ]
+}

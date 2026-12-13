@@ -28,8 +28,8 @@ export function validateModelSettings(config) {
   return null;
 }
 
-export function identityConfigPatch(config, base) {
-  return Object.fromEntries(['name', 'models', 'workerModels', 'workerHarness', 'auxiliary']
+export function roleModelConfigPatch(config, base) {
+  return Object.fromEntries(['models', 'workerModels', 'workerHarness', 'auxiliary']
     .filter(key => JSON.stringify(config[key]) !== JSON.stringify(base[key]))
     .map(key => [key, config[key]]));
 }

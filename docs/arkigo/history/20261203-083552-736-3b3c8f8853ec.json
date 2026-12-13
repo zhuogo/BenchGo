@@ -1,0 +1,481 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T08:35:52.736Z",
+  "by": "codex",
+  "reason": "重建实时语音地图，展开采集、识别、朗读、通话交接和界面记录",
+  "base": "670e239763d3",
+  "result": "3b3c8f8853ec",
+  "changes": [
+    {
+      "op": "update",
+      "id": "voice",
+      "fields": [
+        "notes",
+        "order",
+        "sources"
+      ],
+      "before": {
+        "id": "voice",
+        "type": "module",
+        "title": "实时语音",
+        "summary": "听写成草稿、流式朗读回复，并在原会话中进行可插话的实时通话。",
+        "parent": "benchgo",
+        "group": "产品板块",
+        "order": 3,
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "boundaries": [
+            "Voice 与 Link 可独立启停。媒体成品生成规则由模型与工具板块维护。"
+          ],
+          "responsibilities": [
+            "采集、降噪、识别、合成和播放",
+            "基于会话归属决定通话路径，必要时将完整任务交给原 Agent"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/03-实时语音/设计.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/03-实时语音/实时通话.md"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-25T13:51:11.895Z",
+              "hash": "5c1cc542175700ce5165bfe278c10e69fa36dcb62d67337a8101dcc8870fd623",
+              "path": "plugins/media/src/plugin.mjs"
+            },
+            {
+              "checkedAt": "2026-11-25T13:51:11.895Z",
+              "hash": "0e95d122e330a967285d92846b858161d96c0c4de75b68700b0bee7b75b34ebc",
+              "path": "plugins/media/src/conversation-bridge.mjs",
+              "symbol": "createConversationBridge"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "voice.addressing",
+      "fields": [
+        "sources"
+      ],
+      "before": {
+        "id": "voice.addressing",
+        "type": "rule",
+        "title": "说话对象判断待接入",
+        "summary": "独立设计保留决策配置与样例，当前通话主流程尚未接入。",
+        "parent": "voice",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "constraint": "说话对象判断由独立设计所述配置和样例约束，接入边界以该模块后续决策为准。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/03-实时语音/说话对象判断.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/03-实时语音/设计.md"
+          }
+        ],
+        "implementation": {
+          "note": "设计与固定样例已存在，通话集成仍待实施。",
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "voice.call",
+      "fields": [
+        "group",
+        "notes"
+      ],
+      "before": {
+        "id": "voice.call",
+        "type": "flow",
+        "title": "通话从转录到交接与播放",
+        "summary": "绑定原会话，按可信身份选择 Router、增强交互或直通，再流式播放回应。",
+        "parent": "voice",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "ends": [
+            "play"
+          ],
+          "start": "capture",
+          "steps": [
+            {
+              "action": "在 VAD 与语段续接后提交最终转录，不把临时片段当成任务。",
+              "failure": "识别、授权或合成配置缺失时给出错误，释放通话资源。",
+              "id": "capture",
+              "title": "提交最终转录"
+            },
+            {
+              "action": "用原会话能力分流，见 [[voice.boundary]]。",
+              "id": "mode",
+              "title": "读取可信会话身份"
+            },
+            {
+              "action": "SuperAgent 主聊或旁聊通过原对话层处理并维持原任务归属。",
+              "id": "router",
+              "title": "交给原 Router"
+            },
+            {
+              "action": "普通会话有独立交互模型时先接话；需要执行时整理完整任务，连同用户原话交给原 Agent。",
+              "failure": "交接在途时通过既有请求标识和事件查询核对。",
+              "id": "light",
+              "title": "由轻量模型快速接话"
+            },
+            {
+              "action": "普通会话未配置轻量模型时，由原会话处理转录。",
+              "id": "direct",
+              "title": "直通原会话"
+            },
+            {
+              "action": "将可朗读文本送入 TTS。插话可以打断播放，真实执行生命周期由原 Agent 管理。",
+              "failure": "挂断和取消遵循通话及执行回执，已经接受的任务按所属会话处理。",
+              "id": "play",
+              "title": "有序合成与播放"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "capture",
+              "to": "mode"
+            },
+            {
+              "from": "mode",
+              "to": "router",
+              "when": "可信会话属于 SuperAgent"
+            },
+            {
+              "from": "mode",
+              "to": "light",
+              "when": "普通会话且轻量交互模型可用"
+            },
+            {
+              "from": "mode",
+              "to": "direct",
+              "when": "普通会话未配置轻量交互模型"
+            },
+            {
+              "from": "router",
+              "to": "play"
+            },
+            {
+              "from": "light",
+              "to": "play"
+            },
+            {
+              "from": "direct",
+              "to": "play"
+            }
+          ],
+          "trigger": "用户从当前会话开启实时通话，并授予麦克风访问。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/03-实时语音/媒体管线.md",
+            "symbol": "实现与验收边界"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/03-实时语音/实时通话.md",
+            "symbol": "会话接入"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-25T13:52:24.382Z",
+              "hash": "0e95d122e330a967285d92846b858161d96c0c4de75b68700b0bee7b75b34ebc",
+              "path": "plugins/media/src/conversation-bridge.mjs",
+              "symbol": "createConversationBridge"
+            },
+            {
+              "checkedAt": "2026-11-25T13:52:24.382Z",
+              "hash": "78b15a9782423d74704de345ea2ffa475f7ad9ec9a681a37cae19f352d2a2d7c",
+              "path": "plugins/media/src/conversations.mjs"
+            },
+            {
+              "checkedAt": "2026-11-25T13:52:24.382Z",
+              "hash": "9fb7846847ad9f39eb3d6d143fab8e8ef13fe5c3214f6f45734ce4d2fac4c9f6",
+              "path": "plugins/media/src/realtime.mjs"
+            },
+            {
+              "checkedAt": "2026-11-25T13:52:24.382Z",
+              "hash": "737ff865118c1765104996a0122761ae86aad9d8119cea9669cade5e432927d9",
+              "path": "plugins/media/src/web.mjs"
+            }
+          ],
+          "note": "三路会话接入、语音记录和交接已有源码。阶段成果即时表达、精确播放范围持久化仍待完善。",
+          "status": "partial"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "voice.call-ui"
+    },
+    {
+      "op": "add",
+      "id": "voice.expression"
+    },
+    {
+      "op": "add",
+      "id": "voice.handoff"
+    },
+    {
+      "op": "update",
+      "id": "voice.pipeline",
+      "fields": [
+        "group"
+      ],
+      "before": {
+        "id": "voice.pipeline",
+        "type": "module",
+        "title": "采音、识别与播放",
+        "summary": "听写使用 ASR 生成草稿，朗读使用 TTS 播放正式回复，通话组合两条管线。",
+        "parent": "voice",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "boundaries": [
+            "听写和朗读各自独立。语音能力按供应商和设备真实可用性呈现。"
+          ],
+          "responsibilities": [
+            "浏览器采集、回声消除、RNNoise 与 VAD，以转录或播放事件驱动界面。",
+            "根据当前协议和配置使用 HTTP、SSE 或 WebSocket 识别、合成。",
+            "播放队列、租约和取消管理本轮资源。"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/03-实时语音/媒体管线.md",
+            "symbol": "实现与验收边界"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/03-实时语音/实时通话.md",
+            "symbol": "会话接入"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-25T13:52:24.382Z",
+              "hash": "2127c74f15647861d49ea96d9e92d318b729014aad201b9d60770e6c2beca493",
+              "path": "plugins/media/src/asr.mjs"
+            },
+            {
+              "checkedAt": "2026-11-25T13:52:24.382Z",
+              "hash": "9476675c25042597b660bdd4c2afa92ae395649a9c6f970e0470480a039ce535",
+              "path": "plugins/media/src/tts.mjs"
+            },
+            {
+              "checkedAt": "2026-11-25T13:52:24.382Z",
+              "hash": "438930c2160cfc23a28d61af459e1725c491da91b567ee9700861102999f39a0",
+              "path": "plugins/media/src/calls.mjs"
+            },
+            {
+              "checkedAt": "2026-11-25T13:52:24.382Z",
+              "hash": "737ff865118c1765104996a0122761ae86aad9d8119cea9669cade5e432927d9",
+              "path": "plugins/media/src/web.mjs"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "voice.pipeline.asr"
+    },
+    {
+      "op": "add",
+      "id": "voice.pipeline.capture"
+    },
+    {
+      "op": "add",
+      "id": "voice.pipeline.dictation"
+    },
+    {
+      "op": "add",
+      "id": "voice.pipeline.playback"
+    },
+    {
+      "op": "add",
+      "id": "voice.pipeline.read-aloud"
+    },
+    {
+      "op": "add",
+      "id": "voice.pipeline.tts"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.call",
+        "to": "voice.expression",
+        "type": "relates",
+        "label": "enhanced"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.call",
+        "to": "workbench.official",
+        "type": "relates",
+        "label": "native / direct"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.call-ui",
+        "to": "voice.call",
+        "type": "relates",
+        "label": "控制原会话通话"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.call-ui",
+        "to": "voice.expression",
+        "type": "relates",
+        "label": "可朗读正文"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.call-ui",
+        "to": "voice.pipeline.capture",
+        "type": "relates",
+        "label": "开启采集"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.expression",
+        "to": "voice.handoff",
+        "type": "relates",
+        "label": "完整任务（task）"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.expression",
+        "to": "voice.pipeline.tts",
+        "type": "relates",
+        "label": "文本 + 取消"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.handoff",
+        "to": "voice.expression",
+        "type": "relates",
+        "label": "仅表达执行事实"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.handoff",
+        "to": "workbench.official",
+        "type": "relates",
+        "label": "原会话执行"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.pipeline.asr",
+        "to": "voice.call",
+        "type": "relates",
+        "label": "最终转录"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.pipeline.capture",
+        "to": "voice.pipeline.asr",
+        "type": "relates",
+        "label": "PCM / WAV"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.pipeline.dictation#recognize",
+        "to": "voice.pipeline.asr",
+        "type": "calls",
+        "label": "流式转录"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.pipeline.playback",
+        "to": "voice.pipeline.capture",
+        "type": "relates",
+        "label": "播放回声保护"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.pipeline.read-aloud#stream",
+        "to": "voice.pipeline.tts",
+        "type": "calls",
+        "label": "流式合成"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "voice.pipeline.tts",
+        "to": "voice.pipeline.playback",
+        "type": "relates",
+        "label": "流式音频"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.official",
+        "to": "voice.call-ui",
+        "type": "relates",
+        "label": "官方事件"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.official",
+        "to": "voice.handoff",
+        "type": "relates",
+        "label": "真实进度 / 终态"
+      }
+    }
+  ]
+}

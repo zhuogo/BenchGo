@@ -47,7 +47,7 @@ try {
       if (!['check', 'install'].includes(target) && !manifest.scripts[target]) throw new Error(`Missing upstream script: ${target}`)
     }
     const pin = await run('git', ['ls-files', '--stage', '--', 'deepseek-harness'], root, true)
-    if (!pin.startsWith('160000 ')) throw new Error('deepseek-harness must remain a Git submodule.')
+    if (!pin.startsWith(`160000 ${upstream.commit} 0\t`)) throw new Error('The deepseek-harness gitlink must match upstream.json.')
     console.log(`Official Harness ${upstream.version} at ${commit}; clean checkout, valid desktop entry points.`)
   } else if (action === 'install' || Object.hasOwn(manifest.scripts, action ?? '')) {
     const args = action === 'install' ? ['pnpm', 'install', '--frozen-lockfile', ...extra] : ['pnpm', 'run', action, ...extra]

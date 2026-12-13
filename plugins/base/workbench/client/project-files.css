@@ -41,6 +41,7 @@ li[data-benchgo-draggable] > div > :first-child {
   li[data-benchgo-draggable] > div > :first-child { padding-inline-end: 48px; }
 }
 
+[data-composer-input][data-benchgo-drop-target],
 [data-benchgo-drop-target] > div:first-child,
 [data-benchgo-file-kind][data-benchgo-drop-target],
 [data-files-navigator][data-benchgo-drop-target] {

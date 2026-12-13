@@ -10,6 +10,7 @@ import {deviceStatus,workbenchUrl} from './device-state.mjs';
 import {observeHostTheme,sendWorkbenchTheme,themedWorkbenchUrl} from './device-theme.mjs';
 import {deviceLauncherMode} from './device-navigation.mjs';
 import {createProjectReceiver,projectInput,projectPickerActions} from './project-receiver.mjs';
+import {GroupResourceStage} from './group-resource-stage.jsx';
 import {deviceRequest,normalizeScope,scopeDevices,resourceKey,readResourcePages,mergeResourcePage,sortResourceRecents,sessionActionAccess,canRetryResource,resourceRetryDelay,resourceQueryFailure,resourceRequestId} from './resource-state.mjs';
 
 export function useResourceNavigation(enabled,showArchived){
@@ -20,7 +21,7 @@ export function useResourceNavigation(enabled,showArchived){
   const [connecting,setConnecting]=useState(false);
   const updatePages=update=>{const value=update(pageRef.current);pageRef.current=value;setPages(value);};
   const updateDevices=value=>{
-    const next=value.devices||[];
+    const next=(value.devices||[]).filter(device=>!device.groupAsset);
     // Observation timestamps change on every read; unchanged labels need no render.
     const stable=rows=>JSON.stringify(rows.map(({observedAt,...row})=>row));
     setDevices(old=>stable(old)===stable(next)?old:next);
@@ -164,7 +165,7 @@ export function useResourceNavigation(enabled,showArchived){
   };
   return {enabled,scope:enabled?scope:normalizeScope(),devices,activeId,selected,remote,pages,error:enabled?(saveError||error):'',saveError:enabled?saveError:'',connecting,saving,ready,save,more,sessionAction,revision,refreshProjects:device=>projectRefresh.current?.invalidate(device),retry:()=>setRevision(v=>v+1),showLocal:!enabled||scope.mode!=='selected'||scope.deviceIds.includes(activeId)};
 }
-export function ResourceScope({navigation:n}){const [open,setOpen]=useState(false);return <div className="cmd-resource-scope"><Menu className="cmd-resource-scope-anchor" open={open} onClose={()=>setOpen(false)} portal autoFocus compact listClassName="cmd-resource-scope-menu" items={[{type:'label',id:'heading',text:'项目与最近 · 显示范围'},...['current','all','selected'].map((id,i)=>({id,disabled:n.saving,label:['当前设备（工作台主机）','所有已连接设备','指定设备'][i],icon:<span aria-hidden="true">{n.scope.mode===id?'✓':''}</span>}))]} onSelect={mode=>{void n.save({...n.scope,mode});if(mode!=='selected')setOpen(false);}} anchor={<Tooltip label={'显示范围：'+({current:'当前设备',all:'所有已连接设备',selected:'指定设备'})[n.scope.mode]}><button type="button" aria-label="显示范围" aria-haspopup="menu" aria-expanded={open} onClick={()=>setOpen(!open)}><UIIcon name="filter" size={16}/><span className="cmd-resource-scope-label">显示</span></button></Tooltip>}>
+export function ResourceScope({navigation:n,iconOnly=false}){const [open,setOpen]=useState(false);const scopeLabel={current:'当前设备',all:'所有已连接设备',selected:'指定设备'}[n.scope.mode];return <div className="cmd-resource-scope"><Menu className="cmd-resource-scope-anchor" open={open} onClose={()=>setOpen(false)} portal autoFocus compact listClassName="cmd-resource-scope-menu" items={[{type:'label',id:'heading',text:'项目与最近 · 显示范围'},...['current','all','selected'].map((id,i)=>({id,disabled:n.saving,label:['当前设备（工作台主机）','所有已连接设备','指定设备'][i],icon:<span aria-hidden="true">{n.scope.mode===id?'✓':''}</span>}))]} onSelect={mode=>{void n.save({...n.scope,mode});if(mode!=='selected')setOpen(false);}} anchor={<Tooltip label={'显示范围：'+scopeLabel}><button type="button" aria-label="显示范围" aria-description={scopeLabel} aria-haspopup="menu" aria-expanded={open} onClick={()=>setOpen(!open)}><UIIcon name="filter" size={16}/>{!iconOnly&&<span className="cmd-resource-scope-label">{scopeLabel}</span>}</button></Tooltip>}>
   {n.scope.mode==='selected'&&<div className="cmd-resource-devices">{n.devices.map(device=><label key={device.id}><input type="checkbox" checked={n.scope.deviceIds.includes(device.id)} disabled={n.saving} onChange={event=>void n.save({...n.scope,deviceIds:event.target.checked?[...n.scope.deviceIds,device.id]:n.scope.deviceIds.filter(id=>id!==device.id)})}/><span>{device.name}</span>{deviceStatus(device)&&<small>{deviceStatus(device)}</small>}</label>)}</div>}
   </Menu>{n.error&&<Tooltip label={n.error+(n.saveError?'，点击重试保存':n.connecting?'，正在后台重新连接；点击重试':'；打开设备中心')}><button type="button" className="cmd-resource-save-error" aria-label={n.saveError?'重试保存':n.connecting?'重新连接设备':'设备中心'} disabled={n.saving} onClick={()=>n.saveError?void n.save(n.scope):n.connecting?n.retry():document.querySelector('.dsh-device-launcher')?.click()}><UIIcon name="refresh" size={14}/></button></Tooltip>}</div>;}
 function ResourceReadStatus({device,page,onRetry}){
@@ -249,7 +250,7 @@ export function RemoteProjects({navigation:n,filter,onOpen,onDelete,archived,onT
 /** Keep one flat candidate list; the sidebar sorts local and remote rows together once. */
 export function remoteRecentRows(n,filter,archived){return n.remote.flatMap(device=>(n.pages[device.id+'\0recent']?.items||[]).filter(row=>!!row.archived===archived&&(!filter||`${row.title||''} ${row.provider||''} ${row.model||''}`.toLowerCase().includes(filter.toLowerCase()))).map(row=>({...row,device,deviceId:device.id,remote:true})));}
 
-/** The owner retains its original view and draft while a target's existing workbench renders. */
+/** Keep scoped group resources and independent pairing views in the center column. */
 export function ResourceStage({ target, onClose, sessionDevices, onSessionDevice }) {
   const frame = useRef(null), receiverReady = useRef(false);
   const selectSessionDevice = useRef(onSessionDevice);
@@ -257,14 +258,12 @@ export function ResourceStage({ target, onClose, sessionDevices, onSessionDevice
   const [entry, setEntry] = useState(null), [ready, setReady] = useState(false), [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0), [container, setContainer] = useState(null);
   const deviceId = target?.device.id;
-  const deviceParent = globalThis.__DSH_LINK_GROUP_RESOURCES__ === true && typeof target?.device.hostId === 'string'
-    && !target.resource.ownerTask && !target.resource.file && target.resource.resourceId
-    ? document.documentElement.getAttribute('data-benchgo-device-parent') : null;
+  const groupScoped = target?.device.groupMember === true;
   const identity = JSON.stringify([deviceId, target?.device.hostId, target?.device.authorizationId]);
-  const url = entry?.identity === identity && entry?.attempt === attempt ? entry.url : '';
+  const url = !groupScoped && entry?.identity === identity && entry?.attempt === attempt ? entry.url : '';
   useEffect(() => {
     const close = () => onClose();
-    const events = ['benchgo:workbench-selected', 'benchgo:assistant-thread', 'benchgo:assistant-tab'];
+    const events = ['benchgo:workbench-selected', 'benchgo:assistant-thread', 'benchgo:assistant-tab', 'benchgo:assistant-group-bot'];
     events.forEach(name => document.addEventListener(name, close));
     return () => events.forEach(name => document.removeEventListener(name, close));
   }, [onClose]);
@@ -273,20 +272,7 @@ export function ResourceStage({ target, onClose, sessionDevices, onSessionDevice
   // An entry ticket is single-use; only explicit retry or a different device reloads it.
   useEffect(() => {
     receiverReady.current = false; setReady(false); setEntry(null); setError('');
-    if (!deviceId) return;
-    if (deviceParent) {
-      const requestId = target.requestId;
-      const receive = event => {
-        if (event.source !== window.parent || event.origin !== deviceParent || event.data?.type !== 'benchgo:device-switch:resource-result' || event.data.requestId !== requestId) return;
-        clearTimeout(timer);
-        if (event.data.error) setError(event.data.error);
-        else onClose();
-      };
-      const timer = setTimeout(() => setError('目标工作台未响应，请重试'), 35_000);
-      window.addEventListener('message', receive);
-      window.parent.postMessage({ type: 'benchgo:device-switch:resource', hostId: target.device.hostId, requestId, resource: target.resource }, deviceParent);
-      return () => { clearTimeout(timer); window.removeEventListener('message', receive); };
-    }
+    if (!deviceId || groupScoped) return;
     const controller = new AbortController();
     void deviceRequest('select', { deviceId }, AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])).then(value => {
       if (controller.signal.aborted) return;
@@ -299,7 +285,7 @@ export function ResourceStage({ target, onClose, sessionDevices, onSessionDevice
       setEntry({ identity, attempt, url: themedWorkbenchUrl(next.href) });
     }).catch(reason => { if (!controller.signal.aborted) setError(reason.message); });
     return () => controller.abort();
-  }, [identity, attempt, deviceParent, deviceParent ? target?.requestId : null]);
+  }, [identity, attempt, groupScoped]);
   useEffect(() => {
     if (url) return observeHostTheme(theme => sendWorkbenchTheme(frame.current, url, theme));
   }, [url]);
@@ -351,6 +337,9 @@ export function ResourceStage({ target, onClose, sessionDevices, onSessionDevice
     return () => children.forEach((node, index) => { if (!prior[index]) node.removeAttribute('inert'); });
   }, [target, container]);
   if (!target || !container) return null;
+  if (groupScoped) return createPortal(<div className="cmd-resource-stage" data-group-resource="">
+    <GroupResourceStage key={target.requestId} target={target} onClose={onClose} sessionDevices={sessionDevices} onSessionDevice={onSessionDevice} />
+  </div>, container);
   const canReturn = newSession && sessionDevices;
   return createPortal(<div className="cmd-resource-stage" data-owner-task={target.resource.ownerTask ? '' : undefined}>
     {target.resource.ownerTask && <div className="cmd-resource-owner"><Button variant="ghost" type="button" onClick={() => { target.onReturn?.(); onClose(); }}>返回原任务</Button><span>{target.device.name} · 执行会话只读</span></div>}
@@ -371,11 +360,9 @@ export function ResourceStage({ target, onClose, sessionDevices, onSessionDevice
 
 export function installResourceReceiver(host, { open, newSession, addProject, projectApi, projectFolderActions, getDefaultProjectId, onSessionDevices }) {
   const params = new URLSearchParams(location.hash.slice(1));
-  const resourceOrigin = params.get('resourceParentOrigin');
-  const origin = resourceOrigin || params.get('deviceParentOrigin');
-  const desktopOwner = window.parent === window && document.documentElement.hasAttribute('data-windows-titlebar');
-  if (!desktopOwner && (window.parent === window || !origin)) return;
-  if (!desktopOwner) try {
+  const origin = params.get('resourceParentOrigin');
+  if (window.parent === window || !origin) return;
+  try {
     const parent = new URL(origin);
     if (!['http:', 'https:', 'dsh-app:'].includes(parent.protocol) || (parent.origin !== origin && 'dsh-app://' + parent.host !== origin)) return;
   } catch { return; }
@@ -460,7 +447,7 @@ export function installResourceReceiver(host, { open, newSession, addProject, pr
     else await host.sidebarRight.openResource(address, { params: { line: resource.file.line } });
   };
   const ready = () => {
-    if (resourceOrigin) document.documentElement.setAttribute('data-resource-embedded', '');
+    document.documentElement.setAttribute('data-resource-embedded', '');
     window.parent.postMessage({ type: 'benchgo:resource:ready', projectActions,
       executionReadOnly: !!(host.conversation?.blocks?.storeFor && host.conversation?.blocks?.set), files: fileWorkspaceAvailable(), sessionDevices: typeof onSessionDevices === 'function' }, origin);
   };
@@ -478,10 +465,9 @@ export function installResourceReceiver(host, { open, newSession, addProject, pr
     await host.workspaces.delete(args.id);
     return { deleted: true, id: args.id };
   }, result => { if (!disposed) window.parent.postMessage(result, origin); });
-  const receive = (event, local = false) => {
-    if (!local && (event.source !== window.parent || event.origin !== origin)) return;
+  const receive = event => {
+    if (event.source !== window.parent || event.origin !== origin) return;
     if (event.data?.type === 'benchgo:resource:probe') { ready(); return; }
-    if (!resourceOrigin && event.data?.type !== 'benchgo:resource:open') return;
     if (event.data?.type === 'benchgo:resource:session-devices') {
       const { activeId, devices } = event.data;
       onSessionDevices?.(Array.isArray(devices) && devices.some(device => device.id === activeId) ? {
@@ -531,19 +517,15 @@ export function installResourceReceiver(host, { open, newSession, addProject, pr
     }
     void requests.get(requestId).then(result => {
       if (disposed) return;
-      if (local) window.dispatchEvent(new CustomEvent('benchgo:device-resource-opened', { detail: result }));
-      else window.parent.postMessage(result, origin);
+      window.parent.postMessage(result, origin);
     });
   };
-  const localReceive = event => receive({ data: { ...event.detail, type: 'benchgo:resource:open' } }, true);
-  if (desktopOwner) document.addEventListener('benchgo:device-resource', localReceive);
-  else window.addEventListener('message', receive);
+  window.addEventListener('message', receive);
   // The official shell can finish loading before this async sidebar mounts.
   // Announce readiness here, so a one-shot onLoad probe cannot be lost.
-  if (!desktopOwner) ready();
+  ready();
   return () => {
     disposed = true; clearInputPolicy(); cancellations.forEach(cancel => cancel());
-    if (desktopOwner) document.removeEventListener('benchgo:device-resource', localReceive);
-    else window.removeEventListener('message', receive);
+    window.removeEventListener('message', receive);
   };
 }

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { connectionNamespace } from './connections.mjs';
 
 const fail = (code, message, status = 400) => Object.assign(new Error(message), { code, status });
 export function managementOwner(peer) {
@@ -113,8 +114,8 @@ export function createManagementHttp({ settings, taskManagement, profileId, read
   return {
     patchAssistant: (input, peer) => patch({ adapterId: 'superagent', namespace: 'superagent', patch: input.patch,
       revision: input.revision, requestId: input.requestId, peer, readback: readConfig }),
-    patchConnection: (input, peer) => patch({ adapterId: 'superagent-connections', namespace: `superagent-connections:${input.channel || 'feishu'}`,
-      patch: input.patch, revision: input.revision, requestId: input.requestId, peer, readback: () => readConnection(input.channel || 'feishu') }),
+    patchConnection: (input, peer) => patch({ adapterId: 'superagent-connections', namespace: connectionNamespace(input.channel || 'feishu', input.botId),
+      patch: input.patch, revision: input.revision, requestId: input.requestId, peer, readback: () => readConnection(input.channel || 'feishu', input.botId) }),
     patchLearning: (input, peer) => patch({ adapterId: 'superagent', namespace: 'superagent-learning',
       patch: input.patch, revision: input.expectedHash, requestId: input.requestId, peer, readback: readLearning }),
     cleanup,

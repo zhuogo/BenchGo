@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -17,12 +18,13 @@ test('Worker Attention precedes official Remote forwarding without an owner Clie
   const { Context } = await load('@deepseek-ai/cordis');
   const { scopeTarget } = await load('@deepseek-ai/dsh-scope');
   const ctx = new Context(), database = createAssistantOrchestrationStore({ filename: ':memory:' });
+  await ctx.plugin(SessionDataProvider);
   const controller = new AbortController();
   t.after(async () => { controller.abort(); await ctx.fiber.dispose(); database.close(); });
   for (const name of ['@deepseek-ai/dsh-typert-registry', '@deepseek-ai/dsh-api-remote-access', '@deepseek-ai/dsh-api-gateway',
-    '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt',
+    '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt',
     '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop', '@deepseek-ai/dsh-user-questions']) {
-    await ctx.plugin((await load(name)).default, name.endsWith('agent-loop') ? { agents: [] } : undefined);
+    await ctx.plugin((await load(name)).default);
   }
   // Match the app: its Remote answerer exists before any assignment Worker.
   await ctx.plugin(await load('@deepseek-ai/dsh-api-remotes'));

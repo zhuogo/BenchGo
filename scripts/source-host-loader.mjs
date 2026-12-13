@@ -5,8 +5,11 @@ import { registerHooks } from 'node:module';
 // their own npm copy. Scope tags and carriers contain module-local identities:
 // both sides must use the same official source module, even at equal versions.
 const scopeURL = new URL('../deepseek-harness/packages/core/scope/src/index.ts', import.meta.url).href;
+const sessionStoreURL = new URL('../deepseek-harness/packages/core/session-store/src/index.ts', import.meta.url).href;
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    return nextResolve(specifier === '@deepseek-ai/dsh-scope' ? scopeURL : specifier, context);
+    if (specifier === '@deepseek-ai/dsh-scope') return nextResolve(scopeURL, context);
+    if (specifier === '@deepseek-ai/dsh-session-store') return nextResolve(sessionStoreURL, context);
+    return nextResolve(specifier, context);
   },
 });

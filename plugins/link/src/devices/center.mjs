@@ -2,12 +2,13 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { openDeviceRegistry, normalizeTarget } from './registry.mjs';
-import { probeRemote, remoteJson } from './remote.mjs';
+import { remoteJson } from './remote.mjs';
 import { createDeviceResources, deviceConnectionFailure } from './resources.mjs';
 import { selectRoute } from './routes.mjs';
 import { createDeviceProxy } from './proxy.mjs';
 import { createServerManager, validateSshInput } from '../server/manager.mjs';
 import { verifyReturnRoute } from '../pairing/return.mjs';
+import { linkWebAsset } from '../transport/web-assets.mjs';
 const secret = () => randomBytes(32).toString('base64url');
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 export function parsePairingUri(input) {
@@ -133,7 +134,7 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
   const devices = () => {
     const data = resources.devices();
     const groupEnabled = group?.enabled();
-    return { ...data, devices: withSharedAssets(data.devices.map(device => ({
+    return { ...data, activeId: registry.isGroup(data.activeId) ? 'local' : data.activeId, devices: withSharedAssets(data.devices.map(device => ({
       ...decorate(device),
       ...(groupEnabled && device.kind === 'local' ? { hostId: group.localId, groupMember: true } : {}),
       ...(groupEnabled && registry.isGroup(device.id) ? { groupMember: true } : {}),
@@ -191,6 +192,42 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
     return pair.result = { status: 'approved', device, direction: pair.remote.deviceGroup ? 'group' : direction };
   };
   const idOf = input => input.deviceId || input.targetId || input.id;
+  const executionSession = async (input, members, authorize) => {
+    const { hostId, deviceId, authorizationId, ownerHostId, taskId, executionId, sessionId, native, before, groupHostGeneration, runId, file } = input;
+    if (groupHostGeneration !== undefined) {
+      const target = members.find(row => row.hostId === hostId && row.groupMember);
+      if (!target || typeof groupHostGeneration !== 'string' || !groupHostGeneration || group?.member(hostId)?.generation !== groupHostGeneration)
+        throw Object.assign(fail('工单所属设备已变化，请刷新原工单', 403), { code: 'IDENTITY_CHANGED' });
+      const result = await resources.callDevice({ deviceId: target.id,
+        expectedHostId: target.hostId, expectedAuthorizationId: target.authorizationId ?? null, signal: input.signal,
+        input: { action: 'executionSession', hostId, groupHostGeneration, taskId, runId, sessionId, native, before, file } });
+      authorize?.();
+      if (group.member(hostId)?.generation !== groupHostGeneration)
+        throw Object.assign(fail('工单所属设备已变化，请刷新原工单', 403), { code: 'IDENTITY_CHANGED' });
+      return result;
+    }
+    const groupTarget = group?.member(authorizationId) && members.find(row => row.hostId === hostId && row.groupMember);
+    const target = groupTarget ?? members.find(row => row.hostId === hostId && row.id === deviceId && row.authorizationId === authorizationId);
+    if (!target)
+      throw Object.assign(fail('执行设备身份或授权已变化，请返回原工单核验', 403), { code: 'IDENTITY_CHANGED' });
+    const result = await resources.callDevice({ deviceId: target.id,
+      expectedHostId: target.hostId, expectedAuthorizationId: target.authorizationId ?? null, signal: input.signal,
+      input: { action: 'executionSession', hostId, authorizationId, ownerHostId, taskId, executionId, sessionId, native, before, file } });
+    authorize?.();
+    return result;
+  };
+  const groupResource = async (input, authorize) => {
+    const { deviceId, expectedHostId, expectedAuthorizationId, command, signal } = input;
+    const member = group?.enabled() && group.member(expectedHostId);
+    if (!member || !registry.isGroup(deviceId) || typeof expectedAuthorizationId !== 'string' || !expectedAuthorizationId)
+      throw Object.assign(fail('目标资源的设备组授权已变化', 403), { code: 'IDENTITY_CHANGED' });
+    const result = await resources.callDevice({ deviceId, expectedHostId, expectedAuthorizationId, signal,
+      input: { action: 'groupResource', groupId: group.snapshot().id, hostId: member.id, generation: member.generation, command } });
+    authorize?.();
+    if (!group.enabled() || group.member(member.id)?.generation !== member.generation)
+      throw Object.assign(fail('目标资源的设备组授权已变化', 403), { code: 'IDENTITY_CHANGED' });
+    return result;
+  };
   const groupResourceApi = async (input, authorize, { includeGroup = true } = {}) => {
     authorize();
     const directory = devices();
@@ -223,6 +260,15 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
         if (deviceId !== 'local' && !registry.isGroup(deviceId)) throw fail('目标设备已退出设备组', 403);
         return value;
       }
+      case 'executionSession':
+        if (!includeGroup) throw fail('当前工作台未获设备组执行记录授权', 403);
+        return executionSession(input, members, authorize);
+      case 'groupResource':
+        requireDevice(input.deviceId);
+        if (!includeGroup) throw fail('当前工作台未获设备组资源授权', 403);
+        return groupResource(input, authorize);
+      case 'select':
+        throw Object.assign(fail('请在当前工作台打开所属设备的资源', 403), { code: 'GROUP_RESOURCE_REQUIRED' });
       case 'sessionAction':
         requireDevice(input.deviceId);
         return api(input);
@@ -236,32 +282,12 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
     let id = idOf(input);
     const asset = id?.startsWith('asset-') && sharedAssets().find(row => row.id === id);
     if (asset && /^serverTerminal(?:Read|Write|Resize|Close)?$/.test(input.action)) return groupAssets.call(asset, input.action, input);
-    if (asset && input.action === 'select') {
-      if (asset.kind === 'ssh' && !asset.hostId) throw fail('请从设备卡片打开 SSH 终端', 409);
-      if (publicOrigin && !workbenchOrigin) throw fail('请先配置独立 HTTPS 工作台域名', 409);
-      let proxy = proxies.get(id);
-      if (!proxy) {
-        const lease = await groupAssets.call(asset, 'workspace');
-        await probeRemote(lease);
-        const published = publicOrigin ? registerProxy() : null;
-        try {
-          proxy = await createDeviceProxy(lease, { webRoot, fontRoot, ...(published ? { publicOrigin: workbenchOrigin, publicPrefix: published.prefix } : {}),
-            parentOrigin: [origin, publicOrigin, ...parents].filter(Boolean).join(' '),
-            workbenchLease: () => groupAssets.call(asset, 'workspace') });
-        } catch (error) {
-          published?.remove();
-          throw error;
-        }
-        const previous = proxies.get(id);
-        if (previous) { published?.remove(); await proxy.close(); }
-        else { published?.attach(proxy); proxies.set(id, proxy); }
-        proxy = previous ?? proxy;
-      }
-      await proxy.refresh();
-      return { device: asset, url: proxy.enter() };
-    }
+    if (input.action === 'select' && (asset || registry.isGroup(id) || group?.enabled() && group.member(id)))
+      throw Object.assign(fail('组设备请从当前工作台打开资源，设备中心用于管理', 403), { code: 'GROUP_RESOURCE_REQUIRED' });
     if (input.action === 'resources') return resources.resources(input);
     if (input.action === 'callDevice') return resources.callDevice(input);
+    if (input.action === 'executionSession') return executionSession(input, devices().devices, authorize);
+    if (input.action === 'groupResource') return groupResource(input, authorize);
     if (input.action === 'sessionAction') {
       if (typeof input.deviceId !== 'string' || !input.deviceId) throw fail('请选择会话所属设备');
       return resources.callDevice({ deviceId: input.deviceId, expectedHostId: input.expectedHostId, expectedAuthorizationId: input.expectedAuthorizationId, input: { action: 'sessionAction', id: input.id, native: input.native, operation: input.operation, requestId: input.requestId, ...(input.title === undefined ? {} : { title: input.title }), ...(input.stopActivity === undefined ? {} : { stopActivity: input.stopActivity }) }, signal: input.signal });
@@ -337,6 +363,7 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
               let proxy = previous?.routeKey === routeKey && previous.target === savedTarget ? previous : undefined;
               const published = !proxy && publicOrigin ? registerProxy() : null;
               try {
+                if (registry.isGroup(id)) throw Object.assign(fail('目标已加入设备组，请在当前工作台打开资源', 403), { code: 'GROUP_RESOURCE_REQUIRED' });
                 if (!proxy) proxy = await createDeviceProxy(target, { webRoot, fontRoot, ...(published ? { publicOrigin: workbenchOrigin, publicPrefix: published.prefix } : {}), parentOrigin: [origin, publicOrigin, ...parents].filter(Boolean).join(' '), onSuccess: () => markSuccess(id, savedTarget), onFailure: error => markFailure(id, savedTarget, error) });
                 else await proxy.refresh();
                 if (closed || registry.get(id) !== savedTarget) throw fail('设备连接已更新，请重试', 409);
@@ -366,6 +393,7 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
             resources.invalidate(id);
           }
           if (freshInfo?.routes) await registry.updateRoutes(id, savedTarget, freshInfo.routes);
+          if (registry.isGroup(id)) throw Object.assign(fail('目标已加入设备组，请在当前工作台打开资源', 403), { code: 'GROUP_RESOURCE_REQUIRED' });
           registry.markRoute(id, activeRoute); registry.mark(id, 'online');
           return { device: decorate(await registry.select(id)), url, ...(input.resource ? { resource: { deviceId: id, kind: input.resource.kind, resourceId: input.resource.resourceId } } : {}) };
         } catch (error) {
@@ -468,7 +496,7 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
         const value = await api(await body(req)); res.writeHead(200, { ...headers, 'content-type': 'application/json' }); res.end(JSON.stringify(value)); return;
       }
       if (req.method !== 'GET') throw fail('不支持的方法', 405);
-      const file = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css' }[url.pathname];
+      const file = linkWebAsset(url.pathname.slice(1));
       if (!file) throw fail('未找到', 404);
       let data = await readFile(new URL(file, webRoot));
       if (file === 'index.html') data = Buffer.from(data.toString().replace('<head>', '<head><script src="./device-config.js"></script>'));
@@ -482,7 +510,6 @@ export async function createDeviceCenter({ directory, webRoot, fontRoot, manager
   return {
     origin, api, groupResourceApi, ...resources, devices, acceptReturn,
     localAssets,
-    assetTarget(id) { return workbenchRoute(registry.get(id)); },
     async invalidateGroup(hostIds) {
       const ids = new Set([...hostIds.flatMap(hostId => [hostId, registry.findByHostId(hostId)?.id].filter(Boolean)),
         ...[...proxies.keys()].filter(id => id.startsWith('asset-') && !sharedAssets().some(row => row.id === id))]);

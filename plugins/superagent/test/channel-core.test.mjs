@@ -70,13 +70,18 @@ test('disabled channel lifecycle needs no network and callbacks report missing c
       assert.equal(status.enabled, false, channel);
       assert.notEqual(status.authentication, 'verified', channel);
     }
-    assert.equal(mountChannelCallbacks({}, runtime, {}), false);
+    assert.equal(mountChannelCallbacks({}, runtime), false);
     assert.equal((await runtime.status('whatsapp')).callback.available, false);
     assert.equal((await runtime.status('whatsapp')).callback.path, '/api/commander/assistant/channels/whatsapp');
     const registrations = [];
-    assert.equal(mountChannelCallbacks({ webServer: { register: route => { registrations.push(route); return () => {}; } }, effect: factory => factory() }, runtime, {}), true);
+    assert.equal(mountChannelCallbacks({ webServer: { register: route => { registrations.push(route); return () => {}; } }, effect: factory => factory() }, runtime), true);
     assert.equal(registrations.length, 2);
-    assert.ok(registrations.every(route => route.kind === 'exact' && !route.path.endsWith('/api')));
+    for (const route of registrations) {
+      const authorize = path => route.auth({ url: new URL(path, 'http://localhost'), transport: 'http', method: 'POST' });
+      assert.equal(authorize(route.path), 'anonymous');
+      assert.equal(authorize(route.path + '/another-bot'), 'anonymous');
+      assert.equal(authorize(route.path + '/another-bot/extra'), 'deny');
+    }
   } finally { await runtime.dispose(); connections.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -117,25 +122,38 @@ test('mounting channels exposes adapters while remote login is pending', { timeo
   }
 });
 
-test('late HTTP carrier mounts signed callbacks and revokes routes on disposal', async () => {
+test('late HTTP carrier routes verified callbacks only to the addressed BOT connection', async () => {
   await loadChannelModules();
   const directory = await mkdtemp(join(tmpdir(), 'benchgo-channel-http-'));
   const connections = createAssistantConnections({ directory });
   const routes = new Map(), cleanups = [];
   let inject;
-  const runtime = createChannelRuntime({ ctx: {}, store: { connections } });
-  const server = createServer((req, res) => { const route = routes.get(req.url); if (route) void route.handler(req, res); else { res.writeHead(404); res.end(); } });
+  const runtime = createChannelRuntime({ ctx: {}, store: { connections }, adapterOptions: { credentials: { resolve: async value => ({ value }) } } });
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const route = [...routes.values()].find(row => url.pathname === row.path || url.pathname.startsWith(row.path + '/'));
+    if (route?.auth({ url, transport: 'http', method: req.method }) === 'anonymous') void route.handler(req, res);
+    else { res.writeHead(404); res.end(); }
+  });
   try {
-    mountChannelCallbacks({ inject: (_services, callback) => { inject = callback; } }, runtime, { handle: () => new Response('feishu') });
-    assert.equal(runtime.callbackStatus('feishu').available, false);
+    await Promise.all(['default', 'second'].map(botId => {
+      const config = { enabled: true, phoneNumberId: 'Account', accessTokenRef: 'access', appSecretRef: 'secret', verificationTokenRef: `token-${botId}` };
+      connections.update(config, { channel: 'whatsapp', botId, revision: 0 });
+      return runtime.restart('whatsapp', { botId });
+    }));
+    mountChannelCallbacks({ inject: (_services, callback) => { inject = callback; } }, runtime);
+    assert.equal(runtime.callbackStatus('whatsapp').available, false);
     inject({ get: () => ({ register: route => { routes.set(route.path, route); return () => routes.delete(route.path); } }), effect: factory => cleanups.push(factory()) });
-    assert.equal(runtime.callbackStatus('feishu').available, true);
+    assert.equal(runtime.callbackStatus('whatsapp', 'second').path, '/api/commander/assistant/channels/whatsapp/second');
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const baseUrl = `http://127.0.0.1:${server.address().port}/api/commander/assistant/channels`;
-    const response = await fetch(`${baseUrl}/feishu`, { method: 'POST', body: '{}' });
-    assert.equal(await response.text(), 'feishu');
-    assert.equal((await fetch(`${baseUrl}/webhook`, { method: 'POST', body: '{}' })).status, 404);
+    const challenge = (path, botId) => fetch(`${baseUrl}/whatsapp${path}?hub.mode=subscribe&hub.verify_token=token-${botId}&hub.challenge=hello`);
+    assert.equal(await (await challenge('', 'default')).text(), 'hello');
+    assert.equal(await (await challenge('/second', 'second')).text(), 'hello');
+    assert.equal((await challenge('/second', 'default')).status, 401);
+    assert.equal((await challenge('/third', 'second')).status, 404);
+    assert.equal((await challenge('/second/extra', 'second')).status, 404);
     for (const cleanup of cleanups.reverse()) cleanup();
-    assert.equal(routes.size, 0); assert.equal(runtime.callbackStatus('feishu').available, false);
+    assert.equal(routes.size, 0); assert.equal(runtime.callbackStatus('whatsapp').available, false);
   } finally { if (server.listening) await new Promise(resolve => server.close(resolve)); await runtime.dispose(); connections.close(); await rm(directory, { recursive: true, force: true }); }
 });

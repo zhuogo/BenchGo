@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { writeLinkLicenses } from './link-licenses.mjs';
 import { fileURLToPath } from 'node:url';
-import { copyArtifact, copyArtifacts, writeArtifact } from './write-artifact.mjs';
+import { copyArtifact, writeArtifact } from './write-artifact.mjs';
 
 // A rejected addon can still introduce another libnode and crash on process exit.
 // Remove only generated optional artifacts; ssh2 already has a complete JS fallback.
@@ -21,7 +21,7 @@ export async function prepareSshRuntime(packageFile) {
 /** Ship Link inside the plugin artifact; no sibling checkout is needed at runtime. */
 export async function buildLink() {
   for (const packageFile of [new URL('../package.json', import.meta.url), new URL('../../link/package.json', import.meta.url)]) await prepareSshRuntime(packageFile);
-  await import('../../link/scripts/build-web.mjs');
+  const { copyLinkWeb } = await import('../../link/scripts/build-web.mjs');
   const output = new URL('../lib/', import.meta.url);
   await mkdir(output, { recursive: true });
   await writeLinkLicenses(output);
@@ -37,7 +37,7 @@ export async function buildLink() {
     logLevel: 'warning', legalComments: 'eof',
   });
   for (const file of link.outputFiles) await writeArtifact(file.path, file.contents);
-  await copyArtifacts(new URL('../../link/dist/web/', import.meta.url), new URL('link-web/', output));
+  await copyLinkWeb(new URL('link-web/', output));
   // Keep the self-hosted relay tools in the shipped plugin, not only in the checkout.
   const relay = await build({ entryPoints: [fileURLToPath(new URL('../../link/scripts/run-relay-server.mjs', import.meta.url))], outfile: fileURLToPath(new URL('relay/run-relay-server.cjs', output)), bundle: true, write: false, platform: 'node', format: 'cjs', target: 'node22', logLevel: 'warning', legalComments: 'eof' });
   const certificate = await build({ entryPoints: [fileURLToPath(new URL('../../link/scripts/ip-certificate.mjs', import.meta.url))], outfile: fileURLToPath(new URL('relay/ip-certificate.mjs', output)), bundle: true, write: false, platform: 'node', format: 'esm', target: 'node22', logLevel: 'warning', legalComments: 'eof' });

@@ -14,9 +14,9 @@ export function createWorkbenchChannelIngress({ store, readPolicy, wake = () => 
     const source = structuredClone(thread.source);
     if (typeof source.threadId !== 'string' || !source.threadId) throw new Error('渠道来源缺少统一输入账标识');
     const ledgerThreadId = source.threadId;
-    ingress.authorize(source.channel, { operation: 'send', source });
+    ingress.authorize(source.channel, { operation: 'send', source }, { botId: thread.botId });
     const policy = await readPolicy(ledgerThreadId);
-    ingress.authorize(source.channel, { operation: 'send', source });
+    ingress.authorize(source.channel, { operation: 'send', source }, { botId: thread.botId });
     const key = `workbench-channel:${sessionId}:${message.id}`;
     const accepted = store.orchestration.ingest({
       id: `trigger:${createHash('sha256').update(key).digest('hex')}`, dedupeKey: key,

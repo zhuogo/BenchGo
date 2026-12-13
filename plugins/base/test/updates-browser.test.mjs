@@ -92,7 +92,7 @@ async function fixture() {
       alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')) },
       loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' },
       plugins: [{ name: 'official-update-primitives', setup(build) {
-        build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
+        build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
         build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `
           export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx';
           export {Modal} from './deepseek-harness/packages/client/ui-primitives/src/client/Modal.tsx';

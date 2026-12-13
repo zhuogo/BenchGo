@@ -1,0 +1,96 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-04T12:30:43.156Z",
+  "by": "codex",
+  "reason": "?? Windows ??????????????",
+  "base": "a3fa9458fd3d",
+  "result": "41138c5d9dca",
+  "changes": [
+    {
+      "op": "update",
+      "id": "release.build",
+      "fields": [
+        "notes",
+        "sources"
+      ],
+      "before": {
+        "id": "release.build",
+        "type": "module",
+        "title": "源码构建与开发加载",
+        "summary": "业务模块、资源与 Link 页面重建",
+        "parent": "release",
+        "group": "版本与构建",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "responsibilities": [
+            "构建 Harness、SuperAgent、Voice 及内部模块，重定位相对 import 与资源 URL；统一构建客户端与 Link 页面。"
+          ]
+        },
+        "notes": [
+          {
+            "columns": [
+              "方向",
+              "内容"
+            ],
+            "rows": [
+              [
+                "输入",
+                "plugins 内业务源码、共享组件和资源"
+              ],
+              [
+                "输出",
+                "lib/modules、lib/client.js、lib/link-web"
+              ]
+            ],
+            "title": "职责与交互",
+            "type": "table"
+          },
+          {
+            "text": "lib 是生成产物；开发 reload:plus 不能代替正式发行。",
+            "title": "边界",
+            "type": "text"
+          },
+          {
+            "columns": [
+              "场景",
+              "路径"
+            ],
+            "rows": [
+              [
+                "从源码重建完整交付物",
+                "统一构建业务模块、客户端和 Link 页面，再检查五入口、运行时和生产依赖，保证脱离源码也能安装。"
+              ]
+            ],
+            "title": "典型场景",
+            "type": "table"
+          }
+        ],
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/05-更新与发布/设计.md",
+            "symbol": "3. 构建与开发加载"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/base/scripts/build-modules.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/base/scripts/build-client.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/link/scripts/build-web.mjs"
+          },
+          {
+            "kind": "doc",
+            "ref": "Git 333e54237367 · docs/05-更新与发布/架构.html",
+            "symbol": "源码与统一客户端构建"
+          }
+        ]
+      }
+    }
+  ]
+}

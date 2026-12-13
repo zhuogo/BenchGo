@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -17,8 +18,9 @@ const { Context } = await load('@deepseek-ai/cordis');
 const { LlmAdapter } = await load('@deepseek-ai/dsh-llm');
 async function host(t, { directory, persistence = false, permissionPresetConfig } = {}) {
   const ctx = new Context();
-  for (const name of ['llm', 'session', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop', 'tool-registry-native'])
-    await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default ?? await load(`@deepseek-ai/dsh-${name}`), name === 'agent-loop' ? { agents: [] } : undefined);
+  await ctx.plugin(SessionDataProvider);
+  for (const name of ['llm', 'session-store', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop', 'tool-registry-native'])
+    await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default ?? await load(`@deepseek-ai/dsh-${name}`));
   await installRoleHost(ctx, { permissionPresetConfig });
   const logs = persistence ? await mkdtemp(join(tmpdir(), 'benchgo-role-session-')) : null;
   if (logs) await ctx.plugin(await loadRolePackage('session/session-persistence-jsonl', '@deepseek-ai/dsh-session-persistence-jsonl'), { root: logs, compression: 'none' });
@@ -231,7 +233,7 @@ test('opening the role store invalidates obsolete cold observations without chan
 
 test('official spawn inherits Worker Full, model and native tools without BenchGo child gates', { timeout: 15000 }, async t => {
   const { ctx, database } = await host(t, { persistence: true });
-  ctx.provide('workingDirectory', { get: session => session.header.cwd, ensure: async agent => agent.session.header.cwd, set: async (_agent, cwd) => cwd });
+  ctx.provide('workingDirectory', { host: () => undefined, get: session => session.header.cwd, ensure: async agent => agent.session.header.cwd, set: async (_agent, cwd) => cwd });
   ctx.provide('sessionQuery', { listSessions: async () => ctx.sessions.list().map(session => ({ header: session.header })), readSession: async id => {
     const session = ctx.sessions.get(id); return { header: session.header, events: session.snapshotEvents() };
   } });

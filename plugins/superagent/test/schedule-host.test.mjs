@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -18,7 +19,7 @@ import { installRoleHost } from './role-host-fixture.mjs';
 const load = (directory, name) => import(pathToFileURL(createRequire(new URL(`../../../deepseek-harness/packages/${directory}/package.json`, import.meta.url)).resolve(name)).href);
 const { Context } = await load('core/agent-loop', '@deepseek-ai/cordis');
 const { default: LlmRuntime, LlmAdapter } = await load('core/agent-loop', '@deepseek-ai/dsh-llm');
-const core = await Promise.all(['session', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop'].map(name => load('core/agent-loop', `@deepseek-ai/dsh-${name}`)));
+const core = await Promise.all(['session-store', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop'].map(name => load('core/agent-loop', `@deepseek-ai/dsh-${name}`)));
 
 test('official Host Schedule persists a due reminder and enters SuperAgent Eval without a Router model request', { timeout: 20000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'superagent-schedule-host-'));
@@ -29,7 +30,9 @@ test('official Host Schedule persists a due reminder and enters SuperAgent Eval 
     store?.close(); await rm(directory, { recursive: true, force: true });
   });
   await ctx.plugin(LlmRuntime);
-  for (let i = 0; i < core.length; i++) await ctx.plugin(core[i].default, i === core.length - 1 ? { agents: [] } : undefined);
+  await ctx.plugin(SessionDataProvider);
+  for (let i = 0; i < core.length; i++) await ctx.plugin(core[i].default);
+  await ctx.plugin(await load('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   await installRoleHost(ctx);
   await ctx.plugin((await load('llm/token-meter', '@deepseek-ai/dsh-token-meter')).default);
   await ctx.plugin(await load('session/session-persistence-jsonl', '@deepseek-ai/dsh-session-persistence-jsonl'), { root: join(directory, 'sessions'), compression: 'none' });

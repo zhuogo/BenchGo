@@ -4,8 +4,10 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { assertReleaseVersion, getInstallState, releaseBundleName } from '../../plugins/base/shared/plugin-install.mjs';
 import { writeArtifact } from '../../plugins/base/scripts/write-artifact.mjs';
+import { LINK_WEB_CHUNKS, linkWebChunk } from '../../plugins/link/src/transport/web-assets.mjs';
 
 const directories = ['lib/preview', 'lib/link-web', 'assets/channel-brands', 'assets/fonts'];
+const linkChunks = join('lib', 'link-web', LINK_WEB_CHUNKS);
 const runtimeDirectories = ['shared', 'lib/modules', 'src'];
 const runtimeFiles = ['lib/link.mjs', 'cordis.patch.yml'];
 const files = ['lib/UI-LICENSES.txt', 'lib/LINK-THIRD-PARTY-LICENSES.txt', 'assets/icon.svg'];
@@ -81,7 +83,7 @@ export async function syncDesktopArtifacts({ root, profile = desktopProfile(), w
   const patchEntry = runtime ? await checked(profile, patch) : null;
   if (patchEntry && !patchEntry.isFile()) throw new Error('Desktop profile patch must be a regular file');
   // Validate the complete publication and cleanup before changing anything.
-  // Browser assets remain available to pages that loaded an earlier client.
+  // Preserve older browser assets outside the generated Link chunk directory.
   for (const name of [...(runtime ? [...runtimeDirectories, ...runtimeFiles] : []), ...directories, ...files, 'locale']) await visit(name);
   // The plugin manager names the enrolled wrapper, not its implementation package.
   await visit('locale', wrapper);
@@ -97,12 +99,23 @@ export async function syncDesktopArtifacts({ root, profile = desktopProfile(), w
     if (!published.has(path)) obsolete.push({ path, directory: entry.isDirectory() });
   };
   if (runtime) for (const name of runtimeDirectories) await inspectRuntime(name);
+  const chunkRoot = join(target, linkChunks);
+  if ((await checked(profile, chunkRoot))?.isDirectory()) for (const name of await readdir(chunkRoot)) {
+    const path = join(chunkRoot, name);
+    if (linkWebChunk(LINK_WEB_CHUNKS + name) && !published.has(path) && (await checked(profile, path))?.isFile())
+      obsolete.push({ path, directory: false });
+  }
+  // Publish new module dependencies before app.js and its HTML entry.
+  const entryOrder = item => item.to === join(target, 'lib/client.js') ? 3
+    : item.to === join(target, 'lib/link-web/index.html') ? 2
+    : item.to === join(target, 'lib/link-web/app.js') ? 1 : 0;
+  plan.sort((left, right) => entryOrder(left) - entryOrder(right));
   for (const { from, to, destination } of plan) {
     await checked(destination, to);
     await write(to, await readFile(from));
   }
   for (const item of obsolete) {
-    if (!runtimeDirectories.some(name => {
+    if (!runtimeDirectories.concat(linkChunks).some(name => {
       const tree = join(target, name);
       return item.path !== tree && inside(tree, item.path);
     })) throw new Error(`运行时代码清理路径越界：${item.path}`);

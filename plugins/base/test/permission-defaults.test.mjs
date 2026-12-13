@@ -1,3 +1,4 @@
+import { detachedSession, SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -7,18 +8,14 @@ import { installRoleHost } from '../../superagent/test/role-host-fixture.mjs';
 
 const official = new URL('../../../deepseek-harness/', import.meta.url);
 const coreRequire = createRequire(new URL('packages/core/agent-loop/package.json', official));
-const includeRequire = createRequire(new URL('vendor/include/package.json', official));
 const load = name => import(pathToFileURL(coreRequire.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
 const services = await Promise.all([
-  '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection',
+  '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-projection',
   '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent',
   '@deepseek-ai/dsh-agent-loop',
 ].map(load));
-const { Session } = services[1];
-const { applyEntryPatches, entryListSchema } = await import(new URL('vendor/include/lib/index.js', official));
-const { load: parseYaml } = includeRequire('js-yaml');
-const yaml = source => parseYaml(source, { schema: entryListSchema });
+const { applyEntryPatches, parseEntryYaml: yaml } = await import(new URL('vendor/include/lib/index.js', official));
 
 async function permissionRow(surface = 'web', profilePreset) {
   const files = ['packages/bundle/base/cordis.patch.yml'];
@@ -27,12 +24,12 @@ async function permissionRow(surface = 'web', profilePreset) {
   layers.push(yaml(await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')));
   const warnings = [];
   const warn = (...warning) => warnings.push(warning);
-  let rows = applyEntryPatches([], layers.flat(), warn);
+  let { data: rows } = applyEntryPatches([], layers.flat(), warn);
   if (profilePreset) {
     // Official patches replace the whole config; a valid profile keeps its
     // preset catalog while selecting a different default in the final layer.
     const config = { ...rows.find(row => row.id === 'permission').config, defaultPreset: profilePreset };
-    rows = applyEntryPatches(rows, yaml(`- id: permission\n  config: ${JSON.stringify(config)}\n`), warn);
+    ({ data: rows } = applyEntryPatches(rows, yaml(`- id: permission\n  config: ${JSON.stringify(config)}\n`), warn));
   }
   assert.deepEqual(warnings, []);
   const matches = rows.filter(row => row.id === 'permission');
@@ -43,9 +40,10 @@ async function permissionRow(surface = 'web', profilePreset) {
 
 async function host(t, row) {
   const ctx = new Context();
+  await ctx.plugin(SessionDataProvider);
   t.after(() => ctx.fiber.dispose());
   for (const [index, service] of services.entries()) {
-    await ctx.plugin(service.default, index === services.length - 1 ? { agents: [] } : undefined);
+    await ctx.plugin(service.default);
   }
   // Real official permission, sandbox and approval services; the shared host
   // deliberately cannot execute a shell, and these tests never submit a prompt.
@@ -89,7 +87,7 @@ for (const surface of ['base', 'web']) {
 for (const preset of ['workspace-write', 'read-only']) {
   test(`the Full default preserves an explicitly ${preset} seeded session`, async t => {
     const ctx = await host(t, await permissionRow());
-    const old = Session.create(`old-${preset}`);
+    const old = detachedSession(`old-${preset}`);
     old.append('permission/preset', { preset });
     old.append('sandbox/mode', { mode: preset });
     old.append('approval/policy', { policy: 'ask' });

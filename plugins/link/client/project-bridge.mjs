@@ -1,5 +1,5 @@
 import { workbenchUrl } from './device-state.mjs';
-import { deviceRequest } from './resource-state.mjs';
+import { callGroupResource, deviceRequest } from './resource-state.mjs';
 
 const creationActions = ['browse', 'project', 'clone'];
 const actions = [...creationActions, 'deleteProject', 'folder'];
@@ -8,6 +8,21 @@ let bridgeSequence = 0;
 
 /** Project forms remain in the owner; requests run inside the authorized device frame. */
 export function createProjectBridge({ deviceId, expectedDevice, projectPicker = false, onEntry, getFrame, window = globalThis.window, origin = globalThis.location.origin, request = deviceRequest, timeout = 15_000 }) {
+  if (expectedDevice?.groupMember) {
+    const controller = new AbortController();
+    const call = (action, args = {}) => callGroupResource(expectedDevice, { ...args, action },
+      AbortSignal.any([controller.signal, AbortSignal.timeout(action === 'clone' ? 5 * 60_000 + timeout : timeout)]));
+    let capabilities;
+    return {
+      async supports(action) {
+        capabilities ??= call('projectCapabilities').catch(error => { capabilities = undefined; throw error; });
+        return (await capabilities).operations.includes(action);
+      },
+      api(action, args) { return call(action, args); },
+      probe() {},
+      dispose() { controller.abort(); },
+    };
+  }
   const prefix = `project-${++bridgeSequence}`;
   const identity = device => JSON.stringify([device?.id, device?.hostId ?? null, device?.authorizationId ?? null]);
   const expectedIdentity = expectedDevice ? identity(expectedDevice) : null;

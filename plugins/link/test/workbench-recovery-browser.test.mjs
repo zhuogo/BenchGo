@@ -52,7 +52,7 @@ test('recovery waits for target and assistant, retaining page origin and persist
   await page.clock.fastForward(5000);
   assert.match(await page.getByRole('status').textContent(), /重新连接/);
   await advance(page, status('after', { ready: false, requiresAssistant: true, assistant: false }));
-  assert.match(await page.getByRole('status').textContent(), /总助手/);
+  assert.match(await page.getByRole('status').textContent(), /协作服务/);
   await advance(page, status('after'));
   assert.equal(await page.evaluate(() => reloads.length), 0, 'older loaded package cannot complete recovery');
   const ready = status('after'); ready.current.plugin = '1.3.0';

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { createAssistantStore } from '../src/store.mjs';
 import { createAssistantDispatch } from '../src/assistant-dispatch.mjs';
 import { registerAssistantFetchRoute } from '../src/assistant-fetch-route.mjs';
@@ -15,6 +16,23 @@ async function fixture(t) {
   t.after(async () => { store.close(); await rm(dataDirectory, { recursive: true, force: true }); });
   return { store, pet: createAssistantPet({ store }) };
 }
+test('each BOT previews and applies its own appearance with a separate revision', async t => {
+  const { store, pet } = await fixture(t);
+  const bot = await store.bots.create({ id: randomUUID(), threadId: randomUUID(), pinned: false, onboarding: 'active' }, '先行者');
+  const botPet = createAssistantPet({ botId: bot.id, store: store.bots.petStore(bot.id) });
+  const rootDraft = await pet.preview({ pet: { expression: 'think' } });
+  const draft = await botPet.preview({ pet: { expression: 'happy' } });
+  const preview = new Request(new URL(botPet.previewUrl(draft), 'http://local/'));
+  const rendered = await botPet.fetchAsset(preview);
+  assert.equal(rendered.headers.get('content-type'), 'image/svg+xml');
+  assert.match(await rendered.text(), /<svg/);
+  assert.equal((await pet.fetchAsset(preview)).status, 404);
+  assert.equal((await pet.catalog()).draft.draftId, rootDraft.draftId);
+  await botPet.apply({ draftId: draft.draftId, revision: (await botPet.catalog()).revision });
+  assert.equal((await store.bots.list()).find(row => row.id === bot.id).pet.expression, 'happy');
+  assert.equal((await store.getConfig()).pet, null);
+  assert.equal((await botPet.fetchAsset(preview)).status, 404);
+});
 test('pet preview apply reload restore preserves identity and opaque settings with revision protection', async t => {
   const { store, pet } = await fixture(t);
   await store.updateConfig({ name: 'One identity', models: [{providerId:'opaque/P',modelId:'Exact/M'}] });

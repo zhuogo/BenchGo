@@ -5,6 +5,7 @@ import { isIP } from 'node:net';
 import { createHash, createHmac, createPublicKey, randomBytes, timingSafeEqual } from 'node:crypto';
 import { normalizeReturnOffer, returnCredential } from '../pairing/return.mjs';
 import { integrationBearer } from '../../../base/shared/integration-token.mjs';
+import { LINK_WEB_CHUNKS, linkWebAsset } from './web-assets.mjs';
 export { validateLinkTransport as validateConfig } from '../config.mjs';
 
 export const localAddresses = () => [...new Set(Object.values(networkInterfaces()).flatMap(items => (items ?? []).filter(x => !x.internal && !x.address.includes('%')).map(x => x.address)))];
@@ -115,7 +116,8 @@ export async function listen({ identity, config, webRoot, store, dispatch, workb
   const server = createSecureServer({ key: identity.key, cert: identity.cert, minVersion: 'TLSv1.2', allowHTTP1: true }, (req, res) => runRequest(async () => {
     try {
       const { url, rate, device } = authorize(req);
-      if (url.pathname.startsWith('/link/workbench/')) {
+      const webPath = url.pathname.startsWith('/link/') ? url.pathname.slice('/link/'.length) : undefined;
+      if (url.pathname.startsWith('/link/workbench/') && !webPath.startsWith(LINK_WEB_CHUNKS)) {
         if (!workbench) throw fail('网页工作台尚未就绪', 503);
         return await workbench.handle(req, res, url, headers);
       }
@@ -136,9 +138,9 @@ export async function listen({ identity, config, webRoot, store, dispatch, workb
           return send(res, 200, { name: 'DSH Link', hostName: hostName(), version: '0.1.0',
             ...(device ? { hostId: 'sha256:' + identity.pin, authorizationId: device.id, executionSourceProof: 1, ...(routes ? { routes: routes() } : {}) } : {}) });
         }
-        const file = { '/link': 'index.html', '/link/': 'index.html', '/link/index.html': 'index.html', '/link/app.js': 'app.js', '/link/app.css': 'app.css' }[url.pathname];
-        if (!file) throw fail('未找到', 404);
         if (url.pathname === '/link') { res.writeHead(308, { location: '/link/', ...headers }); return res.end(); }
+        const file = webPath === undefined ? undefined : linkWebAsset(webPath);
+        if (!file) throw fail('未找到', 404);
         let data;
         try { data = await readFile(new URL(file, webRoot)); } catch (e) { if (e.code === 'ENOENT') throw fail('请先构建 Link 网页资源', 503); throw e; }
         return send(res, 200, data, file.endsWith('.js') ? 'text/javascript; charset=utf-8' : file.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/html; charset=utf-8');

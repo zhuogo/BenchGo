@@ -1,0 +1,565 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T08:35:55.594Z",
+  "by": "codex",
+  "reason": "重建模型与工具地图，展开供应商、原生工具、媒体与统一技能目录",
+  "base": "3b3c8f8853ec",
+  "result": "79232e768c2a",
+  "changes": [
+    {
+      "op": "update",
+      "id": "models",
+      "fields": [
+        "order",
+        "sources"
+      ],
+      "before": {
+        "id": "models",
+        "type": "module",
+        "title": "模型与工具",
+        "summary": "用共享 API 配置选择精确模型，并复用系统上的原生 Agent 与官方技能。",
+        "parent": "benchgo",
+        "group": "产品板块",
+        "order": 4,
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "boundaries": [
+            "选择与可用性分别呈现。凭据由现有服务管理，工具按真实能力提供操作。"
+          ],
+          "responsibilities": [
+            "公共供应商、模型目录和工具可用性",
+            "原生会话调度、协议适配和技能发现",
+            "按已配置能力提供图片、视频、音频生成"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/04-模型与工具/设计.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/04-模型与工具/原生工具与会话.md"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-25T13:51:11.895Z",
+              "hash": "8aa9525b55c34ba8d2505e8427e1fe179e230e28af6adbaff3d0852e570bf505",
+              "path": "plugins/base/src/model-providers.mjs"
+            },
+            {
+              "checkedAt": "2026-11-25T13:51:11.895Z",
+              "hash": "b3419a52ec87ee08d96b6e616654550827ab64ca05c7fba952776ef430accb29",
+              "path": "plugins/harness/src/plugin.mjs"
+            },
+            {
+              "checkedAt": "2026-11-25T13:51:11.895Z",
+              "hash": "5c1cc542175700ce5165bfe278c10e69fa36dcb62d67337a8101dcc8870fd623",
+              "path": "plugins/media/src/plugin.mjs"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.commander",
+      "fields": [
+        "group",
+        "notes",
+        "sources"
+      ],
+      "before": {
+        "id": "models.commander",
+        "type": "module",
+        "title": "Commander 与原生协议驱动",
+        "summary": "把创建、连接、发送、打断和归档落到本机已可用的原生 Agent。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "boundaries": [
+            "原始历史归原生工具。缺句柄或能力不足时明确报告，由调用方决定恢复方式。",
+            "Codex、Claude、Pi、OpenCode 和 ACP 能力各异。远端执行只列出该设备实际支持的组合。"
+          ],
+          "responsibilities": [
+            "验证 workspace、运行时和供应商路由，准备隔离配置。",
+            "以请求标识返回受理回执，持续转发正文、工具事件和审批。",
+            "保存原生句柄和事件索引，恢复时核对原句柄和路由。"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/04-模型与工具/模型与供应商.md",
+            "symbol": "共享 API 配置"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/04-模型与工具/原生工具与会话.md",
+            "symbol": "调度边界"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-26T04:34:47.938Z",
+              "hash": "b3419a52ec87ee08d96b6e616654550827ab64ca05c7fba952776ef430accb29",
+              "path": "plugins/harness/src/plugin.mjs"
+            },
+            {
+              "checkedAt": "2026-11-26T04:34:47.938Z",
+              "hash": "e4e2df73cd9abefcbeed70f2b0256e2934d4300cd066d68beff25da76d299a11",
+              "path": "plugins/harness/src/runtime.mjs"
+            },
+            {
+              "checkedAt": "2026-11-26T04:34:47.938Z",
+              "hash": "b8184767afc71df49a203692e6f0d69fa8824bcfb5bc199cedb1ef84900a0eda",
+              "path": "plugins/harness/src/adapter.mjs"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "models.commander.launch"
+    },
+    {
+      "op": "add",
+      "id": "models.efficiency"
+    },
+    {
+      "op": "update",
+      "id": "models.generate",
+      "fields": [
+        "group"
+      ],
+      "before": {
+        "id": "models.generate",
+        "type": "flow",
+        "title": "调用媒体模型并交付产物",
+        "summary": "按配置生成图片、视频或音频，形成可检查的回执与工作台内展示。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "ends": [
+            "deliver"
+          ],
+          "start": "configure",
+          "steps": [
+            {
+              "action": "从图片、视频或音频类别选择配置顺位和兼容路由。工具按实际可用性暴露。",
+              "failure": "无可用供应商或目标协议缺相应能力时给出诊断。",
+              "id": "configure",
+              "title": "匹配类别与能力"
+            },
+            {
+              "action": "生成服务以请求标识记录提交和终态。视频可继续查询供应商进度。",
+              "failure": "请求处于未知或在途时从既有回执继续，避免重复提交生成。供应商明确拒绝参数且提供已知字段时，按媒体工具字段名提示检查该参数。",
+              "id": "submit",
+              "title": "提交并登记回执"
+            },
+            {
+              "action": "下载或保存已确认产物，官方会话通过结构化结果展示；SuperAgent Worker 可向交付链报告结果。",
+              "failure": "拿不到已生成内容时保留当前回执和失败信息。",
+              "id": "deliver",
+              "title": "保存媒体与展示"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "configure",
+              "to": "submit"
+            },
+            {
+              "from": "submit",
+              "to": "deliver"
+            }
+          ],
+          "trigger": "当前会话请求媒体生成，且宿主提供相应媒体能力。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/04-模型与工具/媒体生成.md",
+            "symbol": "路由与交付"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-26T07:52:00.765Z",
+              "hash": "bf8073eb8b023ec02c9723f851e0e32662a5084932b45726fa7ffa7d1078ecce",
+              "path": "plugins/media/src/generation.mjs",
+              "symbol": "createMediaGeneration"
+            },
+            {
+              "checkedAt": "2026-11-26T07:52:00.765Z",
+              "hash": "b195d304cc7786f6ea0ece84a97ce02a4b436942320e54124279609ac87da6fe",
+              "path": "plugins/media/src/generation-openai.mjs",
+              "symbol": "mediaProviderRejectedField"
+            },
+            {
+              "checkedAt": "2026-11-26T07:52:00.765Z",
+              "hash": "5dabb14697571157737edee6962ee0f17de2e9fc5df44e523a7b14b48142729d",
+              "path": "plugins/media/src/generation-tools.mjs"
+            },
+            {
+              "checkedAt": "2026-11-26T07:52:00.765Z",
+              "hash": "3937d987a7418ec4e96bf8dc8f5b3be75dbbbe8b6a98cd30354fc0cdb9e3cdd0",
+              "path": "plugins/superagent/src/worker-media.mjs"
+            }
+          ],
+          "note": "在模拟供应商 HTTP 400 回包验证了工具字段映射、隐藏未识别字段和响应正文，以及同一请求 ID 复用已保存的拒绝结果。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "models.picker"
+    },
+    {
+      "op": "add",
+      "id": "models.providers"
+    },
+    {
+      "op": "update",
+      "id": "models.route",
+      "fields": [
+        "group",
+        "notes",
+        "sources"
+      ],
+      "before": {
+        "id": "models.route",
+        "type": "entity",
+        "title": "会话模型绑定",
+        "summary": "按真实会话保存 Harness、供应商与原始模型 ID，重新连接时继续核对。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "fields": [
+            {
+              "description": "按原值存取与请求",
+              "name": "Harness / providerId / model",
+              "type": "不透明标识"
+            },
+            {
+              "description": "用于恢复已存在的原生会话",
+              "name": "native handle",
+              "type": "原生会话引用"
+            }
+          ],
+          "ownership": "用户通过统一选择器确认。基础层提供模型目录和凭据路由，Commander 保存会话绑定。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/04-模型与工具/模型与供应商.md",
+            "symbol": "共享 API 配置"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/04-模型与工具/原生工具与会话.md",
+            "symbol": "调度边界"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "e4e2df73cd9abefcbeed70f2b0256e2934d4300cd066d68beff25da76d299a11",
+              "path": "plugins/harness/src/runtime.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "d3ca38d616b157cfe36948356de4e3d1fbc7f282611c67febd6e3d43308209ce",
+              "path": "plugins/harness/src/store.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "9ea14525a99b3bcb59a053b038d0d503855106f20f5ef9f009d2dde6996105df",
+              "path": "plugins/harness/src/selection.mjs"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.select",
+      "fields": [
+        "group"
+      ],
+      "before": {
+        "id": "models.select",
+        "type": "flow",
+        "title": "选择模型并启动原生会话",
+        "summary": "选中的 Harness、供应商和模型经过校验后写入会话并用于实际请求。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "ends": [
+            "restore"
+          ],
+          "start": "catalog",
+          "steps": [
+            {
+              "action": "从基础层获取供应商、配置模型和工具可用性，按协议能力筛选。",
+              "failure": "显示缺少配置或不支持原因。",
+              "id": "catalog",
+              "title": "读取共享目录"
+            },
+            {
+              "action": "按 [[models.identity]] 校验完整组合，保存选项。",
+              "id": "select",
+              "title": "提交显式选择"
+            },
+            {
+              "action": "按已选 Harness、供应商和模型原始 ID 校验路由，复用当前有效目录结果。缺少缓存时只读取所选供应商的目录和对应模型元数据。[[models.commander]] 核对实际绑定后连接，转发正文和事件。",
+              "failure": "原绑定不可用时报告原因，保留会话与原始配置。",
+              "id": "launch",
+              "title": "启动或连接真实 Agent"
+            },
+            {
+              "action": "用户可以重新连接已保存原生句柄，或归档并释放进程。",
+              "failure": "缺少原句柄时给出诊断，由用户决定如何继续。",
+              "id": "restore",
+              "title": "恢复还是归档"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "catalog",
+              "to": "select"
+            },
+            {
+              "from": "select",
+              "to": "launch"
+            },
+            {
+              "from": "launch",
+              "to": "restore"
+            }
+          ],
+          "trigger": "用户在工作台的项目或会话中选择模型并发送消息。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/04-模型与工具/模型与供应商.md",
+            "symbol": "共享 API 配置"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/04-模型与工具/原生工具与会话.md",
+            "symbol": "调度边界"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-12-03T06:51:41.624Z",
+              "hash": "3c36091d7696b09708be977dbf94f8a3eea1d6e0980e077619d3b640d0c080bd",
+              "path": "plugins/base/src/picker-catalog.mjs",
+              "symbol": "createPickerCatalog"
+            },
+            {
+              "checkedAt": "2026-12-03T06:51:41.624Z",
+              "hash": "6e439b882e51060dfb0ec25b70c8953e5a18992137ccaa11d5d225dd1dca645a",
+              "path": "plugins/base/src/model-providers.mjs",
+              "symbol": "createModelProviders"
+            },
+            {
+              "checkedAt": "2026-12-03T06:51:41.624Z",
+              "hash": "16b0b6d905c23f9ce32af050f50f10c12c52b48d1a0cf28ff8c224a7f5c2c9a4",
+              "path": "plugins/harness/src/adapter.mjs",
+              "symbol": "mountHarnessAdapter"
+            },
+            {
+              "checkedAt": "2026-12-03T06:51:41.624Z",
+              "hash": "34b4b4eb9940c2000fa2b396e21524d926851593ed2d521af56230180516bed3",
+              "path": "plugins/harness/src/runtime.mjs",
+              "symbol": "Commander"
+            },
+            {
+              "checkedAt": "2026-12-03T06:51:41.624Z",
+              "hash": "9ea14525a99b3bcb59a053b038d0d503855106f20f5ef9f009d2dde6996105df",
+              "path": "plugins/harness/src/selection.mjs",
+              "symbol": "harnessSelection"
+            }
+          ],
+          "note": "显式模型解析与首发使用同一精确路由校验。项目新建直接提交已知工作区 ID，收到官方创建结果后打开。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.skills",
+      "fields": [
+        "group",
+        "notes",
+        "sources"
+      ],
+      "before": {
+        "id": "models.skills",
+        "type": "module",
+        "title": "技能发现与执行增强",
+        "summary": "统一列出官方最终生效技能，由基础层装配官方会话执行与压缩增强。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "boundaries": [
+            "技能正文按需获取。内部模块随统一插件交付。"
+          ],
+          "responsibilities": [
+            "按项目范围查询最终生效技能。",
+            "自建技能源在预览、校验后安装所选依赖闭包。",
+            "Efficiency 使用已有原生执行与压缩接缝。"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/04-模型与工具/统一技能管理.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/02-工作台与Agent/源码架构.md"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "869b4384ad17cc086a425cc83952cf7c5b49959251829f0c800cea09eb8c525e",
+              "path": "plugins/base/src/skills.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "38c165fb1e5f1ba20052713887ad2734e5b47928ce22c15513b0f0982480c8a7",
+              "path": "plugins/base/src/skill-deck.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "406e951b8391c9f4d17057f37528541dc30a65f550f78c66b7d748621343cf5d",
+              "path": "plugins/base/src/plugin.mjs"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "models.skills.engineering"
+    },
+    {
+      "op": "add",
+      "id": "models.tools"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.commander.launch",
+        "to": "models.commander",
+        "type": "relates",
+        "label": "会话启动配置"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.picker",
+        "to": "workbench.session-role",
+        "type": "governed_by",
+        "label": "遵循已验证的会话归属"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.picker",
+        "to": "models.route",
+        "type": "relates",
+        "label": "固化显式选择"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.picker",
+        "to": "models.skills",
+        "type": "relates",
+        "label": "同一工具入口"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.providers",
+        "to": "models.efficiency",
+        "type": "relates",
+        "label": "内部配置装配"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.providers",
+        "to": "models.picker",
+        "type": "relates",
+        "label": "供应商与模型"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.route",
+        "to": "models.commander.launch",
+        "type": "relates",
+        "label": "核验绑定再启动"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.skills",
+        "to": "models.skills.engineering",
+        "type": "relates",
+        "label": "查看工程技能"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.tools",
+        "to": "models.commander.launch",
+        "type": "relates",
+        "label": "解析可执行路径"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.tools",
+        "to": "models.picker",
+        "type": "relates",
+        "label": "可执行能力"
+      }
+    }
+  ]
+}

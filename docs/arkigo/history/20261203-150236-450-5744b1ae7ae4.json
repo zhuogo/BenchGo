@@ -1,0 +1,68 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T15:02:36.450Z",
+  "by": "codex",
+  "reason": "回填问答卡草稿合并写入、恢复与宿主提交验证",
+  "base": "3ea3c32ca6e5",
+  "result": "5744b1ae7ae4",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.native-approval.question-draft",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "workbench.native-approval.question-draft",
+        "type": "rule",
+        "title": "问答卡即时输入与草稿保存",
+        "summary": "答案随输入立即更新，连续按键期间合并浏览器草稿写入。",
+        "parent": "workbench.native-approval",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "答案立即进入卡片状态，连续输入合并草稿写入；离开卡片或页面前保存最新有效草稿，提交使用当前答案，关闭后清理失效草稿。",
+          "when": "在官方普通问答卡填写答案"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-03 用户反馈 BenchGo 问答卡偶发输入卡顿，要求修复"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.native-approval.question-draft-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "workbench.native-approval.question-draft-check",
+        "type": "acceptance",
+        "title": "快速输入、提交和恢复问答草稿",
+        "summary": "连续输入期间减少存储写入，立即提交和刷新使用最新草稿。",
+        "parent": "workbench.native-approval.question-draft",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "then": [
+            "连续输入立即显示，停顿后合并保存。",
+            "输入法确认不触发提交，确认后的最新内容可立即提交。",
+            "离开再打开恢复有效草稿，结束的问答不恢复已清理的草稿。"
+          ],
+          "when": "连续填写自由答复后立即切题、提交或离开页面"
+        }
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.native-approval.question-draft-check",
+        "to": "workbench.native-approval.question-draft",
+        "type": "verifies"
+      }
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-05T06:17:38.959Z",
+  "by": "codex",
+  "reason": "回写 BOT 对话与 IM 渠道切换的实现及定向验收",
+  "base": "fbdc920233d1",
+  "result": "f3b1b7b52785",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.peer-bots.conversation-picker",
+      "fields": [
+        "implementation.evidence",
+        "implementation.status"
+      ],
+      "before": {
+        "id": "assistant.peer-bots.conversation-picker",
+        "type": "screen",
+        "title": "BOT 的对话切换",
+        "summary": "从当前 BOT 的聊天顶部切换主聊、旁聊和 IM 渠道。",
+        "parent": "assistant.peer-bots",
+        "status": "accepted",
+        "origin": "ai",
+        "body": {
+          "elements": [
+            "协作侧栏作为角色列表，点 BOT 默认进主聊。",
+            "聊天顶部显示当前对话标题，并打开当前 BOT 的对话列表。桌面用靠近入口的面板，手机从底部打开。",
+            "主聊固定在首位；下方是旁聊列表和新建入口，归档在列表底部。",
+            "用现有头像做角色切换反馈，切入时短暂淡入与位移，旁聊显示真实运行或待回复状态。尊重减少动态效果。",
+            "面板分别提供「对话」和「渠道」。渠道复用当前 BOT 已接入的 IM 会话、原路回复和渠道设置，并沿用已有的外部集成可用范围。"
+          ],
+          "purpose": "让用户能找到每位 BOT 的旁聊，并回到原会话继续。",
+          "states": [
+            "无旁聊、已有旁聊、归档、运行与等待状态。"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-05 用户确认开始实施 BOT 的对话切换和游戏动效，并要求纳入 IM 渠道。"
+          }
+        ],
+        "implementation": {
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.peer-bots.conversation-picker-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "assistant.peer-bots.conversation-picker-check",
+        "type": "acceptance",
+        "title": "BOT 原对话与渠道可切换",
+        "summary": "验证本机与设备组 BOT 的会话切换、归档和 IM 隔离。",
+        "parent": "assistant.peer-bots.conversation-picker",
+        "status": "accepted",
+        "origin": "ai",
+        "body": {
+          "then": [
+            "打开或新建旁聊沿当前 BOT 和原所属设备进入。归档可恢复，归档当前旁聊后返回主聊。",
+            "渠道使用原会话，其他 BOT 的会话不会出现在当前面板。",
+            "桌面面板就近展开，手机从底部展开，键盘、Esc 与减少动态设置可用。"
+          ],
+          "when": "打开当前 BOT 的「对话」面板并操作主聊、旁聊和渠道。"
+        }
+      }
+    }
+  ]
+}

@@ -46,6 +46,10 @@ test('relay binds one Link host and streams pairing, workbench, and voice only',
   await mkdir(join(workbenchRoot, 'assets'));
   const asset = 'globalThis.relayCompression=true;\n'.repeat(2000);
   await writeFile(join(workbenchRoot, 'assets/large.js'), asset);
+  const webRoot = join(directory, 'link-web');
+  const chunk = 'workbench/web-assets/voice-ABCDEFGH.js';
+  await mkdir(join(webRoot, 'workbench/web-assets'), { recursive: true });
+  await writeFile(join(webRoot, chunk), 'export const loaded = true;');
   const targetIdentity = await loadIdentity(targetDir), relayIdentity = targetIdentity;
   const store = await openStore(join(directory, 'devices'));
   const relayPort = await freePort(), relayOrigin = `https://localhost:${relayPort}`;
@@ -93,7 +97,7 @@ test('relay binds one Link host and streams pairing, workbench, and voice only',
   const handleWorkbench = workbench.handle;
   workbench.handle = (...args) => { forwardedWorkbenchCookies.push(args[0].headers.cookie || ''); return handleWorkbench(...args); };
   const linkConfig = validateConfig({ enabled: true, host: '127.0.0.1', port: 0 }, { enabled: false, host: '127.0.0.1', port: 0, publicUrl: '' });
-  const linkServer = await listen({ identity: targetIdentity, config: linkConfig, webRoot: new URL('../dist/web/', import.meta.url), store, dispatch: async input => ({ action: input.action }), workbench, onError: () => {} });
+  const linkServer = await listen({ identity: targetIdentity, config: linkConfig, webRoot: pathToFileURL(webRoot + '/'), store, dispatch: async input => ({ action: input.action }), workbench, onError: () => {} });
   const token = 'relay-host-secret-with-at-least-32-bytes';
   const relayServer = await createRelayServer({ host: '127.0.0.1', port: relayPort, identity: relayIdentity, publicUrl: relayOrigin, token });
   const hostErrors = [];
@@ -112,6 +116,13 @@ test('relay binds one Link host and streams pairing, workbench, and voice only',
   assert.equal((await testRelayConnection({ url: relayOrigin, token: 'wrong-secret' }, probeOptions)).ok, false);
   assert.equal(host.status().connected, true, 'testing credentials must not replace the active host');
 
+  for (const port of [linkServer.port, relayPort]) {
+    const response = await request(port, '/link/' + chunk, { headers: { origin: `https://localhost:${port}` } });
+    assert.equal(response.status, 200);
+    assert.match(response.headers['content-type'], /^text\/javascript/u);
+    assert.equal(response.body.toString(), 'export const loaded = true;');
+  }
+
   const pairing = store.begin();
   const requested = await request(relayPort, '/link/api/pair', { method: 'POST', body: JSON.stringify({ code: pairing.code, name: 'Relay phone' }), headers: { 'content-type': 'application/json' } });
   assert.equal(requested.status, 200, `${requested.body.toString()} host=${JSON.stringify(host.status())} errors=${hostErrors.join('|')}`);
@@ -120,7 +131,7 @@ test('relay binds one Link host and streams pairing, workbench, and voice only',
   await store.decide(pendingValue.requestId, true);
   const approval = await request(relayPort, '/link/api/pair/status', { method: 'POST', body: JSON.stringify(pendingValue), headers: { 'content-type': 'application/json' } });
   assert.equal(approval.status, 200);
-  assert.equal(dataConnections, 1, 'successive pairing requests should share one data connection');
+  assert.equal(dataConnections, 1, 'successive static and pairing requests should share one data connection');
   const approved = JSON.parse(approval.body), tokenValue = approved.token;
   const admit = body => request(relayPort, '/link/api/workbench', { method: 'POST', token: tokenValue, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
   const refused = await admit({ expectedHostId: 'wrong-host', expectedAuthorizationId: approved.deviceId });
@@ -134,6 +145,7 @@ test('relay binds one Link host and streams pairing, workbench, and voice only',
   const page = await request(relayPort, '/link/workbench/', { cookie: `${cookie}; dsh_owner=owner-secret` });
   assert.equal(page.status, 200); assert.match(page.body.toString(), /real-workbench/);
   assert.deepEqual(forwardedWorkbenchCookies, [cookie]);
+  assert.equal((await request(relayPort, '/link/workbench/web-assets/unlisted.js', { cookie })).status, 404);
   const compressed = await request(relayPort, '/link/workbench/assets/large.js', { cookie, headers: { 'accept-encoding': 'gzip' } });
   assert.equal(compressed.headers['content-encoding'], 'gzip'); assert.equal(gunzipSync(compressed.body).toString(), asset);
   assert(compressed.body.length < Buffer.byteLength(asset) / 4);
@@ -207,6 +219,22 @@ test('relay binds one Link host and streams pairing, workbench, and voice only',
   assert.equal(streamed.body.length, 48 * 48 * 1024);
   assert.equal(streamed.body[0], 0x5a);
   assert.deepEqual(hostErrors, [], 'a client cancellation must not be recorded as an upstream failure');
+
+  const originalHandle = workbench.handle;
+  workbench.handle = (req, ...args) => {
+    if (req.url.endsWith('/upstream-reset')) { req.socket.destroy(); return; }
+    return originalHandle(req, ...args);
+  };
+  const reset = await request(relayPort, '/link/workbench/api/upstream-reset', { cookie });
+  assert.equal(reset.status, 502);
+  assert.equal(host.status().connected, true);
+  assert.equal(host.status().lastError, 'socket hang up');
+  const probeWhileFailed = await testRelayConnection({ url: relayOrigin, token }, probeOptions);
+  assert.equal(probeWhileFailed.ok, true);
+  assert.equal(host.status().lastError, 'socket hang up');
+  assert.equal((await request(relayPort, '/link/api/info')).status, 200);
+  assert.equal(host.status().lastError, null);
+  workbench.handle = originalHandle;
 
   const voiceUrl = `wss://localhost:${relayPort}/link/workbench/api/voice/realtime`;
   const browser = new WebSocket(voiceUrl, { ca: relayIdentity.cert, origin: relayOrigin, headers: { host: `localhost:${relayPort}`, cookie }, perMessageDeflate: false });

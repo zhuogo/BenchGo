@@ -1,4 +1,4 @@
-import { appendPluginRecord } from '@deepseek-ai/dsh-session';
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store';
 import { z } from 'zod';
 import { channelSessionKey, sourceTypes } from './channel-policy.mjs';
 import { channelMessageRecordOf, channelMessageRecordType } from './channel-session-record.mjs';

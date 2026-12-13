@@ -3,9 +3,10 @@ import { createAuxiliaryCompactionHook } from './auxiliary-compaction.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
-import { appendPluginRecord } from '@deepseek-ai/dsh-session';
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store';
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol';
 import { validateAssistantModels } from './store.mjs';
+import { botRouterModels } from './routing.mjs';
 import { recordDesktopTrigger } from './desktop-trigger.mjs';
 import { createMessageInbox, interruptedResultClaim } from './message-inbox.mjs';
 import { activeChatReply, chatPublicationType, projectChatMessages, chatNotificationIdentities } from './chat-publication.mjs';
@@ -21,6 +22,12 @@ import { createSessionRoleAssembly, liveSessionRole } from './session-role-assem
 import { atSessionBoundary, mountRouterSession, routerWriterClosing, waitRouterWriterRelease } from './router-session-attachment.mjs';
 import { createTaskExpression } from './router-task-expression.mjs';
 import { createRouterSessionSetup, routeKey } from './router-session-setup.mjs';
+import { botWelcome, defaultBot, isBotConsultation } from './bots.mjs';
+import { DEFAULT_BOT_NAME } from '../shared/bot-name.mjs';
+import { botResourceDocument } from './profile-documents.mjs';
+import { createGroupBotDirectory, groupBotOperation } from './group-bot-directory.mjs';
+import { channelSessionKey } from './channel-policy.mjs';
+import { createGroupBotConsultations } from './group-bot-consultations.mjs';
 import { currentTaskReplySignal } from './task-reply.mjs';
 import { recoveryStorage } from './execution-evidence.mjs';
 
@@ -45,6 +52,71 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
   const archivingThreads = new Set();
   const resettingThreads = new Map();
   const lifecycle = new AbortController();
+  const link = () => ctx.get?.('benchgoLink');
+  const botPreferences = new Map();
+  let routerConfig;
+  function rememberBotModel(botId, preference) {
+    if (preference && (botPreferences.get(botId)?.revision ?? 0) < preference.revision) botPreferences.set(botId, preference);
+  }
+  async function refreshRouterConfig() {
+    const config = await store.getConfig();
+    validateAssistantModels(config.models);
+    if (!routerConfig || !Number.isSafeInteger(config.revision) || config.revision >= routerConfig.revision) routerConfig = config;
+    return config;
+  }
+  const stopRouterConfig = store.subscribeConfig?.(() => {
+    void refreshRouterConfig().catch(error => ctx.logger?.warn?.(`Router model settings: ${error.message}`));
+  });
+  const localBots = {
+    listBots: () => store.bots.list(), pinBot: (botId, pinned) => store.bots.pin(botId, pinned), ensureSession, createBot,
+    send: request => api.send(request),
+    history: (...args) => api.history(...args),
+    createThread: parentThreadId => api.createThread({ parentThreadId, title: '新旁聊' }),
+    archiveThread: (threadId, archived) => api.updateThread(threadId, { archived }),
+    async sideThreads(bot) {
+      const { threads, requests } = await store.getState();
+      const queued = new Set((requests || []).filter(row => row.status === 'queued').map(row => row.threadId));
+      const pendingInput = ctx.get?.('typertGateway')?.getPendingRemoteEvents?.() ?? [];
+      const waiting = new Set(pendingInput.filter(row => ['approval/request', 'user-questions/request'].includes(row.event)).map(row => String(row.agentId)));
+      return threads.filter(row => row.id !== bot.threadId && (row.botId ?? defaultBot.id) === bot.id
+        && !row.sourceKey && (!row.source?.channel || row.source.channel === 'desktop'))
+        .map(({ id, title, sessionId, archived, pinned, createdAt }) => {
+          const agent = handles.get(id)?.agent ?? (sessionId && ctx.agents.get(sessionId));
+          const status = waiting.has(sessionId) ? 'waiting' : agent?.status === 'running' ? 'running' : queued.has(id) ? 'queued' : undefined;
+          return { id, title, sessionId, archived, pinned, createdAt, status: archived ? undefined : status };
+        });
+    },
+    botDocument: (bot, input, origin) => botResourceDocument(store, bot, input, origin),
+    async channelThreads(botId) {
+      const { threads } = await store.getState();
+      return threads.filter(row => (row.botId || defaultBot.id) === botId && !row.archived && row.sessionId
+        && typeof row.source?.channel === 'string' && !['api', 'desktop'].includes(row.source.channel)
+        && ['direct', 'group', 'topic'].includes(row.source.sourceType) && row.sourceKey === channelSessionKey(row.source))
+        .map(({ id, sessionId, sourceKey, source, createdAt }) => {
+          const { channel, sourceType, accountId, appId, connectionId, conversationId, conversationName, senderName, topicId } = source;
+          return { id, sessionId, botId, sourceKey, createdAt, source: { channel, sourceType, accountId, appId, connectionId, conversationId, conversationName, senderName, topicId } };
+        });
+    },
+    async setBotModel(botId, model, revision) {
+      assertOpen();
+      const saved = await store.bots.setModel(botId, model, revision, async ({ providerId, modelId }) => {
+        if (!ctx.llm.listProviders().some(provider => provider.id === providerId)
+          || !(await ctx.llm.listModels(providerId)).some(row => row.id === modelId)) {
+          throw Object.assign(new Error('所属设备的模型目录中找不到此供应商和模型'), { code: 'BOT_MODEL_UNAVAILABLE', status: 422 });
+        }
+      });
+      rememberBotModel(botId, { model: saved.model, revision: saved.revision });
+      return saved;
+    },
+    async botModelCatalog() {
+      const providers = await catalog({ includeReasoning: false });
+      return {
+        providers: providers.map(({ id, name, available }) => ({ id, name, available })),
+        models: providers.flatMap(provider => provider.models.map(({ id, name }) => ({ id, name, provider: provider.id }))),
+      };
+    },
+  };
+  const groupBots = createGroupBotDirectory({ engine: localBots, link });
   const agentCompaction = new Map();
   const routeCompaction = createAuxiliaryCompactionHook({ getConfig: () => store.getConfig(), dispatch: options => ctx.llm.stream(options),
     onRoute: routing => {
@@ -178,7 +250,7 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
     return operation;
   }
   function threadFromState(state, threadId) {
-    if (threadId === 'main') return { id: 'main', sessionId: state.mainSessionId, title: '主聊天' };
+    if (threadId === 'main') return { id: 'main', botId: defaultBot.id, sessionId: state.mainSessionId, title: DEFAULT_BOT_NAME };
     return state.threads.find(item => item.id === threadId);
   }
   async function thread(threadId) {
@@ -243,13 +315,20 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
   const { mayPublishTaskReply, settleTaskReply, disposeTaskReplies, ...expressionApi } = createTaskExpression({ ctx, store, now, thread, taskOwnerScope, replaySessionIds, updateState, ensureSourceThread, readWatchdogFacts, onTaskReply, assertOpen, isStopped: () => stopped,
     get inbox() { return inbox; } });
   const sessionRuntime = { ctx, store, now, cooldownMs, builtinLayer, Compaction, appendRecord, appendChatRecord, setupTools, scheduleBridge, onSourceMessage, emit, mark,
-    timings, thread, taskOwnerScope, mayPublishTaskReply, isStopped: () => stopped, cooldowns, errors, failures, models,
+    timings, thread, routerModels,
+    // Native calls have a durable route. For direct host followups the claim
+    // handler runs synchronously before Harness captures the model for the step.
+    currentRouterModels: botId => routerConfig && botRouterModels({ modelPreference: botPreferences.get(botId ?? defaultBot.id) }, routerConfig),
+    taskOwnerScope, mayPublishTaskReply, isStopped: () => stopped, cooldowns, errors, failures, models,
     agentCompaction,
     get inbox() { return inbox; } };
-  async function prepareRouterMessage(agent, message, { recovery = false } = {}) {
-    const config = await store.getConfig();
-    let candidates = copy(config.models);
-    validateAssistantModels(candidates);
+  async function routerModels(threadId) {
+    const [config, bot] = await Promise.all([refreshRouterConfig(), store.bots?.forThread(threadId)]);
+    if (bot) rememberBotModel(bot.id, bot.modelPreference);
+    return botRouterModels(bot, config);
+  }
+  async function prepareRouterMessage(threadId, agent, message, { recovery = false } = {}) {
+    let candidates = await routerModels(threadId);
     if (recovery) {
       const current = agent.model.current();
       if (!current) throw new Error('Router 恢复缺少已记录的模型选择');
@@ -261,7 +340,7 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
       candidates = [saved, ...candidates.filter(model => routeKey(model) !== routeKey(saved))];
     }
     const primary = candidates[0];
-    if (!primary) throw Object.assign(new Error('请先配置总助手文本模型'), { code: 'ASSISTANT_MODELS_UNAVAILABLE' });
+    if (!primary) throw Object.assign(new Error('请先在协作模型中配置 Router 或 BOT 模型'), { code: 'ASSISTANT_MODELS_UNAVAILABLE' });
     // The official loop captures its route before pre-step, so selection must
     // finish before this message enters followup. The queue belongs to that message.
     candidates = await reconcileRoutedReasoning(ctx.llm, candidates);
@@ -283,13 +362,60 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
         || interruptedResultClaim(request, agent.session.snapshotEvents()) !== request.recoveredClaim.turn)) return false;
       if (request.taskReply && !await mayPublishTaskReply(request.threadId, request.message)) return false;
       if ((await thread(request.threadId)).sourceKey && !request.taskReply) return;
-      await prepareRouterMessage(agent, request.message);
-      if (!(await thread(request.threadId)).sourceKey) recordDesktopTrigger(store.orchestration, { sessionId: agent.id, threadId: request.threadId, message: request.message });
+      await prepareRouterMessage(request.threadId, agent, request.message);
+      if (!request.botConsultation && !(await thread(request.threadId)).sourceKey) recordDesktopTrigger(store.orchestration, { sessionId: agent.id, threadId: request.threadId, message: request.message });
     },
     onDispatch: request => { errors.delete(request.threadId); failures.delete(request.threadId); },
-    onSettled: settleTaskReply,
+    onSettled: row => row.botConsultation ? deliverBotConsultation(row) : settleTaskReply(row),
     onChange: emit, now, isStopped: () => stopped,
   });
+  const groupConsultations = createGroupBotConsultations({ scope: () => { const service = link(); return service && (service.botScope?.() ?? null); },
+    getState: () => store.getState(), updateState,
+    listBots: localBots.listBots, enqueueIncoming: inbox.enqueueBotConsultation, publish: publishBotConsultation,
+    isOriginCurrent: async consultation => Boolean(await consultationOrigin(consultation)), signal: lifecycle.signal, now });
+  async function consultationOrigin(consultation) {
+    const origin = threadFromState(await store.getState(), consultation.originThreadId);
+    if (origin?.sessionId === consultation.originSessionId && !origin.archived) return origin;
+  }
+  async function botConsultationResult(row) {
+    if (row.status === 'processed') {
+      const { events } = await ctx.sessionQuery.readSession(row.sessionId);
+      const fallback = [...readModelFallbacks(events).values()].findLast(plan => plan.requestId === row.messageId && !plan.cancelled);
+      const start = events.findIndex(event => event.type === 'user/message' && event.data?.id === (fallback?.message.id ?? row.messageId));
+      const end = events.findIndex((event, index) => index > start && event.type === 'turn/end');
+      if (start >= 0 && end > start && events[end].data?.reason?.kind === 'completed') {
+        const answer = events.slice(start + 1, end).findLast(event => event.type === 'assistant/message' && !event.data.interrupted
+          && !event.data.parentCallId && event.data.message?.source?.kind === 'model');
+        const text = answer?.data.message.content.filter(block => block.type === 'text').map(block => block.text).join('\n');
+        if (text?.trim()) return { text };
+      }
+    }
+    return row.error ? { error: row.error } : {};
+  }
+  async function publishBotConsultation(consultation, { text, error }) {
+    if (stopped) return;
+    const origin = await consultationOrigin(consultation);
+    if (!origin) return;
+    const agent = await ensureSession({ threadId: origin.id });
+    if (agent.id !== origin.sessionId) return;
+    const requestId = consultation.id;
+    if (!agent.session.snapshotEvents().some(event => event.type === chatPublicationType && event.data?.requestId === requestId)) {
+      const author = { id: consultation.targetBotId, name: consultation.targetName };
+      appendRecord(agent.session, chatPublicationType, text?.trim()
+        ? { kind: 'bot-consultation', requestId, replyTo: consultation.originMessageId, text, author }
+        : { kind: 'bot-consultation-status', requestId, replyTo: consultation.originMessageId,
+          text: `未收到 ${author.name} 的咨询回复${error ? `。${error}` : '。'}` });
+    }
+    await ctx.sessions.flush(agent.session);
+  }
+  async function deliverBotConsultation(row) {
+    if (!['processed', 'failed', 'cancelled'].includes(row.status) || stopped) return;
+    const consultation = row.botConsultation, result = await botConsultationResult(row);
+    if (!consultation.originHost) await publishBotConsultation(consultation, result);
+    if (stopped) return;
+    await updateState(state => ({ requests: state.requests.map(request => request.requestId === row.requestId
+      ? { ...request, consultationDelivered: true, ...(consultation.originHost ? { consultationResult: result } : {}) } : request) }));
+  }
   const workspaceRegistry = () => ctx.get?.('workspaceRegistry') ?? ctx.workspaceRegistry;
   const sideThreadFor = async sessionId => (await store.getState()).threads.find(item => item.sessionId === sessionId);
   const stopArchiveActivity = ctx.on('workspace/session-activity', async ({ sessionId }, next) => {
@@ -433,6 +559,12 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
       }
       if (stopped) { await handle.dispose(); throw new Error('总助手已关闭'); }
       handles.set(threadId, handle);
+      const bot = record.botId && await store.bots?.forThread(threadId);
+      if (bot?.threadId === threadId && bot.onboarding === 'active'
+        && !handle.agent.session.snapshotEvents().some(event => event.type === chatPublicationType && event.data?.kind === 'bot-welcome')) {
+        appendRecord(handle.agent.session, chatPublicationType, { kind: 'bot-welcome', requestId: `bot-welcome:${bot.id}`, text: botWelcome });
+        await ctx.sessions.flush(handle.agent.session);
+      }
       if (savedSession) resumeFallback?.();
       return handle.agent;
     })();
@@ -447,7 +579,7 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
         let item = (await store.getState()).threads.find(row => row.sourceKey === sourceKey);
         if (!item) {
           item = { id: randomUUID(), sessionId: null, title: String(title || sourceKey).slice(0, 200),
-            sourceKey, source: copy(source), createdAt: new Date(now()).toISOString(), archived: false };
+            sourceKey, source: copy(source), ...(source.botId && { botId: source.botId }), createdAt: new Date(now()).toISOString(), archived: false };
           await updateState(state => ({ threads: [...state.threads, item] }));
         }
         if (item.archived || JSON.stringify(item.source) !== JSON.stringify(source)) {
@@ -461,9 +593,61 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
   }
   await recoverInterruptedResultClaims();
   await inbox.recover();
+  for (const row of (await store.getState()).requests || []) {
+    if (row.botConsultation && !row.consultationDelivered) {
+      await deliverBotConsultation(row).catch(error => ctx.logger?.warn?.(`BOT consultation: ${error.code || error.name}`));
+    }
+  }
   await expressionApi.retryTaskReplies();
-  return {
-    ensureSession,
+  async function catalog({ includeReasoning = true } = {}) {
+    const providers = await Promise.all(ctx.llm.listProviders().filter(provider => !provider.id.startsWith('commander-')).map(async provider => {
+      try {
+        const listed = await ctx.llm.listModels(provider.id);
+        const models = includeReasoning ? await Promise.all(listed.map(async model => {
+          try {
+            const { reasoning } = await ctx.llm.resolveModelInfo(provider.id, model.id);
+            return reasoning ? { ...model, reasoning } : model;
+          } catch {
+            return { ...model, reasoningUnavailable: true };
+          }
+        })) : listed;
+        return models.length ? { ...provider, models, available: true } : null;
+      }
+      catch (error) { return { ...provider, models: [], available: false, error: error.message }; }
+    }));
+    return providers.filter(Boolean);
+  }
+  async function createBot({ name } = {}) {
+    assertOpen();
+    const bot = { id: randomUUID(), threadId: randomUUID(), pinned: false, onboarding: 'active', createdAt: new Date(now()).toISOString() };
+    const result = await store.bots.create(bot, name);
+    await ensureSession({ threadId: bot.threadId });
+    return result;
+  }
+  const api = {
+    ...localBots,
+    groupBots,
+    retryBotConsultations: groupConsultations.retry,
+    groupBotOperation(query, origin) {
+      return ['consult', 'consultationResult'].includes(query?.op) ? groupConsultations.receive(query, origin) : groupBotOperation(localBots, query, origin);
+    },
+    async consultBot({ threadId, sessionId, messageId, targetBotId, targetHostId, question, signal }) {
+      assertOpen();
+      if (typeof question !== 'string' || !question.trim()) throw new Error('请提供咨询内容');
+      const [origin, bots] = await Promise.all([thread(threadId), store.bots.list()]);
+      if (origin.sessionId !== sessionId || origin.archived) throw new Error('发起会话已变化');
+      const source = bots.find(bot => bot.id === (origin.botId ?? defaultBot.id));
+      let target = targetHostId === undefined && bots.find(bot => bot.id === targetBotId);
+      if (!target) target = (await groupBots.list(signal)).bots.find(bot => bot.id === targetBotId && (!targetHostId || bot.hostId === targetHostId));
+      signal?.throwIfAborted();
+      if (!target || target.id === source.id && target.local !== false) throw new Error('请选择要咨询的另一位 BOT');
+      const consultation = { originThreadId: threadId, originSessionId: sessionId, originMessageId: messageId,
+        originBotId: source.id, originName: source.name, targetBotId: target.id, targetName: target.name, question };
+      if (target.local === false) return groupConsultations.enqueue(consultation, target);
+      const id = `bot-consultation:${createHash('sha256').update(JSON.stringify([sessionId, messageId, target.id, question])).digest('hex')}`;
+      const receipt = await inbox.enqueueBotConsultation({ ...consultation, id, targetThreadId: target.threadId });
+      return { ...receipt, bot: target, status: 'queued' };
+    },
     taskOwnerScope,
     ...expressionApi,
     async nativePrompt({ request, dispatch, signal }) {
@@ -497,9 +681,8 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
       if (prior?.data.fingerprint && prior.data.fingerprint !== fingerprint) throw new RemoteError('gateway/bad-request', '请求标识已用于不同的内容或提交方式', {});
       let route = prior?.data.models;
       if (!prior) {
-        const config = await store.getConfig();
-        validateAssistantModels(config.models);
-        route = await reconcileRoutedReasoning(ctx.llm, copy(config.models), signal);
+        route = await reconcileRoutedReasoning(ctx.llm, await routerModels(threadId), signal);
+        if (!route.length) throw new RemoteError('gateway/bad-request', '请先在协作模型中配置 Router 或 BOT 模型', { reason: 'ASSISTANT_MODELS_UNAVAILABLE' });
         signal?.throwIfAborted();
         appendRecord(agent.session, modelRouteType, { requestId: request.requestId, fingerprint, models: route });
       }
@@ -510,7 +693,10 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
         ...(route[0].options?.reasoningEffort === undefined ? {} : { reasoningEffort: route[0].options.reasoningEffort }) });
       const steering = Array.isArray(request.content) && request.content.length > 0
         && (request.mode === 'steer' || request.mode === 'queue');
-      try { return await dispatch(steering ? 'steer' : undefined); }
+      const active = activeChatReply(agent.session.snapshotEvents(), { includeInternal: true });
+      const consulting = agent.inbox.nextTurn.some(isBotConsultation) || active && agent.session.snapshotEvents().some(event =>
+        event.type === 'user/message' && event.data.id === active.requestId && isBotConsultation(event.data));
+      try { return await dispatch(consulting ? 'queue' : steering ? 'steer' : undefined); }
       catch (error) {
         if (previous && agent.status === 'idle') agent.model.select(previous);
         throw error;
@@ -577,7 +763,7 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
               source: { kind: routerRecoverySource, sessionId: record.sessionId, transcriptHash: evidence.hash,
                 requestId: interruptedRequestId ?? null },
             });
-            await prepareRouterMessage(agent, message, { recovery: true });
+            await prepareRouterMessage('main', agent, message, { recovery: true });
             assertOpen();
             agent.followup(message);
           }
@@ -595,15 +781,17 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
     isBusy: () => nativeSubmissions.size > 0 || sending.size > 0 || [...handles.values()].some(handle => handle.agent.status === 'running'),
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     ensureSourceThread,
-    async createThread({ title = '新话题', ...extra } = {}) {
+    async createThread({ title = '新话题', parentThreadId = 'main', ...extra } = {}) {
       if ('models' in extra) throw new Error('旁聊统一使用 SuperAgent 模型设置');
       const operation = threadCreationQueue.catch(() => {}).then(async () => {
         assertOpen();
         const name = String(title).slice(0, 200);
+        const state = await store.getState(), bot = store.bots?.owner(state, parentThreadId) ?? defaultBot;
         // Reopen an unused draft instead of accumulating empty side chats.
         // Inspect durable events too: desktop sends do not all pass through send().
-        for (const item of (await store.getState()).threads.toReversed()) {
-          if (item.sourceKey || item.archived || item.pinned || item.title !== name || sending.has(item.id) || resettingThreads.has(item.id)) continue;
+        for (const item of state.threads.toReversed()) {
+          if (item.sourceKey || item.archived || item.pinned || item.title !== name || sending.has(item.id) || resettingThreads.has(item.id)
+            || (item.botId ?? defaultBot.id) !== bot.id || item.id === bot.threadId) continue;
           await pending.get(item.id);
           const agent = handles.get(item.id)?.agent ?? ctx.agents.get(item.sessionId);
           if (agent?.status === 'running') continue;
@@ -615,7 +803,7 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
           await ensureSession({ threadId: item.id });
           return thread(item.id);
         }
-        const item = { id: randomUUID(), sessionId: null, title: name, createdAt: new Date(now()).toISOString(), archived: false };
+        const item = { id: randomUUID(), botId: bot.id, sessionId: null, title: name, createdAt: new Date(now()).toISOString(), archived: false };
         await updateState(state => ({ threads: [...state.threads, item] }));
         await ensureSession({ threadId: item.id });
         return thread(item.id);
@@ -630,6 +818,7 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
       if (patch.archived !== undefined && typeof patch.archived !== 'boolean') throw new Error('无效归档状态');
       if (patch.pinned !== undefined && typeof patch.pinned !== 'boolean') throw new Error('无效置顶状态');
       const allowed = Object.fromEntries(Object.entries(patch).filter(([key]) => ['title', 'archived', 'pinned'].includes(key)));
+      if ((await store.bots?.forThread(threadId))?.threadId === threadId) throw new Error('请通过 BOT 资料或置顶操作管理 BOT 主聊天');
       const save = () => updateState(state => {
         const current = state.threads.find(item => item.id === threadId);
         if (!current) throw new Error('旁聊不存在');
@@ -687,6 +876,7 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
       return resetThreadSession(threadId);
     },
     async deleteThread(threadId) {
+      if ((await store.bots?.forThread(threadId))?.threadId === threadId) throw new Error('BOT 主聊天不能删除');
       if (threadId === 'main') throw new Error('主聊天不能删除');
       const record = await thread(threadId);
       if (!record.archived) throw new Error('请先归档旁聊');
@@ -714,7 +904,7 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
       if (remaining) throw new Error('还有正在运行的归档旁聊，请先停止');
       return { removed: removed.length };
     },
-    async send({ threadId = 'main', text, requestId = randomUUID(), replyContext }) {
+    async send({ threadId = 'main', text, requestId = randomUUID(), replyContext, expectedSessionId }) {
       assertOpen();
       if (typeof text !== 'string' || !text.trim() || text.length > 200_000) throw new Error('请输入有效内容');
       if (typeof requestId !== 'string' || !requestId || requestId.length > 200) throw new Error('无效请求标识');
@@ -725,7 +915,10 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
         assertOpen();
         if (clear && threadId === 'main') return resetThreadSession(threadId, { allowCurrentSend: true });
         if (threadId !== 'main') await resettingThreads.get(threadId)?.catch(() => {});
-        if (archivingThreads.has(threadId) || (await thread(threadId)).archived) throw new Error('请先恢复已归档的旁聊');
+        const record = await thread(threadId);
+        if (expectedSessionId !== undefined && record.sessionId !== expectedSessionId)
+          throw Object.assign(new Error('BOT 的会话已变化，请重新打开'), { code: 'BOT_SESSION_CHANGED', status: 409 });
+        if (archivingThreads.has(threadId) || record.archived) throw new Error('请先恢复已归档的旁聊');
         return inbox.enqueue({ threadId, text, requestId, replyContext });
       });
       sending.set(threadId, operation);
@@ -757,24 +950,7 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
       if (!compaction) throw new Error('当前会话不支持手动压缩');
       return compaction.compactNow(agent, new AbortController().signal);
     },
-    async catalog() {
-      const providers = await Promise.all(ctx.llm.listProviders().filter(provider => !provider.id.startsWith('commander-')).map(async provider => {
-        try {
-          const listed = await ctx.llm.listModels(provider.id);
-          const models = await Promise.all(listed.map(async model => {
-            try {
-              const { reasoning } = await ctx.llm.resolveModelInfo(provider.id, model.id);
-              return reasoning ? { ...model, reasoning } : model;
-            } catch {
-              return { ...model, reasoningUnavailable: true };
-            }
-          }));
-          return models.length ? { ...provider, models, available: true } : null;
-        }
-        catch (error) { return { ...provider, models: [], available: false, error: error.message }; }
-      }));
-      return providers.filter(Boolean);
-    },
+    catalog,
     dispose() {
       if (disposal) return disposal;
       stopped = true;
@@ -782,10 +958,11 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
       disposal = (async () => {
         await Promise.allSettled([threadCreationQueue, ...nativeSubmissions.values(), ...sending.values(), ...pending.values(), ...resettingThreads.values(), ...(recoveringMain ? [recoveringMain] : [])]);
         await inbox.dispose();
+        await groupConsultations.dispose();
         await disposeTaskReplies();
         await stateQueue.catch(() => {});
         const results = await Promise.allSettled([...handles.values()].map(handle => handle.dispose()));
-        stopAuxiliary(); stopHistory(); stopTiming(); stopArchiveActivity(); stopArchivedInbox();
+        stopAuxiliary(); stopHistory(); stopTiming(); stopArchiveActivity(); stopArchivedInbox(); stopRouterConfig?.();
         historyCache.clear(); timings.clear(); received.clear();
         handles.clear(); listeners.clear(); agentCompaction.clear();
         const failed = results.filter(result => result.status === 'rejected');
@@ -794,4 +971,5 @@ export async function createAssistantEngine({ ctx, store, setupTools, scheduleBr
       return disposal;
     },
   };
+  return api;
 }

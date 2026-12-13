@@ -43,7 +43,7 @@ export async function apply(ctx, config = {}) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   ctx.provide('benchgo', { config, directory, restartAdmission: createRestartAdmission() });
   ctx.inject(['agents', 'llm'], mountLiveReasoning);
-  ctx.inject(['settings'], mountModelRetryDefaults);
+  if (!config.standalone) ctx.inject(['settings'], mountModelRetryDefaults);
   const management = createSettingsManagement({ directory });
   ctx.provide('benchgoSettings', management);
   ctx.effect(() => () => management.close());
@@ -53,7 +53,7 @@ export async function apply(ctx, config = {}) {
     const unregister = management.register(createOfficialSettingsAdapter(child));
     child.effect(() => unregister);
   });
-  ctx.inject(['tools', 'profileContext'], child => {
+  if (!config.standalone) ctx.inject(['tools', 'profileContext'], child => {
     const profile = child.profileContext;
     const paths = [profile.patchPath, join(profile.home, 'cordis.patch.yml')];
     const ready = createProfileIntegrityGuard({ paths, directory: join(profile.home, '.benchgo', 'profile-integrity'), withFileLock, writeFileAtomic });
@@ -110,12 +110,10 @@ export async function apply(ctx, config = {}) {
       },
     }));
   });
-  ctx.inject(['connection'], async child => {
-    mountSkills(child);
-    await mountPreviewAssets(child);
-    await mountUsage(child, undefined, { ...config.usage, directory });
-    await mountUpdates(child, undefined, { directory });
-  });
+  ctx.inject(['connection'], child => { mountSkills(child); });
+  ctx.inject(['connection'], async child => { await mountPreviewAssets(child); });
+  ctx.inject(['connection'], async child => { await mountUsage(child, undefined, { ...config.usage, directory }); });
+  ctx.inject(['connection'], async child => { await mountUpdates(child, undefined, { directory }); });
   const reportFault = config.faultFeedback?.enabled === true ? mountFaultFeedback(ctx, { directory }) : undefined;
   ctx.inject(['connection', 'workspaceRegistry'], child => mountWeb(child, { directory, reportFault }));
   // Keep the owner route present even while optional credential composition is

@@ -1,3 +1,4 @@
+import { SessionDataProvider, enterSession } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -124,8 +125,9 @@ for (const confirmed of [true, false]) test(`local external Worker stop ${confir
 // Keep execution/transcript controls local while composing the real upstream role services.
 async function installExecutionRoleHost(t, ctx) {
   const host = new Context();
+  await host.plugin(SessionDataProvider);
   t.after(() => host.fiber.dispose());
-  for (const name of ['session', 'session-projection', 'system-prompt', 'tools', 'agent'])
+  for (const name of ['session-store', 'session-projection', 'system-prompt', 'tools', 'agent'])
     await host.plugin((await loadHost(`@deepseek-ai/dsh-${name}`)).default);
   await host.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   await installRoleHost(host);
@@ -138,7 +140,7 @@ async function installExecutionRoleHost(t, ctx) {
     t.after(() => scope.dispose());
     const snapshotEvents = agent.session?.snapshotEvents;
     agent.id ??= input.sessionId;
-    agent.session = host.sessions.create(agent.id, { meta: input.meta });
+    agent.session = enterSession(host, agent.id, { meta: input.meta });
     if (snapshotEvents) agent.session.snapshotEvents = snapshotEvents;
     agent.model ??= { current: () => null, select() {} };
     fixture.tools.getAll = value => host.get('tools').getAll(value);

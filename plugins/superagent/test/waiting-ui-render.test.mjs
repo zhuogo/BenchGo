@@ -39,6 +39,7 @@ async function fixture() {
           if(control.state==='loading') return new Promise(()=>{});
           if(control.state==='error'||control.fail) throw Error('测试连接暂不可用');
           if(name==='tasks') return {tasks:control.state==='empty'?[]:[task]};
+          if(name==='groupTasks') return {hosts:[]};
           if(name==='goalList') return {goals:[]};
           if(name==='state') return {config:{revision:1}};
           if(name==='taskResume') return control.blocked ? {queued:false,code:'MANDATE_REVOKED'} : {queued:true};
@@ -70,6 +71,7 @@ async function fixture() {
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
     alias: { react: dirname(webRequire.resolve('react/package.json')), 'react-dom': dirname(webRequire.resolve('react-dom/package.json')),
       '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
+      '@deepseek-ai/dsh-client-ui-primitives/client': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
       '@deepseek-ai/dsh-util-workspace-path': join(root, 'deepseek-harness/packages/util/workspace-path/src/index.ts') },
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text', '.woff2': 'dataurl', '.woff': 'dataurl', '.ttf': 'dataurl' },
     plugins: [sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent',
@@ -180,7 +182,7 @@ test('real waiting controls and chat/task connection states remain actionable an
     }
     assert.equal((await calls()).some(([name]) => name === 'taskAnswer'), false, 'switching tabs never submits an answer');
     await scenario('chat', 'schedule');
-    await page.getByLabel('主助手对话', { exact: true }).waitFor();
+    await page.getByLabel('BOT 对话', { exact: true }).waitFor();
     assert.equal(await page.getByText('系统定时记录', { exact: true }).count(), 0);
     assert.equal(await page.getByLabel('定时任务状态', { exact: true }).count(), 0);
     await scenario('chat', 'home', { attentions: [question] });
@@ -215,7 +217,7 @@ test('real waiting controls and chat/task connection states remain actionable an
       if (state === 'empty') {
         await page.getByText('暂无任务', { exact: true }).waitFor();
         assert.equal(await button('添加目标').count(), 0);
-        await page.getByText('在 SuperAgent 对话中交办任务。完成的任务会保留在当前列表。', { exact: true }).waitFor();
+        await page.getByText('在协作对话中交办任务。完成的任务会保留在当前列表。', { exact: true }).waitFor();
       }
       if (state === 'error') {
         await page.getByRole('alert').waitFor();

@@ -1,3 +1,4 @@
+import { SessionDataProvider, enterSession } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -24,18 +25,19 @@ test('official Session projection publishes the minimal Voice summary for live a
   const upstream = createRequire(new URL('../../../deepseek-harness/packages/core/agent-loop/package.json', import.meta.url));
   const load = async name => import(pathToFileURL(upstream.resolve(name)).href);
   const { Context } = await load('@deepseek-ai/cordis');
-  const { default: Sessions, appendPluginRecord } = await load('@deepseek-ai/dsh-session');
+  const { default: Sessions, appendPluginRecord } = await load('@deepseek-ai/dsh-session-store');
   const { default: Projections } = await load('@deepseek-ai/dsh-session-projection');
   const ctx = new Context(); t.after(() => ctx.fiber.dispose());
+  await ctx.plugin(SessionDataProvider);
   await ctx.plugin(Sessions); await ctx.plugin(Projections);
-  const legacy = ctx.sessions.create();
+  const legacy = enterSession(ctx);
   appendPluginRecord(legacy, 'plugin:benchgo-plugin/voice-conversation', { kind: 'user', callId: 'old', requestId: 'r', text: 'keep private' });
   await registerVoiceSessionProjection(ctx);
   assert.ok(ctx.sessionProjections.summaryKeys().has(voiceSessionProjectionKey));
   assert.equal(ctx.sessionProjections.summaryKeys().has('sessionListMetadata'), false);
   const prior = ctx.sessionProjections.snapshot(legacy, ctx.sessionProjections.summaryKeys()).values.benchgoVoice;
   assert.equal(prior.used, true); assert.equal(typeof prior.lastActivityAt, 'number');
-  const current = ctx.sessions.create();
+  const current = enterSession(ctx);
   assert.equal(ctx.sessionProjections.snapshot(current).values.benchgoVoice, null);
   appendPluginRecord(current, 'plugin:benchgo-plugin/voice-conversation', { kind: 'call-start', callId: 'new', requestId: 'new', mode: 'native', startedAt: Date.now() });
   const value = ctx.sessionProjections.snapshot(current, ctx.sessionProjections.summaryKeys()).values.benchgoVoice;

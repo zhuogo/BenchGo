@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { existsSync, realpathSync } from 'node:fs';
@@ -11,15 +12,16 @@ const load = (directory, name) => import(pathToFileURL(createRequire(join(offici
 export { load as loadWatchdogPackage };
 const { Context } = await load('core/agent-loop', '@deepseek-ai/cordis');
 const { default: LlmRuntime, LlmAdapter } = await load('core/agent-loop', '@deepseek-ai/dsh-llm');
-const core = await Promise.all(['session', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop'].map(name => load('core/agent-loop', `@deepseek-ai/dsh-${name}`)));
+const core = await Promise.all(['session-store', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop'].map(name => load('core/agent-loop', `@deepseek-ai/dsh-${name}`)));
 
 /** Real official Schedule, JSON storage, Agent inbox and JSONL; no external model or shell. */
 export async function createWatchdogHost({ directory, sessionId = 'watchdog-schedule-fixture' }) {
   const ctx = new Context();
   const requests = [];
   const deliveries = [];
+  await ctx.plugin(SessionDataProvider);
   await ctx.plugin(LlmRuntime);
-  for (let index = 0; index < core.length; index++) await ctx.plugin(core[index].default, index === core.length - 1 ? { agents: [] } : undefined);
+  for (let index = 0; index < core.length; index++) await ctx.plugin(core[index].default);
   await ctx.plugin(await load('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   await ctx.plugin(await load('session/session-persistence-jsonl', '@deepseek-ai/dsh-session-persistence-jsonl'), { root: join(directory, 'sessions'), compression: 'none' });
   await ctx.plugin((await load('storage/storage', '@deepseek-ai/dsh-storage')).default);

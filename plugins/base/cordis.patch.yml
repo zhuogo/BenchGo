@@ -30,3 +30,11 @@
       name: 'benchgo-plugin/voice-plugin'
     - id: commander-link
       name: 'benchgo-plugin/link-plugin'
+    - id: browser-use
+      name: '@deepseek-ai/dsh-browser-use'
+    - id: browser-use-playwright-mcp
+      name: '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp'
+      disabled: true
+      config:
+        mode: launch
+        headless: true

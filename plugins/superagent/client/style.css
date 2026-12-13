@@ -81,6 +81,98 @@
 @media(hover:none){.ba-assistant-section .cmd-session-row[data-integration] .ba-thread-copy{padding-right:28px}.ba-assistant-section .cmd-session-row[data-integration]:is(:hover,:focus-within) .ba-thread-meta{visibility:visible}}
 @media(pointer:coarse){.ba-assistant-section .ba-integration-toggle,.ba-assistant-section .ba-integration-toolbar button{min-height:44px}.ba-assistant-section .cmd-session-row[data-integration] .ba-thread-copy{padding-right:46px}}
 @media(pointer:coarse){.ba-sidebar-tabs .bg-segments.bg-segments button{height:40px;min-height:40px}.ba-assistant-section .ba-sidebar-toolbar .cmd-section-toggle{width:40px;min-width:40px;height:40px;min-height:40px}}
+.ba-collaboration {
+  --ba-sidebar-line: color-mix(in srgb, var(--cmd-text) 10%, transparent);
+  --ba-sidebar-muted: var(--dsw-alias-label-secondary, #696969);
+  min-width: 0;
+}
+.ba-studio.ba-bot-resources { display: flex; }
+.ba-bot-resources > .ba-studio-body { flex: 1; min-width: 0; }
+.ba-bot-row, .ba-bot-communication-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+}
+.ba-bot-row { position: relative; margin: 2px 0; }
+.ba-group-bot-transcript { flex: 1; min-height: 0; overflow: auto; }
+.ba-group-bot-composer { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px; }
+.ba-group-bot-composer > p { width: 100%; }
+.ba-group-bot-composer textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 160px;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--ba-border);
+  border-radius: 8px;
+  background: var(--ba-surface);
+  color: inherit;
+  font: inherit;
+}
+.ba-bot-row .ba-card.ba-card {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 48px;
+  padding-block: 6px;
+  padding-inline: 8px 40px;
+  border-radius: 8px;
+}
+.ba-bot-row .ba-card[aria-current="page"] { background: var(--cmd-hover); }
+@media (prefers-reduced-motion: no-preference) {
+  .ba-bot-row .ba-card .benchgo-pet-avatar { transition: transform 150ms cubic-bezier(.23, 1, .32, 1); }
+  .ba-bot-row .ba-card:active:not(:focus-visible) .benchgo-pet-avatar { transform: translateY(-2px) scale(1.06); }
+}
+.ba-collaboration .ba-bot-icon {
+  position: absolute;
+  inset-inline-end: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--ba-sidebar-muted);
+}
+.ba-bot-row > .ba-bot-icon { width: 32px; height: 32px; }
+.ba-collaboration .ba-bot-icon[aria-expanded="true"] {
+  color: var(--cmd-text);
+  background: var(--cmd-hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ba-bot-row:not(:hover, :focus-within) .ba-bot-icon:not([aria-expanded="true"]) { opacity: 0; }
+}
+.ba-bot-communications {
+  margin: 2px 2px 8px 18px;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--ba-sidebar-line);
+}
+.ba-bot-communication-row .cmd-session { flex: 1; min-width: 0; }
+.ba-bot-communication-row .cmd-session > .ba-bot-channel-icon { flex: none; }
+.ba-bot-communications-actions { display: flex; flex-wrap: wrap; gap: 2px; }
+.ba-collaboration .ba-bot-communications-actions > button { min-height: 28px; padding: 4px 6px; font-size: 12px; }
+.ba-sidebar-state { padding: 8px 4px; text-align: center; }
+.ba-sidebar-state .ba-resource-state {
+  min-height: 0;
+  width: 100%;
+  gap: 6px;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+}
+.ba-sidebar-state .ba-resource-state-icon { width: 26px; height: 26px; background: transparent; }
+.ba-sidebar-state .ba-resource-state-icon svg { width: 20px; height: 20px; }
+.ba-sidebar-state .ba-resource-state > strong { font-size: 12px; }
+.ba-sidebar-state .ba-resource-state > p { overflow-wrap: anywhere; font-size: 12px; }
+@media (pointer: coarse) {
+  .ba-collaboration .ba-bot-icon { width: 40px; height: 44px; }
+  .ba-bot-row .ba-card.ba-card { padding-inline-end: 46px; }
+  .ba-bot-communication-row .cmd-session,
+  .ba-collaboration .ba-bot-communications-actions > button { min-height: 44px; }
+}
 .ba-official-conversation[data-assistant-chat] [class*="composerSeat"]{margin-top:auto;visibility:visible!important}
 
 /* Keep Router's composer clear of the bottom edge, including sidebar entry. */

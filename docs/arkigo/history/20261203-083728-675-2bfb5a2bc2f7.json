@@ -1,0 +1,250 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T08:37:28.675Z",
+  "by": "codex",
+  "reason": "修复媒体模型目录乱码，记录首条消息的精确选模及定向验收",
+  "base": "a8bf11c2cc27",
+  "result": "2bfb5a2bc2f7",
+  "changes": [
+    {
+      "op": "update",
+      "id": "models.generate.catalog-latency",
+      "fields": [
+        "body.constraint",
+        "implementation.evidence",
+        "implementation.note",
+        "sources",
+        "summary",
+        "title"
+      ],
+      "before": {
+        "id": "models.generate.catalog-latency",
+        "type": "rule",
+        "title": "???????????",
+        "summary": "????????????????????????????????",
+        "parent": "models.generate",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "???????????????????????????????????????????????????????????????????? ID ?????"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 ????"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-30T02:52:38.817Z",
+              "hash": "f243ee7d05e99672ae1c8649518abc88ca028002a2c167c7a8a132952fad8cdf",
+              "path": "plugins/base/src/model-providers.mjs",
+              "symbol": "createModelProviders"
+            },
+            {
+              "checkedAt": "2026-11-30T02:52:38.817Z",
+              "hash": "dd4ffe23ace544d64485f8a5c35708dee60914fc2d065435ada166af0bcf1bd3",
+              "path": "plugins/media/client/index.jsx",
+              "symbol": "MediaSettings"
+            },
+            {
+              "checkedAt": "2026-11-30T02:52:38.817Z",
+              "hash": "d6a394257ad5347a6bbac7356ec64f60810e0d10238cf932100de623293f2b8a",
+              "path": "plugins/media/src/web.mjs",
+              "symbol": "createVoiceHandlers"
+            }
+          ],
+          "note": "??????????????????????????????????? 30 ??????????????????????????????????????",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.generate.catalog-latency-check",
+      "fields": [
+        "body.given",
+        "body.then",
+        "body.when",
+        "sources",
+        "summary",
+        "title",
+        "verification.checkedAt",
+        "verification.evidence",
+        "verification.note"
+      ],
+      "before": {
+        "id": "models.generate.catalog-latency-check",
+        "type": "acceptance",
+        "title": "?????????????",
+        "summary": "????????????????????????????",
+        "parent": "models.generate",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "?????????????",
+            "????????????"
+          ],
+          "then": [
+            "????????????",
+            "???????????????????",
+            "????????????? ID????????"
+          ],
+          "when": "?? @????????????????"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-30 ????"
+          }
+        ],
+        "verification": {
+          "checkedAt": "2026-11-30T02:52:38.817Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/base/test/model-providers.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/media/test/settings-browser.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/media/test/conversation-model.test.mjs"
+            }
+          ],
+          "note": "????????????????????????????????????????????????????? @ ?????????????? ID ?????????????????????????????????????????????????????",
+          "status": "passed"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.generate.chat-reference",
+      "fields": [
+        "body.constraint",
+        "implementation.evidence",
+        "implementation.note",
+        "sources"
+      ],
+      "before": {
+        "id": "models.generate.chat-reference",
+        "type": "rule",
+        "title": "聊天引用媒体模型",
+        "summary": "输入 @ 可以选择当前工作台支持的媒体生成模型。",
+        "parent": "models.generate",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "???????????????????????????????????????????????????????????????????????????????"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户要求"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-30T02:52:38.817Z",
+              "hash": "9d47d94a0acffdbb4126bc27ecb57e514a2db4a10c590e9b4b01d810832b84d6",
+              "path": "plugins/media/client/model-references.jsx",
+              "symbol": "mountMediaModelReferences"
+            },
+            {
+              "checkedAt": "2026-11-30T02:52:38.817Z",
+              "hash": "c4c6998639e43f58813edb1611ef2000795dfc9780a529b60c9d9a653e436827",
+              "path": "plugins/media/src/generation.mjs",
+              "symbol": "listModels"
+            },
+            {
+              "checkedAt": "2026-11-30T02:52:38.817Z",
+              "hash": "788cedffec6d00bf699c17b389df3049868ba168baefca5c1da7e2b0f8bf365c",
+              "path": "plugins/media/src/model-reference-stream.mjs",
+              "symbol": "mountMediaReferenceStream"
+            },
+            {
+              "checkedAt": "2026-11-30T02:52:38.817Z",
+              "hash": "0ee85b59206e28f9cd8b7383996f269f45dabcd10a776e9bacc6fb0c19bc332b",
+              "path": "plugins/media/src/generation-tools.mjs",
+              "symbol": "mediaToolDefinitions"
+            }
+          ],
+          "note": "?????????????????????????????????? ID ????????????",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.generate.chat-reference-check",
+      "fields": [
+        "verification.checkedAt",
+        "verification.note"
+      ],
+      "before": {
+        "id": "models.generate.chat-reference-check",
+        "type": "acceptance",
+        "title": "验证媒体模型引用的精确路由",
+        "summary": "生成工具收到原始供应商和模型 ID。",
+        "parent": "models.generate",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "生成消息含显式选中的媒体模型。"
+          ],
+          "then": [
+            "生成工具收到原始供应商和模型 ID。",
+            "引用位于网页引文中时，仍作为上下文。",
+            "接收工具回执后无需再次生成。"
+          ],
+          "when": "发送带内联标签的生成请求。"
+        },
+        "verification": {
+          "checkedAt": "2026-11-30T02:52:38.817Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/media/test/generation-integration.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/media/test/settings-browser.test.mjs"
+            }
+          ],
+          "note": "generation-integration ?????????????????????????????????????????? ID?",
+          "status": "passed"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "models.select.exact-route"
+    },
+    {
+      "op": "add",
+      "id": "models.select.exact-route-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.select",
+        "to": "models.select.exact-route",
+        "type": "governed_by"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "models.select.exact-route-check",
+        "to": "models.select.exact-route",
+        "type": "verifies"
+      }
+    }
+  ]
+}

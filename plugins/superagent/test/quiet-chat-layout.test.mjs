@@ -406,13 +406,13 @@ test('stream growth follows smoothly and yields immediately to reading or reduce
   } finally {await browser.close();}
 });
 
-test('token updates keep history controls cached and leave no global text paints or animation loop', { skip: !executablePath && 'Chromium/Edge is required' }, async () => {
+test('token updates keep history controls cached and leave no global text paints or animation loop', { skip: !executablePath && 'Chromium/Edge is required' }, async t => {
   const html=await fixture(), browser=await chromium.launch({headless:true,executablePath});
   try {
     const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'no-preference'}), errors=[];
     page.on('pageerror',error=>errors.push(error.message));
     await page.setContent(html);
-    for(const count of [200,600]) {
+    for(const count of [200,600,1500]) {
       const evidence=await page.evaluate(async count=>{
         window.preparePerformance(count);window.renderPerformance(0);
         await document.fonts.ready;await new Promise(requestAnimationFrame);
@@ -446,6 +446,8 @@ test('token updates keep history controls cached and leave no global text paints
       assert(evidence.sameParagraph,'history retains its actual Markdown nodes');
       assert.equal(evidence.highlights,0);assert.equal(evidence.paintStyles,0);
       assert.equal(evidence.pending,0);assert.equal(evidence.requested,evidence.requestsAfterInput,'idle chat schedules no continuing JavaScript animation');
+      const sorted = [...evidence.samples].sort((a, b) => a - b);
+      t.diagnostic(`${count} history rows: synchronous render P95 ${sorted[Math.ceil(sorted.length * .95) - 1].toFixed(1)} ms`);
       if(captureDir){await mkdir(captureDir,{recursive:true});await writeFile(join(captureDir,`token-performance-${count}.json`),JSON.stringify(evidence,null,2));}
     }
     await page.evaluate(()=>window.renderScenario('empty'));
@@ -496,7 +498,7 @@ test('Router natural chat excludes execution metadata, deduplicates delivery and
       await page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme',dark),dark);
       for (const state of ['state-error','state-reported','router-delivered','send-error']) {
         await page.evaluate(state => window.renderScenario(state),state);
-        await page.getByLabel('主助手对话',{exact:true}).waitFor();
+        await page.getByLabel('BOT 对话',{exact:true}).waitFor();
         assert.equal(await page.getByText('系统状态',{exact:true}).count(),0);
         assert.equal(await page.getByRole('button',{name:'查看执行会话',exact:true}).count(),0);
         if (state==='state-error') {
@@ -555,6 +557,8 @@ async function fixture() {
       installIconSprite({effect:fn=>fn(),on(){}},undefined);
       const root = createRoot(document.getElementById('root'));
       const performanceSession={running:true};
+      const performanceNodes=[{kind:'user',messageId:'human',seq:10000,source:{kind:'user'}}];
+      const performanceTurns=new Map([[2,{turn:2,start:{seq:9999}}]]);
       window.preparePerformance=count=>{
         window.performanceHistory={sessionId:'performance',activeReply:{turn:2,requestId:'human'},messages:Array.from({length:count},(_,i)=>({
           id:'history-'+i,role:i%2?'assistant':'user',kind:i%2?'final':undefined,seq:i,
@@ -564,7 +568,7 @@ async function fixture() {
       };
       window.renderPerformance=index=>{
         const home={sessionId:'performance',threadId:'main',assistantName:'BenchGo',history:window.performanceHistory};
-        const chat={legacy:{nodes:[{kind:'user',messageId:'human',seq:10000,source:{kind:'user'}}],turnEnds:new Map(),partial:{turn:2,step:1,blocks:[{kind:'text',text:'流式新增正文：'+'此处新增一段文本。'.repeat(index+1)}]}},timeline:{turnOrder:[2],turns:new Map([[2,{turn:2,start:{seq:9999}}]])}};
+        const chat={legacy:{nodes:performanceNodes,turnEnds:new Map(),partial:{turn:2,step:1,blocks:[{kind:'text',text:'流式新增正文：'+'此处新增一段文本。'.repeat(index+1)}]}},timeline:{turnOrder:[2],turns:performanceTurns}};
         flushSync(()=>root.render(<div className="ba-root ba-official-conversation" data-assistant-chat=""><div className="ba-chat-viewport"><div className="ba-chat-feed" data-assistant-scroll=""><QuietChat home={home} session={performanceSession} chat={chat}/></div></div></div>));
       };
       window.renderActionRevision=revision=>{
@@ -700,6 +704,7 @@ async function fixture() {
     alias: {
       react: dirname(webRequire.resolve('react/package.json')), 'react-dom': dirname(webRequire.resolve('react-dom/package.json')),
       '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
+      '@deepseek-ai/dsh-client-ui-primitives/client': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
     },
     loader: { '.css':'text', '.module.css':'local-css', '.svg':'text', '.woff2':'dataurl', '.woff':'dataurl', '.ttf':'dataurl' },
     plugins: [sharedUiStyles()], define: {'process.env.NODE_ENV':'"production"'}, logLevel:'silent',

@@ -11,7 +11,7 @@ import { sharedUiStyles } from '../scripts/shared-ui.mjs';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const require = createRequire(new URL('../../../deepseek-harness/apps/web/package.json', import.meta.url));
 const { chromium } = require('playwright');
-const executablePath = [chromium.executablePath(), 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
+const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH || [chromium.executablePath(), 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
 
 test('shared bubbles and confirmations preserve anchors, cancel safely and fit narrow screens', { skip: !executablePath }, async () => {
   const result = await build({ stdin: { loader: 'jsx', resolveDir: root, contents: `

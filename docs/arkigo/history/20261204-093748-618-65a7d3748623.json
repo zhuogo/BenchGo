@@ -1,0 +1,305 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-04T09:37:48.618Z",
+  "by": "codex",
+  "reason": "记录组内工单原宿主接线并移除历史离线迁移说明",
+  "base": "6e167916a054",
+  "result": "65a7d3748623",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.contract",
+      "fields": [
+        "notes",
+        "sources"
+      ],
+      "before": {
+        "id": "assistant.contract",
+        "type": "interface",
+        "title": "SuperAgent 持久化与服务契约",
+        "summary": "assistant.db · ledger.db · 官方 Session · Markdown",
+        "parent": "assistant",
+        "group": "状态与服务",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "auth": "按已授权调用方和本地、配对设备的能力边界核验。",
+          "kind": "http",
+          "signature": "公共 HTTP 路由与领域记录见服务契约及 plugins/base/openapi.json"
+        },
+        "notes": [
+          {
+            "text": "三个自我迭代数据面：Markdown 保存权威事实与档案（按日详细事实、短总纲、对象视图、Dreams）；assistant.db 保存版本/journal、bank 分类与索引、统一维护队列/增量水位、技能及想法候选；官方 Session/ledger.db 保留各自原文证据。任务与投递仍由原控制面保存，不复制对话全文。 任务展示版本、有有效期的冻结预览与正式回执位于同一 assistant.db；提交核对权威任务与执行版本，回收仅作用于过期未消费预览。 跨设备存储：A 完整保存这张业务 Task 的领域账与交付账，B 仅保存独立执行实例、官方会话/日志/产物、输入应用版本、回执和事件水位。两端保存不同职责的事实，不在 B 建第二份 Task，也不用可淘汰的引用元数据充当 A 的工单历史。",
+            "title": "接口职责",
+            "type": "text"
+          },
+          {
+            "columns": [
+              "方向",
+              "内容"
+            ],
+            "rows": [
+              [
+                "输入",
+                "任务与运行变化、业务原文、档案修改"
+              ],
+              [
+                "输出",
+                "可恢复的任务、结果、投递与档案记录"
+              ]
+            ],
+            "title": "职责与交互",
+            "type": "table"
+          },
+          {
+            "text": "assistant.db 当前仍由多个模块各自打开独立连接；默认数据根为 ~/.benchgo/assistant/。A 唯一业务账与 B 独立 executions/executions.db 已接线。离线归属迁移 CLI 六项测试通过，但未操作真实 A/B 权威库；旧在途或未知执行保留 blocker，不自动收编或重跑。B 独立业务任务与原始会话/产物保留。",
+            "title": "边界",
+            "type": "text"
+          }
+        ],
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/服务契约.md"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/orchestration-store.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/task-cleanup-store.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/runtime-store.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/ledger.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/store.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/harness/src/remote-execution-store.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/legacy-ownership-transfer.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "scripts/migrate-remote-task-ownership.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/test/legacy-ownership-transfer.test.mjs"
+          },
+          {
+            "kind": "doc",
+            "ref": "Git 333e54237367 · docs/06-superagent/架构.html",
+            "symbol": "存储"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.group-task-directory",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "assistant.group-task-directory",
+        "type": "module",
+        "title": "设备组工单",
+        "summary": "组内统一看工单，按来源宿主和工单标识定位管理与回执。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "boundaries": [
+            "由原宿主持有工单，组内按需读摘要和详情；执行由资源设备提供。"
+          ],
+          "responsibilities": [
+            "在同一个工作台查看组内工单，打开目标设备的执行并回到原会话。",
+            "按实际阶段说明待上线、拒收、执行失败和会话打开失败。"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-04 用户确认协作、设备组和开发范围。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.remote",
+      "fields": [
+        "notes"
+      ],
+      "before": {
+        "id": "assistant.remote",
+        "type": "flow",
+        "title": "A 持有工单，B 执行并回传",
+        "summary": "A 冻结执行身份和路线，B 的 benchgoExecution 运行 Worker，A 按事件水位接续。",
+        "parent": "assistant",
+        "group": "对话与委派",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "ends": [
+            "close"
+          ],
+          "start": "choose",
+          "steps": [
+            {
+              "action": "A 按 `deviceId` 与 `projectId` 通过 [[link.resources]] 查询执行目录，根据 B 公布的项目、Harness、供应商和模型确定组合。",
+              "failure": "能力、模型或目标身份缺失时报告阻断原因。",
+              "id": "choose",
+              "title": "探测 B 的实际能力"
+            },
+            {
+              "action": "持久保存原任务、要求、目标身份、Assignment / Run / fence、模型路线和 submit 请求。",
+              "id": "save",
+              "title": "写入 A 唯一工单与固定提交"
+            },
+            {
+              "action": "Link v2 核对授权。B 的 `benchgoExecution` 核验目标、项目、原生能力和本机凭据，记录执行实例及回执。",
+              "failure": "回执未知时按原执行身份查询，只有认证目标确认缺失才重投原冻结请求。",
+              "id": "submit",
+              "title": "B 核验提交与本机资源"
+            },
+            {
+              "action": "B 使用官方 Agent 或 Commander 运行支持的原生 Agent。原始会话、凭据与产物留在 B。",
+              "failure": "B 保留未确认事件；A 断线后原授权内的已接受运行可继续。",
+              "id": "execute",
+              "title": "B 建立或续接执行会话"
+            },
+            {
+              "action": "A 校验身份和事件序号，持久应用事实及水位再确认。归档变化核验当前执行和要求版本，先持久化事实后推进游标。控制、补充及问题回复须 B 确认。",
+              "failure": "事件断档、离线或控制未知时保留待核实状态，禁止推测远端已停止。",
+              "id": "reconcile",
+              "title": "A 逐页核对执行事实"
+            },
+            {
+              "action": "A 通过原 Router 交付匹配结果。可查看 B 的会话并返回 A 工单，任务输入仍由 A 受理。官方 Worker 的产物从原回复或任务详情经原 Link 会话预览或下载。",
+              "id": "close",
+              "title": "让 A 更新任务并交付"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "choose",
+              "to": "save"
+            },
+            {
+              "from": "save",
+              "to": "submit"
+            },
+            {
+              "from": "submit",
+              "to": "execute"
+            },
+            {
+              "from": "execute",
+              "to": "reconcile"
+            },
+            {
+              "from": "reconcile",
+              "to": "close"
+            }
+          ],
+          "trigger": "A 接受项目任务，项目属于另一个已配对且可执行的设备 B。"
+        },
+        "notes": [
+          {
+            "text": "Link v2 每次接受一个冻结的执行组合。外部 Worker 产物预览与下载、远端执行会话直接输入和二级子代理委派待接入。物理双机和供应商按专项验收。",
+            "tone": "warn",
+            "type": "callout"
+          },
+          {
+            "columns": [
+              "场景",
+              "路径"
+            ],
+            "rows": [
+              [
+                "已接线：A 工单，B 独立执行",
+                "A 选择 B 公开的一个执行组合并冻结，B 使用本机项目和凭据。官方 Harness、Codex 和 Claude Code 共用 Link v2。"
+              ],
+              [
+                "已接线：统一控制、应用回执和回流",
+                "A 原 taskId 接收补充、问题答复和停止，B 返回同一 executionId 的连续事件与应用/退出事实。确认暂停后沿原 session 恢复，uncertain 只核实；结果回 A 原 Task/inbox。旧运行链已删除，离线迁移 CLI 已测试但未操作真实库。"
+              ]
+            ],
+            "title": "典型场景",
+            "type": "table"
+          }
+        ],
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/任务与执行.md",
+            "symbol": "跨设备任务"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/模型与上下文.md",
+            "symbol": "跨设备模型归属"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/跨设备协作.md",
+            "symbol": "定向命令、执行事实与恢复"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/结果与交付.md"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "788f629d5f0214b4ec0f6b015c049433f229dd2ec40c4fe42c0eb360d8b09b64",
+              "path": "plugins/superagent/src/remote-assignment-executor.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "b8af8e4bfbd559c99035e21447505adc02ff6f7fcbe70d65f5b1ebebe63a7d0a",
+              "path": "plugins/superagent/src/worker-archive.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "4ccb73f395a3f37e6599c0cf4f28cd0c40fef69169f740e733ef4c7875657f13",
+              "path": "plugins/harness/src/remote-execution.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "f7898dd9470990168c555c21f19e348cc83972f5115df2ce5c2a34a486a08230",
+              "path": "plugins/link/src/devices/routes.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "fe3ad75609b55dfa7dd708645e2ba6e6aab142eb6b81a66eafc997e5e6ad42a8",
+              "path": "plugins/superagent/client/execution-session-navigation.mjs",
+              "symbol": "openRemoteExecutionFile"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "c2fffa7636a5b7d25390fc38b4724f58209c2ecbd4cc4a5bd4ea0f92ebb6442c",
+              "path": "plugins/superagent/client/reply-file-navigation.mjs"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    }
+  ]
+}

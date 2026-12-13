@@ -64,7 +64,7 @@ test('confirmed restart waits for the target version before reloading', async t 
   assert.match(root.body.children[1].firstChild.textContent, /正在重启/);
   await tick(5_000);
   await tick(5_000);
-  assert.match(root.body.children[1].firstChild.textContent, /等待总助手/);
+  assert.match(root.body.children[1].firstChild.textContent, /等待协作服务/);
   assert.equal(reload.mock.callCount(), 0);
   await tick(5_000);
   assert.equal(reload.mock.callCount(), 1);

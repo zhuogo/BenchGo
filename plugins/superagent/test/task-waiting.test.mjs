@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { taskWaiting, taskExecutionNotice } from '../client/task-state.mjs';
+import { remoteExecutionStatus, taskWaiting, taskExecutionNotice } from '../client/task-state.mjs';
 import { executionStatusText } from '../src/task-lifecycle.mjs';
 
 const task = { id: 'original', status: 'waiting', instructionRevision: 2, resultVersion: 3,
@@ -143,4 +143,23 @@ test('configuration blockers display their cause without an ineffective manual c
   const waiting = taskWaiting({ ...task, continuationWait: { stage: 'scheduling', code: 'WORKER_MODEL_ROUTE', sourceResultVersion: 3, reason: '请配置可用的 Worker 模型。' } });
   assert.match(waiting.reason, /Worker/);
   assert.deepEqual(waiting.actions.map(action => action.kind), ['refresh']);
+});
+
+test('remote execution notices retain the peer reason and distinguish live, saved and refused phases', () => {
+  const binding = { remote: true, deviceName: 'Mac', observedAt: '2026-11-12T04:00:00Z' };
+  const submitted = remoteExecutionStatus({ ...binding, phase: 'submitted', observed: true });
+  assert.equal(submitted.label, '目标设备已收件');
+  assert.equal(submitted.lastKnown, false);
+  const offline = { ...binding, phase: 'running', observed: false, reason: '回执待同步：连接超时' };
+  assert.equal(remoteExecutionStatus(offline).lastKnown, true);
+  const uncertain = taskWaiting({ ...task, executionSession: offline, execution: {
+    uncertainty: { reasonCode: 'remote-observation-unavailable', reason: '远端执行状态待核实' },
+  } });
+  assert.equal(uncertain.reason, 'Mac · 回执待同步：连接超时');
+  assert.deepEqual(uncertain.actions.map(({ kind }) => kind), ['refresh']);
+  const refused = { ...binding, phase: 'failed', code: 'REMOTE_SUBMIT_REFUSED', reason: '目标设备拒绝了这次派发：模型不可用' };
+  assert.equal(remoteExecutionStatus(refused).label, '派发被拒收');
+  const failed = taskWaiting({ ...task, executionSession: refused, continuationWait: { code: 'EXECUTION_FAILED', sourceResultVersion: 3 } });
+  assert.match(failed.reason, /Mac · 目标设备拒绝了这次派发：模型不可用/);
+  assert(!failed.actions.some(({ kind }) => kind === 'resume'));
 });

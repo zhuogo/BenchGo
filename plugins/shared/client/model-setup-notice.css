@@ -17,6 +17,21 @@
   line-height: 1.45;
 }
 
+.bg-model-setup[data-model-setup-dock] {
+  width: calc(.88 * min(var(--dsh-composer-card-max-width, 952px), 100% - 2 * var(--dsh-composer-side-clearance, 16px)));
+  --bg-model-setup-line: #b9a36e;
+  --bg-model-setup-background: #f5eabf;
+  --bg-model-setup-ink: #463921;
+  --bg-model-setup-accent: #ac4435;
+}
+
+[data-ds-dark-theme] .bg-model-setup[data-model-setup-dock] {
+  --bg-model-setup-line: #897447;
+  --bg-model-setup-background: #3a3222;
+  --bg-model-setup-ink: #f8e6b2;
+  --bg-model-setup-accent: #f19482;
+}
+
 .bg-model-setup-icon {
   display: grid;
   place-items: center;

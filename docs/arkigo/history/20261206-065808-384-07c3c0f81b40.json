@@ -1,0 +1,81 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-06T06:58:08.384Z",
+  "by": "codex",
+  "reason": "记录已批准的工作台侧栏和活动栏布局",
+  "base": "fd699d987560",
+  "result": "07c3c0f81b40",
+  "changes": [
+    {
+      "op": "add",
+      "id": "workbench.base.sidebar"
+    },
+    {
+      "op": "update",
+      "id": "workbench.base.sidebar-panel-alignment",
+      "fields": [
+        "status"
+      ],
+      "before": {
+        "id": "workbench.base.sidebar-panel-alignment",
+        "type": "rule",
+        "title": "侧栏工具与定时任务对齐",
+        "summary": "工具和定时任务入口的图标与标签在各自按钮内居中。",
+        "parent": "workbench.base",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "桌面和展开抽屉中，空的行尾插槽不占空间，图标和文字整体居中。"
+        },
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-30T12:40:44.176Z",
+              "hash": "f6e591952f4334f53968f2d09f7af24a43043d9d4db661091d6aa67abfd22575",
+              "path": "plugins/base/client/style.css"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.base.sidebar-panel-alignment-check",
+      "fields": [
+        "status"
+      ],
+      "before": {
+        "id": "workbench.base.sidebar-panel-alignment-check",
+        "type": "acceptance",
+        "title": "验证侧栏工具和定时任务居中",
+        "summary": "验证侧栏工具和定时任务居中",
+        "parent": "workbench.base.sidebar-panel-alignment",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "then": [
+            "工具和定时任务的图标与文字居中，收起后图标纵向排列。",
+            "真实行尾徽标仍可见。"
+          ],
+          "when": "展开桌面侧栏或移动抽屉，再检查收起窄栏。"
+        },
+        "verification": {
+          "checkedAt": "2026-11-30T12:40:44.176Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/base/test/sidebar-icons-browser.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/base/test/sidebar-layout-browser.test.mjs"
+            }
+          ],
+          "note": "两项 Chromium 布局回归通过，覆盖官方真实插槽、宽栏、窄栏、移动抽屉和亮暗主题。",
+          "status": "passed"
+        }
+      }
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { SessionDataProvider, enterSession } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -17,9 +18,11 @@ const { createScope } = await loadHost('@deepseek-ai/dsh-scope');
 // Preserve the controlled recovery transcript while composing real upstream role services.
 async function installContinuationRoleHost(t, ctx) {
   const host = new Context();
+  await host.plugin(SessionDataProvider);
   t.after(() => host.fiber.dispose());
-  for (const name of ['session', 'session-projection', 'system-prompt', 'tools', 'agent'])
+  for (const name of ['session-store', 'session-projection', 'system-prompt', 'tools', 'agent'])
     await host.plugin((await loadHost(`@deepseek-ai/dsh-${name}`)).default);
+  await host.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   await installRoleHost(host);
   for (const name of ['agentPresets', 'permissionPresets', 'sandboxPolicy', 'approval']) ctx[name] = host[name];
   ctx.agents.turnBoundaryOf = session => host.agents.turnBoundaryOf(session);
@@ -29,7 +32,7 @@ async function installContinuationRoleHost(t, ctx) {
     t.after(() => scope.dispose());
     const snapshotEvents = agent.session.snapshotEvents;
     agent.id ??= input.resumeSessionId;
-    agent.session = host.sessions.create(agent.id, { meta: input.meta || { cwd: agent.session.header?.cwd } });
+    agent.session = enterSession(host, agent.id, { meta: input.meta || { cwd: agent.session.header?.cwd } });
     agent.session.snapshotEvents = snapshotEvents;
     agent.model ??= { current: () => null, select() {} };
     fixture.tools.getAll = value => host.get('tools').getAll(value);

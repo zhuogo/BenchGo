@@ -3,13 +3,16 @@ import { useConfirmation } from '../../shared/client/ui/confirmation.jsx';
 import { Disclosure } from '../../shared/client/ui/collapsible.jsx';
 import { Button } from '../../shared/client/ui/button.jsx';
 import { ModelSettings } from './model-settings.jsx';
+import { BotModelSettings } from './bot-model-settings.jsx';
+import modelSettingsCss from './model-settings.css';
 import { retainAssistantSession, assistantBackgroundSessions } from './session-retain.mjs';
-import { identityConfigPatch, validateModelSettings } from './model-settings.mjs';
+import { roleModelConfigPatch, validateModelSettings } from './model-settings.mjs';
 import React, { useCallback, useEffect, useRef, useState, useId, useSyncExternalStore } from 'react';
-import { Tooltip, Modal, Menu, IconPinOutlineMedium, IconPinFillMedium, IconArchiveOutlineMedium, IconArchiveOffOutlineMedium, IconEllipsisOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Menu, Modal, Tooltip, IconPinOutlineMedium, IconPinFillMedium, IconArchiveOutlineMedium, IconArchiveOffOutlineMedium, IconEllipsisOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives';
 import { UIIcon as BaseIcon } from '../../base/client/iconsax.jsx';
 import { BrandLogo } from '../../link/client/brand.jsx';
 import { readJsonResponse } from '../../base/client/http-response.mjs';
+import { openSettingsSection } from '../../base/client/settings-shell.mjs';
 import { perfTrace } from '../../shared/client/perf-trace.mjs';
 import { structuralShare } from './structural-share.mjs';
 import { assistantModelCatalog, pickerCatalog } from '../../base/client/model-catalog.mjs';
@@ -19,7 +22,6 @@ import { routerGo } from '../../base/shared/builtin-providers.mjs';
 import { reasoningLevelLabels } from '../../base/client/model-reasoning-state.mjs';
 import { ModelEffortPicker } from '../../base/client/model-effort-picker.jsx';
 import { ToolBrandIcon } from '../../base/client/tool-brand-icon.jsx';
-import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '../../shared/client/ui/dialog.jsx';
 import css from './style.css';
 import documentsCss from './documents.css';
 import { AssistantCard } from './card.jsx';
@@ -55,28 +57,34 @@ import { VaultSettingsSection } from '../../shared/client/vault-settings.jsx';
 import { ResourceState } from './resource-state.jsx';
 import { NotificationSoundToggle } from './notification-sound.jsx';
 import { mountReplySound } from './notification-sound-runtime.mjs';
+import { GroupBotChat, groupBotKey, groupBotRef, groupBotSessionKey } from './group-bot-chat.jsx';
+import { BotConversationPicker } from './bot-conversation-picker.jsx';
 
-const PANEL = 'benchgo-assistant';
+import { ASSISTANT_PANEL } from '../../base/client/workbench-destination.mjs';
+export { ASSISTANT_PANEL };
+export const PANEL = ASSISTANT_PANEL;
 const documentTabs = { soul: 'SOUL.md', 'identity-document': 'IDENTITY.md' };
-const SIDEBAR_EXPANDED_KEY = 'benchgo.assistant.sidebarExpanded';
-function readAssistantSidebarExpanded() {
-  try { return localStorage.getItem(SIDEBAR_EXPANDED_KEY) === 'true'; } catch { return false; }
-}
-const DEFAULT_NAME = '未命名';
+const botResourceDocuments = ['SOUL.md', 'IDENTITY.md', 'AGENTS.md', 'TOOLS.md'];
 let selectedAssistantThread = 'main';
+let selectedLocalBotId = null;
 let selectedAssistantTab = 'chat';
 let selectedAssistantTask = null;
-let initialPanelSelected = false;
+let selectedConnectionsBot = null;
+let selectedResourceBot = null;
+let selectedGroupBot = null;
 let pendingAssistantPanel = null;
+const botResourceDrafts = new Map();
 function dispatchAssistantEvent(name, detail) {
   const event = () => document.dispatchEvent(new CustomEvent(name, { detail }));
   event();
   queueMicrotask(event);
   setTimeout(event, 0);
 }
-function openAssistantThread(ctx, threadId) {
+function openAssistantThread(ctx, threadId, botId = null) {
   executionSessionNavigation.close();
+  selectedGroupBot = null;
   selectedAssistantThread = threadId || 'main';
+  selectedLocalBotId = botId;
   selectedAssistantTab = 'chat';
   selectedAssistantTask = null;
   ctx.layout.selectPanel(PANEL);
@@ -84,12 +92,33 @@ function openAssistantThread(ctx, threadId) {
 }
 function openAssistantTab(ctx, tab, selection) {
   executionSessionNavigation.close();
+  selectedGroupBot = null;
   selectedAssistantTab = tab;
-  selectedAssistantTask = tab === 'tasks' && typeof selection?.taskId === 'string' ? { taskId: selection.taskId } : null;
+  selectedResourceBot = tab === 'bot-resources' ? selection.bot : null;
+  if (tab === 'connections') selectedConnectionsBot = selection?.bot ?? null;
+  selectedAssistantTask = tab === 'tasks' && typeof selection?.taskId === 'string'
+    ? { taskId: selection.taskId, ...(typeof selection.hostId === 'string' ? { hostId: selection.hostId } : {}) } : null;
   ctx.layout.selectPanel(PANEL);
   dispatchAssistantEvent('benchgo:assistant-tab', tab);
 }
-export function AssistantSidebarEntry({ ctx, showArchived = false }) {
+function openGroupBot(ctx, bot) {
+  executionSessionNavigation.close();
+  selectedGroupBot = bot;
+  ctx.layout.selectPanel(PANEL);
+  dispatchAssistantEvent('benchgo:assistant-group-bot', bot);
+}
+export async function createSidebarBot(ctx) {
+  const bot = await api('createBot');
+  document.dispatchEvent(new Event('benchgo:assistant-changed'));
+  openAssistantThread(ctx, bot.threadId, bot.id);
+}
+
+const SIDEBAR_EXPANDED_KEY = 'benchgo.assistant.sidebarExpanded';
+function readAssistantSidebarExpanded(initial = false) {
+  try { const stored = localStorage.getItem(SIDEBAR_EXPANDED_KEY); return stored == null ? initial : stored === 'true'; } catch { return initial; }
+}
+const DEFAULT_NAME = '未命名';
+export function PersonalSidebarEntry({ ctx, showArchived = false, query = '', workbench = false, onNavigate }) {
   const [confirm, confirmation] = useConfirmation();
   const config = useSyncExternalStore(assistantConfigSync.subscribe, assistantConfigSync.getSnapshot);
   const name = config?.name || DEFAULT_NAME;
@@ -98,7 +127,11 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
   useEffect(() => { setMenu(null); }, [showArchived]);
   const [mainSessionId, setMainSessionId] = useState(null);
   const [loaded, setLoaded] = useState(false), [loadError, setLoadError] = useState(''), [refreshing, setRefreshing] = useState(false);
-  const [assistantExpanded, setAssistantExpanded] = useState(readAssistantSidebarExpanded), [selectedTab, setSelectedTab] = useState(selectedAssistantTab);
+  const [assistantExpanded, setAssistantExpanded] = useState(() => readAssistantSidebarExpanded(workbench)), [selectedTab, setSelectedTab] = useState(selectedAssistantTab);
+  const [botOpen, setBotOpen] = useState(true);
+  const [searchOpen, setSearchOpen] = useState(null);
+  const sectionOpen = query ? searchOpen ?? true : assistantExpanded || (showArchived && !workbench);
+  const showBotBody = !workbench || botOpen || !!query || showArchived;
   const assistantBodyId = useId(), sidebarTabsId = useId(), sidebarBodyId = useId();
   const [sidebarList, setSidebarList] = useState(() => readSidebarList(typeof localStorage === 'undefined' ? null : localStorage));
   const [channels, setChannels] = useState([]), [channelsLoaded, setChannelsLoaded] = useState(false), [channelsError, setChannelsError] = useState('');
@@ -106,7 +139,7 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
   const [integrationExpanded, setIntegrationExpanded] = useState(false);
   const [integrationArchive, setIntegrationArchive] = useState(false);
   const integrationBodyId = useId();
-  const integrationTitlesOpen = imList && assistantExpanded && expanded && integrationExpanded;
+  const integrationTitlesOpen = imList && sectionOpen && expanded && integrationExpanded;
   const listLabel = imList ? 'IM 会话' : '旁聊';
   const selectList = value => {
     setSidebarList(value); setExpanded(true); setMenu(null); setError('');
@@ -116,6 +149,12 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
     const next = !assistantExpanded;
     setAssistantExpanded(next); setMenu(null);
     try { localStorage.setItem(SIDEBAR_EXPANDED_KEY, String(next)); } catch { /* Embedded sessions may not provide storage. */ }
+  };
+  useEffect(() => { if (!query) setSearchOpen(null); }, [query]);
+  const toggleSection = () => {
+    if (!query) { toggleAssistant(); return; }
+    setMenu(null);
+    setSearchOpen(!sectionOpen);
   };
   const statusSource = sessionStatusSource(ctx);
   const statuses = useSyncExternalStore(listener => statusSource?.subscribe(listener) || (() => {}), () => statusSource?.getSnapshot() || EMPTY_STATUSES);
@@ -191,7 +230,10 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
     try {
       const thread = await api('createThread', { title: '新旁聊' });
       const id = thread.thread?.id || thread.id;
-      setExpanded(true); openAssistantThread(ctx, id); document.dispatchEvent(new Event('benchgo:assistant-changed'));
+      if (query) setSearchOpen(true);
+      else if (workbench && !assistantExpanded) toggleAssistant();
+      if (imList) selectList('side');
+      setBotOpen(true); setExpanded(true); onNavigate?.(); openAssistantThread(ctx, id); document.dispatchEvent(new Event('benchgo:assistant-changed'));
     } catch (cause) { setError(cause.message); }
     finally { setCreating(false); }
   };
@@ -207,7 +249,9 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
     }
     if (input.archived && selected === thread.id) openAssistantThread(ctx, 'main');
   });
-  const visible = sidebarThreads(threads, { list: imList ? 'im' : 'side', archived: showArchived, channels });
+  const matchesQuery = (...parts) => !query || parts.filter(Boolean).join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase());
+  const visible = sidebarThreads(threads, { list: imList ? 'im' : 'side', archived: showArchived, channels })
+    .filter(thread => matchesQuery(name, 'BOT', thread.title, thread.source?.channel));
   const integrations = imList ? visible.filter(thread => thread.source.channel === 'api') : [];
   const activeIntegrations = integrations.filter(thread => !thread.integrationArchived);
   const archivedIntegrations = integrations.filter(thread => thread.integrationArchived);
@@ -245,7 +289,7 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
     const updatedAt = session?.updatedAt || thread.createdAt;
     const { hasDate, timeLabel, dateTime, detail } = formatTime(updatedAt);
     return <div className={`cmd-session-row ${showArchived ? 'is-archived' : ''} ${active ? 'is-selected' : ''}`} data-source={fixedSource ? 'im' : 'side'} data-integration={integration || undefined} data-menu-open={menu === thread.id || undefined} key={thread.id}>
-      <Button variant="ghost" type="button" className={`cmd-session ${active ? 'cmd-selected' : ''}`} title={fixedSource ? `${title}，${sourceLabel}` : undefined} aria-label={fixedSource ? `${title}，${sourceLabel}` : undefined} aria-current={active ? 'page' : undefined} onClick={() => { setMenu(null); openAssistantThread(ctx, thread.id); }}><span className="ba-thread-copy">{fixedSource && <ChannelBrandIcon channel={thread.source.channel} available={!integration || channelIsConnected(channel?.status)} size={14} />}<span className="ba-thread-title">{title}</span><span className="ba-thread-meta"><Hint label={hasDate ? `${session?.updatedAt ? '最近活动' : '创建于'} ${detail}` : '时间暂不可用'}><time className="ba-thread-time" dateTime={dateTime}>{timeLabel}</time></Hint>{!fixedSource && <span className="ba-thread-status" data-status={state}><i aria-hidden="true" />{stateLabel}</span>}</span></span></Button>
+      <Button variant="ghost" type="button" className={`cmd-session ${active ? 'cmd-selected' : ''}`} title={fixedSource ? `${title}，${sourceLabel}` : undefined} aria-label={fixedSource ? `${title}，${sourceLabel}` : undefined} aria-current={active ? 'page' : undefined} onClick={() => { setMenu(null); onNavigate?.(); openAssistantThread(ctx, thread.id); }}><span className="ba-thread-copy">{fixedSource && <ChannelBrandIcon channel={thread.source.channel} available={!integration || channelIsConnected(channel?.status)} size={14} />}<span className="ba-thread-title">{title}</span><span className="ba-thread-meta"><Hint label={hasDate ? `${session?.updatedAt ? '最近活动' : '创建于'} ${detail}` : '时间暂不可用'}><time className="ba-thread-time" dateTime={dateTime}>{timeLabel}</time></Hint>{!fixedSource && <span className="ba-thread-status" data-status={state}><i aria-hidden="true" />{stateLabel}</span>}</span></span></Button>
       {integration && <div className="ba-thread-actions"><Hint label={thread.integrationArchived ? '恢复会话' : '归档会话'}>
         <Button variant="ghost" type="button" className="cmd-session-more" disabled={saving}
           aria-label={`${thread.integrationArchived ? '恢复' : '归档'} ${title}`}
@@ -261,7 +305,33 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
       </div>}
     </div>;
   };
-  return <section className="ba-assistant-section" data-collapsed={!showArchived && !assistantExpanded} aria-label={'\u4e2a\u4eba\u52a9\u7406'}>{!showArchived && <div className="ba-card-row"><div className="ba-assistant-heading"><Hint label={mainLabel}><span className="ba-sidebar-main"><AssistantCard avatarSize={32} pet={config?.pet} name={name} action={mainAction} expression={petExpressionForAction(config?.pet, mainAction)} ariaLabel={mainLabel} current={panel.activePanelId === PANEL && selected === 'main' && selectedTab === 'chat'} onOpen={() => { setMenu(null); openAssistantThread(ctx, 'main'); }} /></span></Hint><Hint label="资源"><Button variant="ghost" type="button" className="ba-assistant-resources" aria-label="打开资源" aria-current={panel.activePanelId === PANEL && selectedTab === 'resources' ? 'page' : undefined} onClick={() => { setMenu(null); openAssistantTab(ctx, 'resources'); }}><UIIcon name="cube" size={16} /></Button></Hint><Hint label={assistantExpanded ? '\u6536\u8d77\u52a9\u624b' : '\u5c55\u5f00\u52a9\u624b'}><Button variant="ghost" type="button" className="ba-assistant-toggle" aria-label={assistantExpanded ? '\u6536\u8d77\u52a9\u624b' : '\u5c55\u5f00\u52a9\u624b'} aria-expanded={assistantExpanded} aria-controls={assistantBodyId} onClick={toggleAssistant}><UIIcon name="chevronDown" size={16} /></Button></Hint></div></div>}<div id={assistantBodyId} className="ba-assistant-body" hidden={!showArchived && !assistantExpanded}><div className="cmd-section-title ba-sidebar-toolbar">{!showArchived && <div className="ba-sidebar-tabs"><SegmentedControl options={[{ value: 'side', label: '旁聊' }, { value: 'im', label: 'IM' }]} value={sidebarList} onChange={selectList} label="会话列表" tabIdPrefix={sidebarTabsId} panelId={sidebarTabsId + '-panel'} /></div>}{!showArchived && !imList && <Hint label="新旁聊"><Button variant="ghost" type="button" className="ba-section-add" aria-label="新建旁聊" disabled={creating} onClick={createThread}><UIIcon name="plus" size={16} /></Button></Hint>}<Button variant="ghost" type="button" className="cmd-section-toggle" aria-label={showArchived ? `${expanded ? '收起' : '展开'}已归档旁聊` : `${expanded ? '收起' : '展开'}${listLabel}`} aria-expanded={expanded} aria-controls={sidebarBodyId} onClick={() => { setExpanded(!expanded); setMenu(null); }}>{showArchived && <span>已归档旁聊</span>}<UIIcon name="chevronDown" size={14} /></Button></div><div id={sidebarTabsId + '-panel'} role={showArchived ? undefined : 'tabpanel'} aria-labelledby={showArchived ? undefined : `${sidebarTabsId}-${sidebarList}`}><div id={sidebarBodyId} className="cmd-section-body ba-sidebar-body" data-open={expanded} inert={!expanded}><div className="cmd-section-inner" aria-busy={(listLoading && !listError) || refreshing}>
+  const addThread = <Hint label="新旁聊"><Button variant="ghost" type="button" className={workbench ? 'ba-section-add cmd-sidebar-section-action' : 'ba-section-add'} aria-label="新建旁聊" disabled={creating} onClick={createThread}><UIIcon name="plus" size={16} /></Button></Hint>;
+  const openMain = () => { setMenu(null); onNavigate?.(); openAssistantThread(ctx, 'main'); };
+  const resources = <Hint label="资源"><Button variant="ghost" type="button" className="ba-assistant-resources" aria-label="打开资源" aria-current={panel.activePanelId === PANEL && selectedTab === 'resources' ? 'page' : undefined} onClick={() => { setMenu(null); onNavigate?.(); openAssistantTab(ctx, 'resources'); }}><UIIcon name="cube" size={16} /></Button></Hint>;
+  const mainCurrent = panel.activePanelId === PANEL && selected === 'main' && selectedTab === 'chat';
+  const main = <AssistantCard avatarSize={32} pet={config?.pet} name={name} action={mainAction} expression={petExpressionForAction(config?.pet, mainAction)} ariaLabel={mainLabel} current={mainCurrent} onOpen={openMain} />;
+  return <section className={`ba-assistant-section${workbench ? ' cmd-sidebar-section cmd-sidebar-bots' : ''}`} data-open={sectionOpen} data-collapsed={!workbench && !sectionOpen} aria-label={workbench ? 'Bots' : '个人助理'}>
+    {workbench ? <header className="cmd-sidebar-section-header">
+      <button type="button" className="cmd-sidebar-section-toggle" aria-expanded={sectionOpen} aria-controls={assistantBodyId} onClick={toggleSection}><span>Bots</span><UIIcon name="chevronDown" size={13} /></button>
+      {!showArchived && addThread}
+    </header> : !showArchived && <div className="ba-card-row"><div className="ba-assistant-heading">
+      <Hint label={mainLabel}><span className="ba-sidebar-main">{main}</span></Hint>{resources}
+      <Hint label={assistantExpanded ? '收起助手' : '展开助手'}><Button variant="ghost" type="button" className="ba-assistant-toggle" aria-label={assistantExpanded ? '收起助手' : '展开助手'} aria-expanded={assistantExpanded} aria-controls={assistantBodyId} onClick={toggleAssistant}><UIIcon name="chevronDown" size={16} /></Button></Hint>
+    </div></div>}
+    <div id={assistantBodyId} className={workbench ? 'ba-assistant-body cmd-sidebar-section-body' : 'ba-assistant-body'}
+      hidden={!workbench && !sectionOpen} inert={workbench && !sectionOpen} aria-hidden={workbench && !sectionOpen || undefined}>
+      <div className={workbench ? 'cmd-sidebar-section-content' : undefined}>
+      {workbench && !showArchived && <div className="ba-card-row"><div className="ba-assistant-heading">
+        <Hint label={mainLabel}><span className="ba-sidebar-main">{main}</span></Hint>{resources}
+        <Hint label={showBotBody ? '收起会话列表' : '展开会话列表'}><Button variant="ghost" type="button" className="ba-assistant-toggle" aria-label={showBotBody ? '收起会话列表' : '展开会话列表'} aria-expanded={showBotBody} aria-controls={sidebarTabsId + '-list'} onClick={() => { setBotOpen(!botOpen); setMenu(null); }}><UIIcon name="chevronDown" size={16} /></Button></Hint>
+      </div></div>}
+      <div className={workbench ? 'ba-workbench-threads' : undefined} id={sidebarTabsId + '-list'} hidden={!showBotBody}>
+        <div className="cmd-section-title ba-sidebar-toolbar">
+          {!showArchived && <div className="ba-sidebar-tabs"><SegmentedControl options={[{ value: 'side', label: '旁聊' }, { value: 'im', label: 'IM' }]} value={sidebarList} onChange={selectList} label="会话列表" tabIdPrefix={sidebarTabsId} panelId={sidebarTabsId + '-panel'} /></div>}
+          {!workbench && !showArchived && !imList && addThread}
+          {(!workbench || showArchived) && <Button variant="ghost" type="button" className="cmd-section-toggle" aria-label={showArchived ? `${expanded ? '收起' : '展开'}已归档旁聊` : `${expanded ? '收起' : '展开'}${listLabel}`} aria-expanded={expanded} aria-controls={sidebarBodyId} onClick={() => { setExpanded(!expanded); setMenu(null); }}>{showArchived && <span>已归档旁聊</span>}<UIIcon name="chevronDown" size={14} /></Button>}
+        </div>
+        <div id={sidebarTabsId + '-panel'} role={showArchived ? undefined : 'tabpanel'} aria-labelledby={showArchived ? undefined : `${sidebarTabsId}-${sidebarList}`}><div id={sidebarBodyId} className="cmd-section-body ba-sidebar-body" data-open={expanded || workbench && !showArchived} inert={!expanded && (!workbench || showArchived)}><div className="cmd-section-inner" aria-busy={(listLoading && !listError) || refreshing}>
       {visible.filter(thread => !imList || thread.source.channel !== 'api').map(row)}
       {!!integrations.length && <div className="ba-integration-group">
         <Button variant="ghost" type="button" className="ba-integration-toggle" aria-expanded={integrationExpanded}
@@ -284,7 +354,287 @@ export function AssistantSidebarEntry({ ctx, showArchived = false }) {
       {listLoading && !visible.length && !listError && <Loading label={`正在加载${listLabel}`} compact />}
       {!listLoading && !visible.length && !listError && !error && <div className="ba-sidebar-state" data-kind="empty">{showArchived ? <ResourceState icon="archive" title="暂无归档旁聊" description="归档后的旁聊会保留在这里。" /> : imList ? <ResourceState icon="devices" title={hasConnectedChannels ? '暂无 IM 会话' : '尚未连接渠道'} description={hasConnectedChannels ? '已连接渠道收到消息后，会显示在这里。' : '连接渠道后接收消息，即可在这里查看。'}><Button variant="ghost" type="button" onClick={() => openAssistantTab(ctx, 'connections')}>连接渠道</Button></ResourceState> : <p className="ba-sidebar-quote">“或许你不需要我”</p>}</div>}
       {(listError || error) && <div className="ba-sidebar-state" data-kind="error"><ResourceState kind="error" title={error ? '操作未完成' : listLoading ? `${listLabel}加载失败` : `${listLabel}暂时无法更新`} description={error || (imList && channelsError ? '无法核实渠道连接状态，请重试。已有会话会保留。' : '请检查连接后重试，已有对话会保留。')}><Button variant="ghost" type="button" disabled={refreshing} onClick={() => { setError(''); return refreshRef.current?.(true); }}><UIIcon name="refresh" size={14} />{refreshing ? '正在重试…' : error ? '重新加载' : '重试加载'}</Button></ResourceState></div>}
-    </div></div></div></div><Menu open={!showArchived && assistantExpanded && !!current} onClose={() => { if (!saving) setMenu(null); }} anchor={null} anchorRef={menuAnchor} side="right" align="end" portal autoFocus compact listClassName="cmd-actions-popover">{current && <div className="cmd-session-actions">{!showArchived && <Button variant="ghost" type="button" role="menuitem" disabled={saving} onClick={() => void mutate(() => api('pinThread', { threadId: current.id, pinned: !current.pinned }))}>{current.pinned ? <IconPinFillMedium size={16} /> : <IconPinOutlineMedium size={16} />}<span>{current.pinned ? '取消置顶' : '置顶会话'}</span></Button>}<Button variant="ghost" type="button" role="menuitem" disabled={saving} onClick={() => { setRenameTarget(current); setMenu(null); }}><UIIcon name="edit" size={16} /><span>重命名</span></Button><div className="cmd-session-action-divider" role="separator" /><Button variant="ghost" type="button" role="menuitem" disabled={saving} onClick={() => archiveThread(current)}><IconArchiveOutlineMedium size={16} /><span>{showArchived ? '取消归档' : '归档对话'}</span></Button></div>}</Menu><AssistantRenameDialog target={renameTarget} onClose={() => setRenameTarget(null)} onError={setError} />{confirmation}</section>;
+        </div></div></div>
+      </div></div>
+    </div><Menu open={!showArchived && sectionOpen && showBotBody && !!current} onClose={() => { if (!saving) setMenu(null); }} anchor={null} anchorRef={menuAnchor} side="right" align="end" portal autoFocus compact listClassName="cmd-actions-popover">{current && <div className="cmd-session-actions">{!showArchived && <Button variant="ghost" type="button" role="menuitem" disabled={saving} onClick={() => void mutate(() => api('pinThread', { threadId: current.id, pinned: !current.pinned }))}>{current.pinned ? <IconPinFillMedium size={16} /> : <IconPinOutlineMedium size={16} />}<span>{current.pinned ? '取消置顶' : '置顶会话'}</span></Button>}<Button variant="ghost" type="button" role="menuitem" disabled={saving} onClick={() => { setRenameTarget(current); setMenu(null); }}><UIIcon name="edit" size={16} /><span>重命名</span></Button><div className="cmd-session-action-divider" role="separator" /><Button variant="ghost" type="button" role="menuitem" disabled={saving} onClick={() => archiveThread(current)}><IconArchiveOutlineMedium size={16} /><span>{showArchived ? '取消归档' : '归档对话'}</span></Button></div>
+    }</Menu><AssistantRenameDialog target={renameTarget} onClose={() => setRenameTarget(null)} onError={setError} />{confirmation}</section>;
+
+}
+function AssistantRenameDialog({ target, onClose, onError }) {
+  const [title, setTitle] = useState(target?.title || ''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  useEffect(() => { setTitle(target?.title || ''); setError(''); }, [target?.id]);
+  const submit = async event => {
+    event?.preventDefault();
+    const next = title.trim();
+    if (!target || !next || busy) return;
+    setBusy(true); setError('');
+    try { await api('renameThread', { threadId: target.id, title: next }); document.dispatchEvent(new Event('benchgo:assistant-changed')); onClose(); }
+    catch (cause) { const message = cause.message; setError(message); onError?.(message); }
+    finally { setBusy(false); }
+  };
+  return <Modal open={!!target} onClose={() => { if (!busy) onClose(); }} title="重命名会话" closeLabel="关闭" footer={<><Button variant="ghost" className="cmd-dialog-button" disabled={busy} onClick={onClose}>取消</Button><Button variant="default" className="cmd-dialog-button cmd-dialog-primary" disabled={busy || !title.trim()} onClick={submit}>{busy ? '保存中…' : '保存'}</Button></>}><form className="cmd-rename-form" onSubmit={submit}><label htmlFor="ba-thread-rename">会话名称</label><input id="ba-thread-rename" aria-label="旁聊名称" autoFocus value={title} disabled={busy} onChange={event => setTitle(event.target.value)} />{error && <p role="alert">{error}</p>}</form></Modal>;
+}
+
+export function AssistantSidebarEntry({ ctx, active = true, filter = '' }) {
+  const [bots, setBots] = useState(null);
+  const [loadError, setLoadError] = useState(''), [actionError, setActionError] = useState('');
+  const [pinning, setPinning] = useState(new Set());
+  const [expandedBot, setExpandedBot] = useState(null);
+  const [menuKey, setMenuKey] = useState(null), menuAnchor = useRef(null);
+  const [selection, setSelection] = useState(() => ({ threadId: selectedAssistantThread, botId: selectedLocalBotId, tab: selectedAssistantTab, groupBot: selectedGroupBot }));
+  const listRequest = useRef(0), lifetime = useRef(null), opening = useRef(null);
+  const panel = useSyncExternalStore(listener => ctx.layout.panelInfo.subscribe(listener), () => ctx.layout.panelInfo.getSnapshot());
+  const refresh = useCallback(async signal => {
+    if (signal?.aborted || document.hidden) return;
+    const request = ++listRequest.current;
+    try {
+      const value = await api('listBots', {}, signal);
+      if (!Array.isArray(value)) throw new Error('服务返回的 BOT 列表无效');
+      if (signal?.aborted || request !== listRequest.current) return;
+      setBots(previous => structuralShare(previous, value));
+      setLoadError('');
+    } catch (error) {
+      if (!signal?.aborted && request === listRequest.current) setLoadError(error.message);
+    }
+  }, []);
+  useEffect(() => {
+    const changed = () => {
+      opening.current?.abort();
+      setSelection(previous => previous.threadId === selectedAssistantThread && previous.botId === selectedLocalBotId
+        && previous.tab === selectedAssistantTab && previous.groupBot === selectedGroupBot
+        ? previous : { threadId: selectedAssistantThread, botId: selectedLocalBotId, tab: selectedAssistantTab, groupBot: selectedGroupBot });
+    };
+    const events = ['benchgo:assistant-thread', 'benchgo:assistant-tab', 'benchgo:assistant-group-bot'];
+    events.forEach(name => document.addEventListener(name, changed));
+    return () => {
+      opening.current?.abort();
+      events.forEach(name => document.removeEventListener(name, changed));
+    };
+  }, []);
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    lifetime.current = controller;
+    const read = () => void refresh(controller.signal);
+    let timer;
+    const changed = () => { clearTimeout(timer); timer = setTimeout(read, 80); };
+    const interval = setInterval(read, 30000);
+    read();
+    document.addEventListener('visibilitychange', read);
+    document.addEventListener('benchgo:assistant-changed', changed);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', read);
+      document.removeEventListener('benchgo:assistant-changed', changed);
+    };
+  }, [active, refresh]);
+
+  const updateBot = bot => {
+    listRequest.current++;
+    const key = groupBotKey(bot);
+    setBots(previous => previous?.some(item => groupBotKey(item) === key)
+      ? previous.map(item => groupBotKey(item) === key ? bot : item)
+      : [...(previous || []), bot]);
+    document.dispatchEvent(new Event('benchgo:assistant-changed'));
+  };
+  const openBot = async bot => {
+    opening.current?.abort();
+    setActionError('');
+    if (bot.local !== false) return openAssistantThread(ctx, bot.threadId, bot.id);
+    const controller = new AbortController();
+    opening.current = controller;
+    try {
+      const result = await api('openBot', groupBotRef(bot), controller.signal);
+      controller.signal.throwIfAborted();
+      if (result.hostId !== bot.hostId || result.botId !== bot.id || result.threadId !== bot.threadId || !result.sessionId)
+        throw new Error('所属设备返回了不匹配的 BOT 会话');
+      opening.current = null;
+      openGroupBot(ctx, { ...bot, sessionId: result.sessionId });
+    } catch (error) {
+      if (!controller.signal.aborted) setActionError(`${bot.hostName} · ${error.message}`);
+    } finally {
+      if (opening.current === controller) opening.current = null;
+    }
+  };
+  const pinBot = async bot => {
+    const key = groupBotKey(bot);
+    if (pinning.has(key)) return;
+    setPinning(previous => new Set(previous).add(key));
+    setActionError('');
+    try {
+      updateBot(await api('pinBot', { ...groupBotRef(bot), pinned: !bot.pinned }));
+    } catch (error) {
+      setActionError(bot.hostName ? `${bot.hostName} · ${error.message}` : error.message);
+    } finally {
+      setPinning(previous => new Set([...previous].filter(id => id !== key)));
+    }
+  };
+  const query = filter.trim().toLocaleLowerCase();
+  const ordered = bots?.filter(bot => !query || `${bot.name} ${bot.hostName || ''}`.toLocaleLowerCase().includes(query))
+    .toSorted((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+  const menuBot = active ? ordered?.find(bot => groupBotKey(bot) === menuKey) : null;
+  useEffect(() => { if (!menuBot) setMenuKey(null); }, [menuBot]);
+  const openMenu = (event, key) => {
+    event.preventDefault();
+    menuAnchor.current = event.currentTarget.closest('.ba-bot-row')?.querySelector('.ba-bot-icon');
+    setMenuKey(key);
+  };
+  const currentThread = panel.activePanelId === PANEL && !selection.groupBot && selection.tab === 'chat' ? selection.threadId : null;
+  return <section className="ba-collaboration" aria-label="BOT 列表">
+    {ordered?.map(bot => {
+      const key = groupBotKey(bot);
+      const remote = bot.local === false;
+      const displayName = remote && bot.hostName ? `${bot.name} · ${bot.hostName}` : bot.name;
+      const status = remote && bot.online === false ? '离线' : undefined;
+      const expanded = expandedBot === key;
+      return <div key={key}>
+        <div className="ba-bot-row" onContextMenu={event => openMenu(event, key)}>
+          <AssistantCard name={displayName} pet={bot.pet} avatarSize={32} status={status}
+            ariaLabel={`打开 ${displayName} 对话${status ? `，${status}` : ''}`}
+            current={remote ? panel.activePanelId === PANEL && selection.groupBot && key === groupBotKey(selection.groupBot)
+              : !!currentThread && (currentThread === bot.threadId || selection.botId === bot.id)} onOpen={() => void openBot(bot)} />
+          <Button variant="ghost" className="ba-bot-icon" aria-label={`${displayName} 的更多操作`}
+            aria-haspopup="menu" aria-expanded={menuKey === key}
+            onClick={event => { if (menuKey === key) setMenuKey(null); else openMenu(event, key); }}><UIIcon name="more" size={16} /></Button>
+        </div>
+        {expanded && <BotCommunications ctx={ctx} active={active} bot={bot} id={`ba-bot-communications-${bot.id}`}
+          currentThread={remote && selection.groupBot && groupBotKey(selection.groupBot) === key ? selection.groupBot.communicationThreadId : currentThread} />}
+      </div>;
+    })}
+    <Menu open={!!menuBot} onClose={() => setMenuKey(null)} anchor={null} anchorRef={menuAnchor} portal compact autoFocus align="end"
+      items={menuBot ? [
+        { id: 'resources', label: '协作资源', icon: <UIIcon name="cube" size={15} /> },
+        { id: 'communications', label: expandedBot === menuKey ? '收起通讯' : '通讯', icon: <UIIcon name="devices" size={15} /> },
+        { id: 'pin', label: menuBot.pinned ? '取消置顶' : '置顶', disabled: pinning.has(menuKey), icon: menuBot.pinned ? <IconPinFillMedium size={15} /> : <IconPinOutlineMedium size={15} /> },
+      ] : []} onSelect={id => {
+        setMenuKey(null);
+        if (id === 'resources') openAssistantTab(ctx, 'bot-resources', { bot: menuBot });
+        if (id === 'communications') setExpandedBot(value => value === menuKey ? null : menuKey);
+        if (id === 'pin') void pinBot(menuBot);
+      }} />
+    {!bots && active && !loadError && <Loading label="正在加载 BOT" compact />}
+    {bots?.length === 0 && <p className="cmd-sidebar-empty">暂无 BOT</p>}
+    {bots?.length > 0 && !ordered.length && <p className="cmd-sidebar-empty">没有找到 BOT</p>}
+    {actionError && <p className="cmd-error" role="alert">{actionError}</p>}
+    {loadError && <div className="ba-sidebar-state"><ResourceState kind="error" title="BOT 列表加载失败" description={loadError}
+      onAction={() => void refresh(lifetime.current?.signal)} /></div>}
+  </section>;
+}
+
+function BotCommunications({ ctx, active, bot, id, currentThread, onNavigate }) {
+  const [data, setData] = useState(null), [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0), [archived, setArchived] = useState(false), [saving, setSaving] = useState(false);
+  const opening = useRef(null);
+  const [confirm, confirmation] = useConfirmation();
+  const defaultBot = bot.threadId === 'main';
+  const remote = bot.local === false;
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    let reading = false;
+    const refresh = async () => {
+      if (document.hidden || reading || controller.signal.aborted) return;
+      reading = true;
+      try {
+        const [snapshot, catalog] = await Promise.all([
+          remote ? api('groupBotCommunications', groupBotRef(bot), controller.signal) : api('state', { integrationTitles: true }, controller.signal),
+          remote ? api('groupBotConnection', { ...groupBotRef(bot), connection: { action: 'connectionCatalog' } }, controller.signal)
+            : api('connectionCatalog', { botId: bot.id, threadId: bot.threadId }, controller.signal),
+        ]);
+        if (!controller.signal.aborted) {
+          setData(previous => structuralShare(previous, { threads: remote ? snapshot.threads : snapshot.state.threads, channels: catalog.channels }));
+          setError('');
+        }
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(cause.message);
+      } finally { reading = false; }
+    };
+    void refresh();
+    const timer = setInterval(refresh, 30000);
+    document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('benchgo:assistant-changed', refresh);
+    return () => {
+      controller.abort();
+      opening.current?.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      document.removeEventListener('benchgo:assistant-changed', refresh);
+    };
+  }, [active, attempt, bot.id, bot.threadId, bot.hostId, bot.hostGeneration, remote]);
+
+  const channels = data?.channels || [];
+  // Unassigned channel threads resolve to the default BOT in the current service.
+  const owned = data?.threads?.filter(thread => thread.botId == null ? defaultBot : thread.botId === bot.id) || [];
+  const entries = sidebarThreads(owned, { list: 'im', channels });
+  const integrations = entries.filter(thread => thread.source.channel === 'api');
+  const activeIntegrations = integrations.filter(thread => !thread.integrationArchived);
+  const archiveCount = integrations.length - activeIntegrations.length;
+  const visible = entries.filter(thread => thread.source.channel !== 'api' || !!thread.integrationArchived === archived);
+  async function openThread(thread, title) {
+    if (!remote) { openAssistantThread(ctx, thread.id, bot.id); onNavigate?.(); return; }
+    opening.current?.abort();
+    const controller = new AbortController();
+    opening.current = controller;
+    try {
+      const result = await api('openBotChannel', { ...groupBotRef(bot), threadId: thread.id }, controller.signal);
+      controller.signal.throwIfAborted();
+      openGroupBot(ctx, { ...bot, sessionId: result.sessionId, communicationThreadId: result.threadId, communicationTitle: title, sideThreadId: undefined, sideTitle: undefined });
+      onNavigate?.();
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause.message);
+    } finally {
+      if (opening.current === controller) opening.current = null;
+    }
+  }
+  const archive = async (threads, value) => {
+    if (saving || (threads.length > 1 && !await confirm({
+      title: `归档这 ${threads.length} 个会话？`,
+      description: '归档后可以恢复，API 仍可继续使用这些会话。',
+      confirmLabel: '全部归档',
+    }))) return;
+    setSaving(true);
+    setError('');
+    try {
+      const threadIds = new Set(threads.map(thread => thread.id));
+      await api('archiveIntegrationThreads', { threadIds: [...threadIds], archived: value });
+      setData(previous => ({ ...previous, threads: previous.threads.map(thread =>
+        threadIds.has(thread.id) ? { ...thread, integrationArchived: value } : thread) }));
+      setAttempt(previous => previous + 1);
+    } catch (cause) { setError(cause.message); }
+    finally { setSaving(false); }
+  };
+  return <div id={id} className="ba-bot-communications" aria-label={`${bot.name} 的通讯`}>
+    {!data && !error && <Loading label="正在读取通讯" compact />}
+    {data && !entries.length && !error && <p className="cmd-sidebar-empty">{defaultBot ? '暂无通讯会话' : '暂无此 BOT 的通讯会话'}</p>}
+    {visible.map(thread => {
+      const channel = channels.find(item => item.id === thread.source.channel);
+      const title = channelThreadTitle(thread, channel);
+      const current = currentThread === thread.id;
+      return <div className="ba-bot-communication-row" key={thread.id}>
+        <Button variant="ghost" className={`cmd-session ${current ? 'cmd-selected' : ''}`} aria-current={current ? 'page' : undefined}
+          aria-label={title} onClick={() => void openThread(thread, title)}>
+          <ChannelBrandIcon className="ba-bot-channel-icon" channel={thread.source.channel} available={channelIsConnected(channel?.status)} size={14} />
+          <span>{title}</span>
+        </Button>
+        {thread.source.channel === 'api' && <Hint label={archived ? '恢复会话' : '归档会话'}><Button variant="ghost" className="ba-bot-icon"
+          aria-label={`${archived ? '恢复' : '归档'} ${title}`} disabled={saving} onClick={() => void archive([thread], !archived)}>
+          {archived ? <IconArchiveOffOutlineMedium size={15} /> : <IconArchiveOutlineMedium size={15} />}
+        </Button></Hint>}
+      </div>;
+    })}
+    <div className="ba-bot-communications-actions">
+      {archiveCount > 0 || archived ? <Button variant="ghost" onClick={() => setArchived(value => !value)}>
+        {archived ? '返回通讯' : `已归档（${archiveCount}）`}
+      </Button> : null}
+      {!archived && activeIntegrations.length > 1 && <Button variant="ghost" disabled={saving} onClick={() => void archive(activeIntegrations, true)}>全部归档集成</Button>}
+      <Button variant="ghost" onClick={() => { openAssistantTab(ctx, 'connections', { bot }); onNavigate?.(); }}>渠道设置</Button>
+    </div>
+    {error && <div className="ba-sidebar-state"><ResourceState kind="error" title="通讯暂时不可用" description={error}
+      onAction={() => setAttempt(value => value + 1)} /></div>}
+    {confirmation}
+  </div>;
 }
 function loadCatalog() { return assistantModelCatalog.load(); }
 function messageText(message) {
@@ -301,9 +651,9 @@ function RetainedPane({ active, children }) {
   if (active) visited.current = true;
   return visited.current ? <div style={{ display: active ? 'contents' : 'none' }} hidden={!active}>{children}</div> : null;
 }
-function Studio({ snapshot, ctx, refresh, threadId, SessionProvider, renderSlot, initialSection = 'identity', initialIdentityTab = 'info', requestedTab, requestedTask, active = true, loadError, onRetryLoad, onDismissLoadError }) {
+function Studio({ snapshot, ctx, refresh, threadId, SessionProvider, renderSlot, initialSection = 'identity', requestedTab, requestedTask, connectionsBot, resourceBot, resourceDrafts, active = true, loadError, onRetryLoad, onDismissLoadError }) {
   const [confirm, confirmation] = useConfirmation();
-  const [section, setSection] = useState(documentTabs[requestedTab] ? 'documents' : initialIdentityTab === 'models' ? 'models' : initialSection), [dirtySections, setDirtySections] = useState([]), [taskTab, setTaskTab] = useState('tasks');
+  const [section, setSection] = useState(documentTabs[requestedTab] ? 'documents' : initialSection), [dirtySections, setDirtySections] = useState([]), [taskTab, setTaskTab] = useState('tasks');
   const [systemPreview, setSystemPreview] = useState(false);
   const artifactSession = useRef(null);
   useEffect(() => () => {
@@ -366,7 +716,6 @@ function Studio({ snapshot, ctx, refresh, threadId, SessionProvider, renderSlot,
     if (['tasks', 'memory', 'connections'].includes(requestedTab)) setSection(requestedTab);
     if (requestedTab === 'goals') { setSection('goals'); }
     if (requestedTab === 'approvals') { setSection('tasks'); setTaskTab('approvals'); }
-    if (requestedTab === 'models') setSection('models');
     if (requestedTab === 'pet') setSection('identity');
     if (documentTabs[requestedTab]) setSection('documents');
   }, [requestedTab]);
@@ -383,7 +732,7 @@ function Studio({ snapshot, ctx, refresh, threadId, SessionProvider, renderSlot,
     return () => window.removeEventListener('beforeunload', guard);
   }, [dirty]);
   const groups = [
-    { id: 'configuration', label: '配置', items: [['identity', '身份', 'userlib'], ['models', '模型', 'atom'], ['documents', '档案', 'document']] },
+    { id: 'configuration', label: '配置', items: [['identity', '身份', 'userlib'], ['documents', '档案', 'document']] },
     { id: 'workspace', label: '工作区', items: [['tasks', '任务', 'experiment'], ['goals', '目标', 'target'], ['memory', '记忆', 'bulb'], ['artifacts', '产物', 'picture']] },
     { id: 'integrations', label: '接入', items: [['connections', '多平台', 'devices'], ['vault', '保险库', 'key']] },
     { id: 'system', label: '高级', items: [['system-files', '系统文件', 'code']] },
@@ -392,7 +741,6 @@ function Studio({ snapshot, ctx, refresh, threadId, SessionProvider, renderSlot,
   const current = items.find(([id]) => id === section) || items[0];
   const descriptions = {
     identity: '设定名字与形象，让助手更懂你的工作方式。',
-    models: '设置身份、工作与辅助模型，按优先顺序调用。',
     documents: '整理关于你和助手的档案，作为每次协作的共同背景。',
     memory: '留下值得记住的偏好、决定与经验。',
     'system-files': '浏览助手的运行文件与目录，查看原始记录。',
@@ -405,13 +753,14 @@ function Studio({ snapshot, ctx, refresh, threadId, SessionProvider, renderSlot,
     setSection(next);
   };
   useEffect(() => {
+    if (resourceBot) return;
     const openIdentity = () => {
       if (section === 'identity') return;
       setSection('identity');
     };
     document.addEventListener('benchgo:assistant-open-identity', openIdentity);
     return () => document.removeEventListener('benchgo:assistant-open-identity', openIdentity);
-  }, [section]);
+  }, [section, resourceBot]);
   const navigationItem = ([id, label, icon]) => <Button variant="ghost" type="button" key={id} aria-current={section === id ? 'page' : undefined} onClick={() => choose(id)}>
     {['documents', 'vault', 'system-files', 'goals'].includes(id) ? <ResourceIcon name={icon} size={16} /> : <UIIcon name={icon} size={16} />}
     <span><b>{label}{dirtySections.includes(id) && <Hint label="未保存"><span className="ba-draft-dot" aria-label="未保存">●</span></Hint>}</b></span>
@@ -419,6 +768,13 @@ function Studio({ snapshot, ctx, refresh, threadId, SessionProvider, renderSlot,
   const panelSource = ctx?.layout?.panelInfo;
   const panelInfo = useSyncExternalStore(listener => panelSource?.subscribe(listener) || (() => {}), () => panelSource?.getSnapshot() || null);
   const visible = active && (!panelInfo || panelInfo.activePanelId === PANEL);
+  if (resourceBot) {
+    const resourceApi = (_action, args, signal) => api('botDocument', { ...groupBotRef(resourceBot), document: args }, signal);
+    return <div className="ba-studio ba-bot-resources">{confirmation}<div className="ba-studio-body" data-section="documents">
+      <header className="ba-studio-heading"><div className="ba-studio-heading-main"><h1>{resourceBot.name}</h1><p>协作资源{resourceBot.local === false && resourceBot.hostName ? ` · ${resourceBot.hostName}` : ''}</p></div></header>
+      <AssistantDocuments api={resourceApi} refresh={refresh} names={botResourceDocuments} drafts={resourceDrafts} onDirtyChange={dirtyEditor('documents')} />
+    </div></div>;
+  }
   const taskTabs = <ResourceTabs tabs={[["tasks", "任务"], ["approvals", "审核"]]} value={taskTab} onChange={async next => { if (next !== taskTab && (!dirtySections.includes('tasks') || await confirm({ title: '放弃未保存的修改？', description: '切换分类会放弃当前任务的未保存修改。', confirmLabel: '放弃并切换', cancelLabel: '继续编辑', destructive: true }))) setTaskTab(next); }} label="工作分类" id={taskTabsId} />;
   return <div className="ba-studio">{confirmation}<aside className="ba-studio-nav">
     <div className="ba-studio-nav-title"><BrandLogo size={30} decorative /><div><strong>BenchGo</strong><span>资源与设置</span></div></div>
@@ -430,13 +786,12 @@ function Studio({ snapshot, ctx, refresh, threadId, SessionProvider, renderSlot,
     {!['artifacts', 'vault', 'goals', 'connections'].includes(section) && !(section === 'system-files' && systemPreview) && !(section === 'tasks' && taskTab === 'tasks' && taskDetailOpen) && <header className="ba-studio-heading"><div className="ba-studio-heading-main"><div className="ba-studio-heading-row"><h1>{section === 'tasks' ? taskTab === 'tasks' ? '任务' : '审核' : current[1]}</h1>{section === 'tasks' && taskTabs}{section === 'identity' && <NotificationSoundToggle />}</div>{descriptions[section] && <p>{descriptions[section]}</p>}</div>{dirtySections.includes(section) && <span className="ba-studio-draft" role="status"><span aria-hidden="true" />草稿已保留</span>}</header>}
     {loadError && <div className="ba-error" role="alert"><span>{loadError}</span><Button variant="ghost" type="button" onClick={onRetryLoad}>重试加载</Button><IconButton icon="close" label="关闭错误" onClick={onDismissLoadError} /></div>}
     <div hidden={section !== 'identity'} style={section !== 'identity' ? { display: 'none' } : undefined}>{(section === 'identity' || dirtySections.includes('identity')) && <Identity snapshot={snapshot} refresh={refresh} onDirtyChange={dirtyEditor('identity')} active={visible && section === 'identity'} requestedTab={requestedTab} onDesign={kind => { petDesignIntent.request(threadId, kind); openAssistantThread(ctx, threadId); }} />}</div>
-    <div hidden={section !== 'models'} style={section !== 'models' ? { display: 'none' } : undefined}>{(section === 'models' || dirtySections.includes('models')) && <Identity modelsOnly snapshot={snapshot} refresh={refresh} onDirtyChange={dirtyEditor('models')} />}</div>
     <div hidden={section !== 'documents'} style={section !== 'documents' ? { display: 'none' } : undefined}>{(section === 'documents' || dirtySections.includes('documents')) && <AssistantDocuments api={api} refresh={refresh} onDirtyChange={dirtyEditor('documents')} requestedDocument={documentTabs[requestedTab]} />}</div>
-    <div hidden={section !== 'tasks'} style={section !== 'tasks' ? { display: 'none' } : undefined}>{(section === 'tasks' || dirtySections.includes('tasks')) && <section className="ba-group"><div id={taskTabsId + '-panel'} role="tabpanel" aria-labelledby={taskTab === 'tasks' && taskDetailOpen ? undefined : taskTabsId + '-' + taskTab} aria-label={taskTab === 'tasks' && taskDetailOpen ? '任务详情' : undefined}>{taskTab === 'tasks' ? <Tasks api={api} onDetailChange={setTaskDetailOpen} onOpenExecution={execution => openExecutionSession(ctx, execution)} onSchedule={() => ctx.layout.selectPanel('schedules')} requestedTask={requestedTask} onDirtyChange={dirtyEditor('tasks')} /> : (visible ? <ApprovalReview ctx={ctx} api={api} SessionProvider={SessionProvider} renderSlot={renderSlot} onOpenReminder={id => openAssistantThread(ctx, id)} /> : null)}</div></section>}</div>
+    <div hidden={section !== 'tasks'} style={section !== 'tasks' ? { display: 'none' } : undefined}>{(section === 'tasks' || dirtySections.includes('tasks')) && <section className="ba-group"><div id={taskTabsId + '-panel'} role="tabpanel" aria-labelledby={taskTab === 'tasks' && taskDetailOpen ? undefined : taskTabsId + '-' + taskTab} aria-label={taskTab === 'tasks' && taskDetailOpen ? '任务详情' : undefined}>{taskTab === 'tasks' ? <Tasks api={api} onDetailChange={setTaskDetailOpen} onOpenExecution={(execution, options) => openExecutionSession(ctx, execution, options)} onSchedule={() => ctx.layout.selectPanel('schedules')} requestedTask={requestedTask} onDirtyChange={dirtyEditor('tasks')} /> : (visible ? <ApprovalReview ctx={ctx} api={api} SessionProvider={SessionProvider} renderSlot={renderSlot} onOpenReminder={id => openAssistantThread(ctx, id)} /> : null)}</div></section>}</div>
     <div hidden={section !== 'goals'} style={section !== 'goals' ? { display: 'none' } : undefined}>{(section === 'goals' || dirtySections.includes('goals')) && <Goals api={api} onDirtyChange={dirtyEditor('goals')} />}</div>
     <div hidden={section !== 'memory'} style={section !== 'memory' ? { display: 'none' } : undefined}>{(section === 'memory' || dirtySections.includes('memory')) && <MemoryPage api={api} refresh={refresh} onDirtyChange={dirtyEditor('memory')} entries={snapshot.memories || []} threadId={threadId} />}</div>
     <div hidden={section !== 'artifacts'} style={section !== 'artifacts' ? { display: 'none' } : undefined}>{(section === 'artifacts' || dirtySections.includes('artifacts')) && <Artifacts api={api} onOpenOffice={openOffice} />}</div>
-    <div hidden={section !== 'connections'} style={section !== 'connections' ? { display: 'none' } : undefined}>{(section === 'connections' || dirtySections.includes('connections')) && <Connections api={api} active={visible && section === 'connections'} onDirtyChange={dirtyEditor('connections')} />}</div>
+    <div hidden={section !== 'connections'} style={section !== 'connections' ? { display: 'none' } : undefined}>{(section === 'connections' || dirtySections.includes('connections')) && <Connections key={connectionsBot ? JSON.stringify([groupBotKey(connectionsBot), connectionsBot.hostGeneration]) : 'main'} bot={connectionsBot} api={api} active={visible && section === 'connections'} onDirtyChange={dirtyEditor('connections')} />}</div>
     <div hidden={section !== 'vault'} style={section !== 'vault' ? { display: 'none' } : undefined}>{(section === 'vault' || dirtySections.includes('vault')) && <VaultSettingsSection onDirtyChange={dirtyEditor('vault')} />}</div>
     <div hidden={section !== 'system-files'} style={section !== 'system-files' ? { display: 'none' } : undefined}>{(section === 'system-files' || dirtySections.includes('system-files')) && <SystemFiles api={api} onPreviewChange={setSystemPreview} />}</div>
   </div></div>;
@@ -489,7 +844,8 @@ async function request(action, args, signal) {
   const url = new URL(path, document.baseURI), done = perfTrace.time('assistant:' + action);
   // These finite reads must release shared state/history promises even when a
   // mobile connection stalls after headers. Mutations keep their own semantics.
-  const deadline = ['state', 'ensure', 'history', 'replyFileSource'].includes(action) ? AbortSignal.timeout(20000) : null;
+  const finiteRead = action === 'botDocument' && args.document.op === 'read' || action === 'groupBotThreads' && args.operation === 'list';
+  const deadline = finiteRead || ['state', 'ensure', 'history', 'groupBotHistory', 'replyFileSource', 'listBots', 'botModelCatalog', 'connectionCatalog'].includes(action) ? AbortSignal.timeout(20000) : null;
   if (deadline) signal = signal ? AbortSignal.any([signal, deadline]) : deadline;
   try {
     if (deadline) signal.throwIfAborted();
@@ -502,7 +858,7 @@ async function request(action, args, signal) {
   finally { done(); }
 }
 // Frequent reads leave the state snapshot valid; every other action may change it.
-const STATE_PRESERVING = new Set(['history', 'ensure', 'tasks', 'sessionRole', 'approvalOrigins', 'executionSessions', 'nativeWorkerSession', 'executionSummaryActivity', 'petCatalog', 'goalList', 'connectionCatalog', 'connectionStatus', 'replyFileSource', 'artifacts', 'integrationToken']);
+const STATE_PRESERVING = new Set(['history', 'groupBotHistory', 'groupBotCommunications', 'groupBotChannelHistory', 'groupBotConnection', 'openBotChannel', 'sessionHistory', 'ensure', 'tasks', 'groupTasks', 'groupTaskDetail', 'groupTaskConversation', 'sessionRole', 'approvalOrigins', 'executionSessions', 'nativeWorkerSession', 'executionSummaryActivity', 'petCatalog', 'goalList', 'connectionCatalog', 'connectionStatus', 'listBots', 'botModelCatalog', 'replyFileSource', 'artifacts', 'integrationToken']);
 const ensuredSessions = new Map();
 let stateEpoch = 0, stateRead = null;
 /** A reader arriving after this point never shares a state read that began before it. */
@@ -533,7 +889,10 @@ async function api(action, args = {}, signal, { announce = true } = {}) {
   const order = assistantConfigSync.begin();
   let response;
   try { response = await request(action, args, signal); }
-  finally { if (!STATE_PRESERVING.has(action)) invalidateAssistantState(); }
+  finally {
+    if (!STATE_PRESERVING.has(action) && !(action === 'botDocument' && args.document.op === 'read')
+      && !(action === 'groupBotThreads' && args.operation === 'list')) invalidateAssistantState();
+  }
   if (signal?.aborted && action === 'config') signal.throwIfAborted();
   if (['config', 'petApply', 'petRestore'].includes(action)) return assistantConfigSync.accept(response.config || response, order);
   // Every poll and background retain ensures its thread. Only a first or replaced
@@ -549,20 +908,6 @@ async function api(action, args = {}, signal, { announce = true } = {}) {
   return response;
 }
 function Hint({ label, children }) { return <Tooltip label={label} delayMs={450} portal>{children}</Tooltip>; }
-function AssistantRenameDialog({ target, onClose, onError }) {
-  const [title, setTitle] = useState(target?.title || ''), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  useEffect(() => { setTitle(target?.title || ''); setError(''); }, [target?.id]);
-  const submit = async event => {
-    event?.preventDefault();
-    const next = title.trim();
-    if (!target || !next || busy) return;
-    setBusy(true); setError('');
-    try { await api('renameThread', { threadId: target.id, title: next }); document.dispatchEvent(new Event('benchgo:assistant-changed')); onClose(); }
-    catch (cause) { const message = cause.message; setError(message); onError?.(message); }
-    finally { setBusy(false); }
-  };
-  return <Modal open={!!target} onClose={() => { if (!busy) onClose(); }} title="重命名会话" closeLabel="关闭" footer={<><Button variant="ghost" className="cmd-dialog-button" disabled={busy} onClick={onClose}>取消</Button><Button variant="default" className="cmd-dialog-button cmd-dialog-primary" disabled={busy || !title.trim()} onClick={submit}>{busy ? '保存中…' : '保存'}</Button></>}><form className="cmd-rename-form" onSubmit={submit}><label htmlFor="ba-thread-rename">会话名称</label><input id="ba-thread-rename" aria-label="旁聊名称" autoFocus value={title} disabled={busy} onChange={event => setTitle(event.target.value)} />{error && <p role="alert">{error}</p>}</form></Modal>;
-}
 function IconButton({ icon, label, ...props }) { return <Button variant="ghost" type="button" className="ba-icon" title={label} aria-label={label} {...props}><UIIcon name={icon} size={17} /></Button>; }
 function Field({ label, children }) { return <label className="ba-field"><span>{label}</span>{children}</label>; }
 function Picker({ label, value, options, placeholder = '选择', allowCustom = false, disabled = false, searchable = true, onChange }) {
@@ -579,20 +924,17 @@ const harnesses = [
 function ModelFields({ value, harness, canChangeHarness, onChange }) {
   const [open, setOpen] = useState(false), [draft, setDraft] = useState(value), [draftHarness, setDraftHarness] = useState(harness);
   const activeHarness = open ? draftHarness : harness;
-  return <Dialog open={open} onOpenChange={next => {
-    if (next) { setDraft(value); setDraftHarness(harness); }
-    setOpen(next);
-  }}>
-    <ModelSelection open={open} saved={value} harness={activeHarness} draft={draft} canChangeHarness={canChangeHarness}
-      onHarnessChange={next => {
-        if (next === draftHarness) return;
-        setDraftHarness(next);
-        setDraft(next === harness ? value : { providerId: '', modelId: '' });
-      }} onDraftChange={setDraft} onApply={() => { onChange(draft, draftHarness); setOpen(false); }} />
-  </Dialog>;
+  return <ModelSelection open={open} saved={value} harness={activeHarness} draft={draft} canChangeHarness={canChangeHarness}
+    onOpen={() => { setDraft(value); setDraftHarness(harness); setOpen(true); }}
+    onClose={() => setOpen(false)}
+    onHarnessChange={next => {
+      if (next === draftHarness) return;
+      setDraftHarness(next);
+      setDraft(next === harness ? value : { providerId: '', modelId: '' });
+    }} onDraftChange={setDraft} onApply={() => { onChange(draft, draftHarness); setOpen(false); }} />;
 }
 
-function ModelSelection({ open, saved, harness, draft: value, canChangeHarness, onHarnessChange, onDraftChange: onChange, onApply }) {
+function ModelSelection({ open, saved, harness, draft: value, canChangeHarness, onOpen, onClose, onHarnessChange, onDraftChange: onChange, onApply }) {
   const [catalog, setCatalog] = useState(() => assistantModelCatalog.peek() || { providers: [], models: [] }), [error, setError] = useState('');
   const [toolCatalog, setToolCatalog] = useState(() => pickerCatalog.peek()), [toolError, setToolError] = useState('');
   const revision = useSyncExternalStore(assistantModelCatalog.subscribe, assistantModelCatalog.getSnapshot);
@@ -661,17 +1003,14 @@ function ModelSelection({ open, saved, harness, draft: value, canChangeHarness, 
   const unavailableCatalog = loading || !!errorMessage;
   const externalModelAvailable = models.some(item => item.value === value.modelId);
   return <>
-    <DialogTrigger asChild>
-      <Button className="ba-model-select-trigger" variant="outline" type="button" aria-label="选择工具与模型">
-        {savedProvider?.icon || <UIIcon name="box" size={16} />}
-        <span className="ba-model-selection-summary"><strong>{savedModel || saved.modelId || '选择模型'}</strong>{saved.providerId && <small>{savedProvider?.label || saved.providerId}{saved.options?.reasoningEffort && ` · ${Object.hasOwn(reasoningLevelLabels, saved.options.reasoningEffort) ? reasoningLevelLabels[saved.options.reasoningEffort] : saved.options.reasoningEffort}`}</small>}</span>
-        <UIIcon name="chevronDown" size={15} />
-      </Button>
-    </DialogTrigger>
-    {open && <DialogContent className="ba-model-dialog" aria-describedby={undefined} onEscapeKeyDown={event => {
-      if (event.target.closest?.('.dowork-select-popup')) event.preventDefault();
-    }}>
-      <DialogTitle>工具与模型</DialogTitle>
+    <Button className="ba-model-select-trigger" variant="outline" type="button" aria-label="选择工具与模型" aria-haspopup="dialog" aria-expanded={open} onClick={onOpen}>
+      {savedProvider?.icon || <UIIcon name="box" size={16} />}
+      <span className="ba-model-selection-summary"><strong>{savedModel || saved.modelId || '选择模型'}</strong>{saved.providerId && <small>{savedProvider?.label || saved.providerId}{saved.options?.reasoningEffort && ` · ${Object.hasOwn(reasoningLevelLabels, saved.options.reasoningEffort) ? reasoningLevelLabels[saved.options.reasoningEffort] : saved.options.reasoningEffort}`}</small>}</span>
+      <UIIcon name="chevronDown" size={15} />
+    </Button>
+    <Modal open={open} onClose={onClose} className="ba-model-dialog" contentClassName="ba-model-dialog-content" title="工具与模型" closeLabel="关闭" backdropBlur={false}
+      footer={<><Button variant="ghost" type="button" onClick={onClose}>取消</Button>
+        <Button type="button" disabled={unavailableCatalog || !providerSelected || !value.modelId || unsupportedEffort || (harness !== 'official' && !externalModelAvailable)} onClick={onApply}>应用</Button></>}>
       <div className="ba-model-fields">
         {canChangeHarness
           ? <Picker label="执行 Harness" value={harness} options={harnesses} searchable={false} onChange={onHarnessChange} />
@@ -684,55 +1023,122 @@ function ModelSelection({ open, saved, harness, draft: value, canChangeHarness, 
       {efforts.length > 0 && <ModelEffortPicker options={effortOptions} value={effort ?? ''} disabled={unavailableCatalog} onCommit={effortId => onChange(withEffort(value, effortId))} />}
       {showReasoning && reasoningUnavailable && <p className="ba-model-feedback" data-error="true" role="alert"><span>暂时无法读取推理档位。</span><Button variant="ghost" type="button" onClick={() => assistantModelCatalog.invalidate()}>重试</Button></p>}
       {showReasoning && !reasoningUnavailable && !unsupportedEffort && !efforts.length && <p className="ba-model-feedback" role="status">模型目录未提供此模型的推理档位。</p>}
-      <div className="ba-model-dialog-actions">
-        <DialogClose asChild><Button variant="ghost" type="button">取消</Button></DialogClose>
-        <Button type="button" disabled={unavailableCatalog || !providerSelected || !value.modelId || unsupportedEffort || (harness !== 'official' && !externalModelAvailable)} onClick={onApply}>应用</Button>
-      </div>
-    </DialogContent>}
+    </Modal>
   </>;
 }
-function Identity({ snapshot, refresh, onDirtyChange, onDesign, requestedTab, active, modelsOnly = false }) {
+function createConfigEditorState() {
+  const listeners = new Set();
+  let state = {};
+  return {
+    getSnapshot: () => state,
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    update(fields) {
+      state = { ...state, ...fields };
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+function ConfigEditor({ latestConfig, refresh, onDirtyChange, modelEditor, children }) {
+  const [localEditor] = useState(createConfigEditorState);
+  const editor = modelEditor || localEditor;
+  const { draft, savedConfig, busy, saved, saveError } = useSyncExternalStore(editor.subscribe, editor.getSnapshot);
+  const cleanConfig = (savedConfig?.revision > latestConfig.revision) ? savedConfig : latestConfig;
+  const baseConfig = draft?.baseConfig || cleanConfig;
+  const config = draft?.config || cleanConfig;
   const [confirm, confirmation] = useConfirmation();
-  const [config, setConfig] = useState(snapshot.config), [baseConfig, setBaseConfig] = useState(snapshot.config);
-  const [busy, setBusy] = useState(false), [saved, setSaved] = useState('');
-  const [saveError, setSaveError] = useState(null);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const errorMessage = useRef(null);
   useEffect(() => { if (saveError) { errorMessage.current?.focus({ preventScroll: true }); errorMessage.current?.scrollIntoView({ block: 'nearest' }); } }, [saveError]);
-  const patch = identityConfigPatch(config, baseConfig);
+  const makePatch = modelEditor ? roleModelConfigPatch : (next, base) => next.name === base.name ? {} : { name: next.name };
+  const patch = makePatch(config, baseConfig);
   const dirty = Object.keys(patch).length > 0;
   useEffect(() => { onDirtyChange?.(dirty); return () => onDirtyChange?.(false); }, [dirty, onDirtyChange]);
-  useEffect(() => {
-    if (!dirty) { setConfig(snapshot.config); setBaseConfig(snapshot.config); }
-  }, [snapshot.config, snapshot.profile?.identity]);
-  const change = update => { setConfig(value => ({ ...value, ...update })); setSaved(''); setSaveError(null); };
+  const change = update => {
+    const next = { ...config, ...update };
+    const draft = Object.keys(makePatch(next, baseConfig)).length ? { baseConfig, config: next } : null;
+    editor.update({ draft, saved: '', saveError: null });
+  };
+  const discard = () => {
+    setDiscardOpen(false);
+    editor.update({ draft: null, saved: '', saveError: null });
+  };
+  const onDiscard = async () => {
+    if (modelEditor) { setDiscardOpen(true); return; }
+    if (await confirm({ title: '放弃未保存的修改？', description: '取消后将恢复到已保存的设置。', confirmLabel: '放弃修改', cancelLabel: '继续编辑', destructive: true })) discard();
+  };
   async function save(event) {
-    event?.preventDefault(); if (busy || !dirty) return;
-    const invalid = modelsOnly && validateModelSettings(config);
-    if (invalid) { setSaveError(invalid); return; }
-    setBusy(true); setSaved(''); setSaveError(null);
+    event.preventDefault();
+    if (editor.getSnapshot().busy || !dirty) return;
+    const invalid = modelEditor && validateModelSettings(config);
+    if (invalid) { editor.update({ saveError: invalid }); return; }
+    editor.update({ busy: true, saved: '', saveError: null });
     try {
-      if (Object.keys(patch).length) {
-        const response = await saveConfigPatch(api, baseConfig, patch);
-        const next = response.config || response; setConfig(next); setBaseConfig(next);
-      }
-      setSaved('已保存');
+      const response = await saveConfigPatch(api, baseConfig, patch);
+      editor.update({ draft: null, savedConfig: response.config || response, saved: '已保存' });
+      if (modelEditor) document.dispatchEvent(new Event('benchgo:assistant-changed'));
       // The config response already updates every subscriber; a state refresh is
       // independent, so a later network failure cannot turn a successful save into failure.
-      void refresh().catch(cause => setSaved('已保存；刷新失败：' + cause.message));
-    } catch (cause) { setSaveError({ message: cause.message || '保存未完成，请重试。' }); }
-    finally { setBusy(false); }
+      if (refresh) void refresh().catch(cause => editor.update({ saved: '已保存，刷新失败：' + cause.message }));
+    } catch (cause) { editor.update({ saveError: { message: cause.message || '保存未完成，请重试。' } }); }
+    finally { editor.update({ busy: false }); }
   }
-  const identityFields = <Field label="名字"><input placeholder="未命名（可选）" maxLength={100} value={config.name || ''} onChange={event => change({ name: event.target.value })} /></Field>;
-  return <form className="ba-identity-pane" onSubmit={save}>{confirmation}<fieldset disabled={busy} aria-label={modelsOnly ? '模型设置' : '身份配置'} className="ba-identity-panel" data-tab={modelsOnly ? 'models' : 'identity'}>
-    {modelsOnly ? <ModelSettings config={config} validationError={saveError} onChange={change} ModelFields={ModelFields} IconButton={IconButton} /> : (
-      <PetSettings api={api} config={snapshot.config} identityFields={identityFields} onChanged={refresh} onDesign={onDesign} active={active} focusAssets={requestedTab === 'pet'} />
-    )}
+  return <form className="ba-identity-pane" onSubmit={save}>{confirmation}<fieldset disabled={busy} aria-label={modelEditor ? '模型设置' : '身份配置'} className="ba-identity-panel" data-tab={modelEditor ? 'models' : 'identity'}>
+    {children({ config, change, saveError })}
   </fieldset>{saveError && <div className="ba-identity-error" role="alert" tabIndex={-1} ref={errorMessage}><UIIcon name="close" size={16} /><span>{saveError.message}</span></div>}
     {(dirty || saved || busy || saveError) && <footer className="ba-identity-save" data-dirty={dirty}>
       <span role="status"><UIIcon name={busy ? 'refresh' : dirty ? 'edit' : 'check'} size={16} />{busy ? '正在保存…' : saved || '有未保存的修改'}</span>
-      <div className="ba-row-actions">{dirty && <Button variant="ghost" type="button" className="ba-quiet" disabled={busy} onClick={async () => { if (!await confirm({ title: '放弃未保存的修改？', description: '取消后将恢复到已保存的设置。', confirmLabel: '放弃修改', cancelLabel: '继续编辑', destructive: true })) return; const latest = assistantConfigSync.getSnapshot() || snapshot.config; setConfig(latest); setBaseConfig(latest); setSaved(''); setSaveError(null); }}>取消修改</Button>}<Button variant="default" type="submit" className="ba-primary" disabled={busy || !dirty}>{busy ? '保存中…' : saveError ? '重试保存' : '保存更改'}</Button></div>
+      <div className="ba-row-actions">{dirty && <Button variant="ghost" type="button" className="ba-quiet" disabled={busy} onClick={onDiscard}>取消修改</Button>}<Button variant="default" type="submit" className="ba-primary" disabled={busy || !dirty}>{busy ? '保存中…' : saveError ? '重试保存' : '保存更改'}</Button></div>
     </footer>}
+    {modelEditor && <Modal open={discardOpen} onClose={() => setDiscardOpen(false)} title="放弃未保存的修改？" description="取消后将恢复到已保存的模型设置。" closeLabel="关闭" tone="warning" backdropBlur={false}
+      footer={<><Button variant="ghost" onClick={() => setDiscardOpen(false)}>继续编辑</Button><Button variant="destructive" onClick={discard}>放弃修改</Button></>} />}
   </form>;
+}
+
+function Identity({ snapshot, refresh, onDirtyChange, onDesign, requestedTab, active }) {
+  return <ConfigEditor latestConfig={snapshot.config} refresh={refresh} onDirtyChange={onDirtyChange}>
+    {({ config, change }) => <PetSettings api={api} config={snapshot.config} onChanged={refresh} onDesign={onDesign} active={active} focusAssets={requestedTab === 'pet'}
+      identityFields={<Field label="名字"><input placeholder="未命名（可选）" maxLength={100} value={config.name || ''} onChange={event => change({ name: event.target.value })} /></Field>} />}
+  </ConfigEditor>;
+}
+
+function RoleModelEditor({ config, editor }) {
+  return <ConfigEditor latestConfig={config} modelEditor={editor}>
+    {({ config, change, saveError }) => <ModelSettings config={config} validationError={saveError} onChange={change} ModelFields={ModelFields} IconButton={IconButton} />}
+  </ConfigEditor>;
+}
+
+function AssistantModelSettings({ editor }) {
+  const config = useSyncExternalStore(assistantConfigSync.subscribe, assistantConfigSync.getSnapshot);
+  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    setError('');
+    const load = () => readState(controller.signal).then(({ config }) => {
+      if (!config) throw new Error('模型配置暂不可用');
+      if (!controller.signal.aborted) setError('');
+    }).catch(cause => {
+      if (!controller.signal.aborted) setError(cause.message);
+    });
+    void load();
+    document.addEventListener('benchgo:assistant-changed', load);
+    return () => { controller.abort(); document.removeEventListener('benchgo:assistant-changed', load); };
+  }, [attempt]);
+  return <section className="ba-role-model-settings" aria-label="协作模型">
+    <style>{modelSettingsCss}</style>
+    <h2>协作模型</h2>
+    {error && <div className="ba-model-feedback" role="alert" data-error="true"><span>读取协作模型设置失败：{error}</span><Button variant="ghost" onClick={() => setAttempt(value => value + 1)}>重试</Button></div>}
+    {config ? <RoleModelEditor config={config} editor={editor} /> : !error && <Loading label="正在读取协作模型设置" compact />}
+    <BotModelSettings api={api} />
+  </section>;
+}
+
+function mountAssistantModelSettings(ctx) {
+  const editor = createConfigEditorState();
+  ctx.slots.inject('settings.models.footer', () => ctx.slots.register({
+    name: 'settings.models.footer', id: 'benchgo-assistant-models', inject: () => ({ editor }),
+  }, AssistantModelSettings));
 }
 
 function mergeHistory(previous, incoming, earlier = false) {
@@ -778,21 +1184,40 @@ export function AssistantPage({ ctx, SessionProvider, renderSlot }) {
   const [snapshot, setSnapshot] = useState(null), [error, setError] = useState(''), [tab, setTab] = useState(selectedAssistantTab);
   const [threadId, setThreadId] = useState(selectedAssistantThread), [history, replaceHistory] = useState({ messages: [], running: false });
   const [requestedTask, setRequestedTask] = useState(selectedAssistantTask);
+  const [connectionsBot, setConnectionsBot] = useState(selectedConnectionsBot);
+  const [resourceBot, setResourceBot] = useState(selectedResourceBot);
+  const resourceKey = resourceBot && JSON.stringify([groupBotKey(resourceBot), resourceBot.hostGeneration]);
+  const [groupBot, setGroupBot] = useState(selectedGroupBot);
   const [clearingId, setClearingId] = useState(null);
   const clearingThread = useRef(null), clearCommand = useRef(null);
   const threads = snapshot?.state?.threads || [];
   const selected = threads.find(thread => thread.id === threadId);
+  const botId = selected?.botId ?? selectedLocalBotId ?? 'default';
+  const ownerBot = snapshot?.state?.bots?.find(bot => bot.id === botId);
+  const botModel = ownerBot?.modelPreference?.model;
+  const localBot = snapshot && {
+    ...ownerBot,
+    id: botId,
+    threadId: ownerBot?.threadId ?? 'main',
+    name: (botId === 'default' ? snapshot.config.name : ownerBot?.name || threads.find(row => row.id === ownerBot?.threadId)?.title) || 'BOT',
+    pet: botId === 'default' ? snapshot.config.pet : ownerBot?.pet,
+  };
   const main = threadId === 'main', chatName = main ? '主聊天' : '旁聊';
   const canClear = main || !!selected && !selected.sourceKey && !selected.archived;
   useEffect(() => {
-    const openThread = event => select(event.detail);
+    const openThread = event => { setGroupBot(null); select(event.detail); };
     document.addEventListener('benchgo:assistant-thread', openThread);
     return () => document.removeEventListener('benchgo:assistant-thread', openThread);
   }, []);
   useEffect(() => {
-    const openTab = event => { setTab(event.detail || 'chat'); setRequestedTask(selectedAssistantTask); };
+    const openTab = event => { setGroupBot(null); setTab(event.detail || 'chat'); setRequestedTask(selectedAssistantTask); setConnectionsBot(selectedConnectionsBot); setResourceBot(selectedResourceBot); };
     document.addEventListener('benchgo:assistant-tab', openTab);
     return () => document.removeEventListener('benchgo:assistant-tab', openTab);
+  }, []);
+  useEffect(() => {
+    const selectGroupBot = event => setGroupBot(event.detail);
+    document.addEventListener('benchgo:assistant-group-bot', selectGroupBot);
+    return () => document.removeEventListener('benchgo:assistant-group-bot', selectGroupBot);
   }, []);
   const current = useRef(threadId), epoch = useRef(0), historyReads = useRef(new Map());
   // Unchanged messages keep their identity, so a poll re-renders only rows whose data moved.
@@ -831,7 +1256,7 @@ export function AssistantPage({ ctx, SessionProvider, renderSlot }) {
   }, []);
   const openExecution = useCallback(target => openExecutionSession(ctx, target), [ctx]);
   const openResources = useCallback((next, selection) => openAssistantTab(ctx, next, selection), [ctx]);
-  const configureModel = useCallback(() => openResources('models'), [openResources]);
+  const configureModel = useCallback(() => openSettingsSection(ctx.slots, 'models'), [ctx]);
   useEffect(() => {
     if (tab !== 'chat' || !history.sessionId) return;
     let timer, disposed = false;
@@ -918,7 +1343,7 @@ export function AssistantPage({ ctx, SessionProvider, renderSlot }) {
       }
     }
   };
-  clearCommand.current = { sessionId: canClear && tab === 'chat' && !execution ? history.sessionId : null, run: clearChat };
+  clearCommand.current = { sessionId: canClear && tab === 'chat' && !execution && !groupBot ? history.sessionId : null, run: clearChat };
   useEffect(() => {
     const registration = ctx.inject(['commandUi'], scope => {
       scope.effect(() => scope.commandUi.register({
@@ -967,11 +1392,25 @@ export function AssistantPage({ ctx, SessionProvider, renderSlot }) {
   }, [threadId, tab, ctx]);
   const select = (id) => { const next = id || 'main'; selectedAssistantThread = next; setTab('chat'); if (current.current === next) return; epoch.current++; current.current = next; setThreadId(next); replaceHistory({ messages: [], running: false }); loadErrors.current.clear(); setError(''); };
   const view = tab === 'chat' ? 'chat' : 'studio', clearingChat = threadId === clearingId;
+  const scopedResources = tab === 'bot-resources' && resourceBot;
+  if (scopedResources && !botResourceDrafts.has(resourceKey)) botResourceDrafts.set(resourceKey, new Map());
+  const obscured = !!(execution || groupBot);
   const dismissLoadError = () => { loadErrors.current.clear(); setError(''); };
+  const picker = (bot, currentThreadId, title, channel, onSelect) => <BotConversationPicker key={groupBotKey(bot)}
+    bot={bot} currentThreadId={currentThreadId} title={title} channel={channel} api={api} statusSource={sessionStatusSource(ctx)} onSelect={onSelect}
+    renderChannels={onNavigate => <div className="ba-conversation-picker-channels"><BotCommunications
+      ctx={ctx} active bot={bot} currentThread={currentThreadId} onNavigate={onNavigate} /></div>} />;
+  const localPicker = !obscured && view === 'chat' && localBot && picker(localBot, threadId,
+    selected?.sourceKey ? channelThreadTitle(selected) : threadId === localBot.threadId ? '主聊' : selected?.title || '旁聊',
+    !!selected?.sourceKey, result => openAssistantThread(ctx, result.threadId, localBot.id));
+  const remotePicker = groupBot && !execution && picker(groupBot, groupBot.communicationThreadId || groupBot.sideThreadId || groupBot.threadId,
+    groupBot.communicationTitle || groupBot.sideTitle || '主聊', !!groupBot.communicationThreadId,
+    result => openGroupBot(ctx, { ...groupBot, sessionId: result.sessionId, communicationThreadId: undefined, communicationTitle: undefined,
+      sideThreadId: result.threadId === groupBot.threadId ? undefined : result.threadId, sideTitle: result.title }));
   return <ActivityProvider>
     <BackgroundSessions ctx={ctx} state={snapshot?.state} selectedSessionId={history.sessionId} />
     <div className="ba-root"><main className="ba-main">
-      <div className="ba-assistant-content" hidden={!!execution}>
+      <div className="ba-assistant-content" hidden={obscured}>
         {snapshot && <PendingInteractions ctx={ctx} currentSessionId={tab === 'chat' ? history.sessionId : undefined} threads={[
           ...(snapshot.state.mainSessionId && !threads.some(thread => thread.id === 'main') ? [{ id: 'main', title: '主聊天', sessionId: snapshot.state.mainSessionId }] : []),
           ...threads.filter(thread => thread.sessionId),
@@ -981,36 +1420,47 @@ export function AssistantPage({ ctx, SessionProvider, renderSlot }) {
           ? <ChatConnectionState message="暂时无法加载助手" description={error} retryLabel="重试加载" onRetry={retryLoad} />
           : <div className="ba-resource-initial"><ResourceState kind="loading" title="正在准备助手" description="正在读取配置与资源，请稍候。" /></div>)
           : <>
-            <RetainedPane active={!execution && view === 'studio'}>
-              <Studio active={!execution && view === 'studio'} requestedTab={tab} requestedTask={requestedTask}
+            <RetainedPane active={!obscured && view === 'studio' && !scopedResources}>
+              <Studio active={!obscured && view === 'studio' && !scopedResources} requestedTab={tab} requestedTask={requestedTask} connectionsBot={connectionsBot}
                 initialSection={['tasks', 'goals', 'memory', 'connections'].includes(tab) ? tab : 'identity'}
-                initialIdentityTab={['models', 'pet'].includes(tab) ? tab : 'info'} snapshot={snapshot} ctx={ctx} refresh={refresh}
+                snapshot={snapshot} ctx={ctx} refresh={refresh}
                 threadId={threadId} SessionProvider={SessionProvider} renderSlot={renderSlot}
                 loadError={view === 'studio' ? error : ''} onRetryLoad={retryLoad} onDismissLoadError={dismissLoadError} />
             </RetainedPane>
+            {scopedResources && !obscured && <Studio key={resourceKey} snapshot={snapshot} ctx={ctx}
+              refresh={refresh} resourceBot={resourceBot} resourceDrafts={botResourceDrafts.get(resourceKey)} initialSection="documents" />}
             {view === 'chat' && <>
               {clearingChat && history.sessionId && <Loading label={`正在清理${chatName}…`} compact />}
-              {history.sessionId ? <AssistantConversation key={threadId} active={!execution} ctx={ctx}
+              {history.sessionId ? <AssistantConversation key={threadId} active={!obscured} ctx={ctx}
                 sessionId={history.sessionId} threadId={threadId} channel={!!selected?.sourceKey} history={history} onLoadEarlier={loadEarlier} onRefresh={onRefresh}
                 SessionProvider={SessionProvider} renderSlot={renderSlot} api={api} assistantName={snapshot.config.name}
                 assistantConfig={snapshot.config} petExpression={snapshot.petExpression} onOpenResources={openResources} onOpenExecution={openExecution}
+                conversationPicker={localPicker}
                 loadError={error} onRetryLoad={retryLoad} onDismissLoadError={dismissLoadError}
-                onClear={canClear ? clearChat : undefined} clearPending={clearingChat} onConfigureModel={!snapshot.config.models?.length ? configureModel : undefined} />
-                : error ? <ChatConnectionState message="聊天暂未连接" description={error} onRetry={retryLoad} />
-                  : <div className="ba-resource-initial"><Loading label={`正在打开${chatName}`} /></div>}
+                onClear={canClear ? clearChat : undefined} clearPending={clearingChat}
+                onConfigureModel={!snapshot.config.models?.length && !botModel ? configureModel : undefined} />
+                : <>{localPicker && <div className="ba-picker-fallback">{localPicker}</div>}{error
+                  ? <ChatConnectionState message="聊天暂未连接" description={error} onRetry={retryLoad} />
+                  : <div className="ba-resource-initial"><Loading label={`正在打开${chatName}`} /></div>}</>}
             </>}
           </>}
       </div>
       {execution && <ExecutionSessionPanel ctx={ctx} execution={execution} api={api} SessionProvider={SessionProvider} renderSlot={renderSlot}
         onClose={() => executionSessionNavigation.close()} onOpenTask={taskId => openAssistantTab(ctx, 'tasks', { taskId })} />}
-    </main>{!execution && snapshot && tab === 'chat' && <ActivityPanel onOpenReminder={id => openAssistantThread(ctx, id)} api={api} ctx={ctx}
+      {groupBot && !execution && <GroupBotChat key={groupBotSessionKey(groupBot)} bot={groupBot} api={api} conversationPicker={remotePicker}
+        onClose={() => openGroupBot(ctx, null)} />}
+    </main>{!obscured && snapshot && tab === 'chat' && <ActivityPanel onOpenReminder={id => openAssistantThread(ctx, id)} api={api} ctx={ctx}
       sessionId={history.sessionId} SessionProvider={SessionProvider} renderSlot={renderSlot} onOpenExecution={openExecution}
       assistantConfig={snapshot.config} onOpenResources={(next, selection) => openAssistantTab(ctx, next, selection)} />}</div>
   </ActivityProvider>;
 }
 export function mountAssistant(ctx) {
+  mountAssistantModelSettings(ctx);
   ctx.effect(() => {
-    const openTask = event => { if (typeof event.detail === 'string' && event.detail) openAssistantTab(ctx, 'tasks', { taskId: event.detail }); };
+    const openTask = event => {
+      const task = typeof event.detail === 'string' ? { taskId: event.detail } : event.detail;
+      if (typeof task?.taskId === 'string' && task.taskId) openAssistantTab(ctx, 'tasks', task);
+    };
     document.addEventListener('benchgo:assistant-open-task', openTask);
     return () => document.removeEventListener('benchgo:assistant-open-task', openTask);
   });
@@ -1027,7 +1477,7 @@ export function mountAssistant(ctx) {
   });
   mountSessionRoleControls(ctx, api, async role => {
     if (role.role === 'router') { openAssistantThread(ctx, role.threadId); return; }
-    const entries = (await api('executionSessions')).sessions || [];
+    const entries = (await api('executionSessions', { taskId: role.taskId })).sessions || [];
     const execution = entries.find(row => row.remote !== true && row.sessionId === role.sessionId);
     if (!execution) throw new Error('执行记录暂不可用，请在原任务查看当前执行。');
     await openExecutionSession(ctx, execution);
@@ -1043,10 +1493,7 @@ export function mountAssistant(ctx) {
     const dispose = ctx.slots.register({ name: 'main', key: PANEL, children: { ...assistantConversationChildren, ...reviewApprovalChildren }, inject: () => ({ ctx }) }, AssistantPage);
     const pending = pendingAssistantPanel;
     pendingAssistantPanel = null;
-    if (!initialPanelSelected) {
-      initialPanelSelected = true;
-      openAssistantThread(ctx, 'main');
-    } else if (pending?.layout === ctx.layout && pending.signal && !pending.signal.aborted
+    if (pending?.layout === ctx.layout && pending.signal && !pending.signal.aborted
       && ctx.layout.panelInfo.getSnapshot().activePanelId === null) {
       // Restore only an interrupted panel mount, without resetting its thread/tab.
       // Any subsequent user navigation, even to the native session, cancels this.

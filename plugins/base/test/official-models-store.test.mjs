@@ -41,7 +41,7 @@ async function harness() {
       listProviders: async () => ({ ok: true, value: (accountListed ? [account, stepfun] : [stepfun]).map(row => ({ id: row.provider, name: row.displayName })) }),
       listConfigurableProviders: async () => ({ ok: true, value: accountListed ? [account, stepfun] : [stepfun] }),
     },
-    session: { modelCatalog: () => { const pending = defer(); catalogs.push(pending); return pending.promise; } },
+    models: { catalog: () => { const pending = defer(); catalogs.push(pending); return pending.promise; } },
     credentials: { describe: async refs => ({ ok: true, value: Object.fromEntries(refs.map(ref => [ref, { configured: true }])) }) },
   } };
   const getPath = (value, keys) => keys.reduce((next, key) => next?.[key], value);

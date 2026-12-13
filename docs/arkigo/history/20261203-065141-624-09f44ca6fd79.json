@@ -1,0 +1,145 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T06:51:41.624Z",
+  "by": "codex",
+  "reason": "记录项目会话首发优化与定向验收结果",
+  "base": "0415a79d816f",
+  "result": "09f44ca6fd79",
+  "changes": [
+    {
+      "op": "update",
+      "id": "models.select",
+      "fields": [
+        "body.steps",
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "models.select",
+        "type": "flow",
+        "title": "选择模型并启动原生会话",
+        "summary": "选中的 Harness、供应商和模型经过校验后写入会话并用于实际请求。",
+        "parent": "models",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "ends": [
+            "restore"
+          ],
+          "start": "catalog",
+          "steps": [
+            {
+              "action": "从基础层获取供应商、配置模型和工具可用性，按协议能力筛选。",
+              "failure": "显示缺少配置或不支持原因。",
+              "id": "catalog",
+              "title": "读取共享目录"
+            },
+            {
+              "action": "按 [[models.identity]] 校验完整组合，保存选项。",
+              "id": "select",
+              "title": "提交显式选择"
+            },
+            {
+              "action": "[[models.commander]] 准备配置并校验绑定后连接，转发正文和事件。",
+              "failure": "原绑定不可用时报告原因，保留会话与原始配置。",
+              "id": "launch",
+              "title": "启动或连接真实 Agent"
+            },
+            {
+              "action": "用户可以重新连接已保存原生句柄，或归档并释放进程。",
+              "failure": "缺少原句柄时给出诊断，由用户决定如何继续。",
+              "id": "restore",
+              "title": "恢复还是归档"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "catalog",
+              "to": "select"
+            },
+            {
+              "from": "select",
+              "to": "launch"
+            },
+            {
+              "from": "launch",
+              "to": "restore"
+            }
+          ],
+          "trigger": "用户在工作台的项目或会话中选择模型并发送消息。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/04-模型与工具/模型与供应商.md",
+            "symbol": "共享 API 配置"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/04-模型与工具/原生工具与会话.md",
+            "symbol": "调度边界"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "8aa9525b55c34ba8d2505e8427e1fe179e230e28af6adbaff3d0852e570bf505",
+              "path": "plugins/base/src/model-providers.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "9ea14525a99b3bcb59a053b038d0d503855106f20f5ef9f009d2dde6996105df",
+              "path": "plugins/harness/src/selection.mjs",
+              "symbol": "harnessSelection"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "e4e2df73cd9abefcbeed70f2b0256e2934d4300cd066d68beff25da76d299a11",
+              "path": "plugins/harness/src/runtime.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "b3419a52ec87ee08d96b6e616654550827ab64ca05c7fba952776ef430accb29",
+              "path": "plugins/harness/src/plugin.mjs"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "models.select.first-send-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "models.select.first-send-check",
+        "type": "acceptance",
+        "title": "首发只等所选模型",
+        "summary": "项目会话使用原生 Harness 首次发送时，仅核对实际选中的模型路由。",
+        "parent": "models.select",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "项目会话选中了原生 Harness 的 API 模型。",
+            "另一个供应商的模型目录响应慢或无响应。"
+          ],
+          "then": [
+            "校验目标 Harness、供应商和模型原始 ID，独立于其他供应商目录完成。",
+            "配置失效后重新验证，继续执行原生启动与凭据校验。"
+          ],
+          "when": "发送首条消息或解析当前已选模型。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-03 用户要求缩短项目新会话创建和首条请求发出前的等待。"
+          }
+        ]
+      }
+    }
+  ]
+}

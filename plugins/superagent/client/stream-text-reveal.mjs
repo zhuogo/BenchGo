@@ -29,7 +29,8 @@ export function installStreamTextReveal(root) {
   if (!window?.MutationObserver || !window.ResizeObserver || !root.animate) return noop;
   const media = window.matchMedia('(prefers-reduced-motion: reduce)');
   const entries = new Set();
-  let layer, finishing = false, disposed = false, finishingBlocks = 0;
+  let layer, frame, resized = false, finishing = false, disposed = false, finishingBlocks = 0;
+  const queued = [];
   const selected = () => {
     const selection = document.getSelection();
     return selection && !selection.isCollapsed && selection.containsNode(root, true);
@@ -37,6 +38,7 @@ export function installStreamTextReveal(root) {
   function detach() {
     if (disposed) return;
     disposed = true;
+    if (frame !== undefined) window.cancelAnimationFrame(frame);
     observer.disconnect(); resize.disconnect();
     root.removeAttribute('data-stream-revealing');
     root.removeEventListener('pointerdown', clear);
@@ -120,9 +122,23 @@ export function installStreamTextReveal(root) {
       animation.onfinish = () => remove(entry);
     });
   }
-  const observer = new window.MutationObserver(process);
+  // Collect consecutive Markdown commits before reading layout. One burst
+  // shares the same geometry read and reveals the full appended suffix.
+  const schedule = () => {
+    if (frame !== undefined) return;
+    frame = window.requestAnimationFrame(() => {
+      frame = undefined;
+      if (queued.length) process(queued.splice(0));
+      else if (resized && entries.size) checkGeometry();
+      resized = false;
+    });
+  };
+  const observer = new window.MutationObserver(records => {
+    for (const record of records) if (!ownMutation(record)) queued.push(record);
+    if (queued.length) schedule();
+  });
   observer.observe(root, { subtree: true, childList: true, characterData: true, characterDataOldValue: true });
-  const resize = new window.ResizeObserver(() => { if (entries.size) checkGeometry(); });
+  const resize = new window.ResizeObserver(() => { if (entries.size) { resized = true; schedule(); } });
   resize.observe(root);
   root.dataset.streamRevealing = 'true';
   root.addEventListener('pointerdown', clear, { passive: true });
@@ -134,7 +150,8 @@ export function installStreamTextReveal(root) {
     if (disposed || finishing) return;
     // React can append the last text and settle streaming in the same commit,
     // before MutationObserver gets its microtask. Include that final suffix.
-    process(observer.takeRecords());
+    if (frame !== undefined) { window.cancelAnimationFrame(frame); frame = undefined; }
+    process([...queued.splice(0), ...observer.takeRecords()]);
     finishing = true;
     // Block entry is presentation state too: removing its CSS selector on the
     // business streaming boundary would snap the last new paragraph to opaque.

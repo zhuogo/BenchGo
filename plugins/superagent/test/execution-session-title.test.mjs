@@ -7,6 +7,10 @@ import { createAssistantOrchestrationStore } from '../src/orchestration-store.mj
 import { createAssistantRuntimeStore } from '../src/runtime-store.mjs';
 import { createTaskManagement } from '../src/task-management.mjs';
 import { createExecutionSessionTitles } from '../src/execution-session-title.mjs';
+import { Session } from '@deepseek-ai/dsh-session-store';
+import { buildSessionHeader } from '@deepseek-ai/dsh-session';
+import { Context } from '@deepseek-ai/cordis';
+import { MemorySessionDataService } from '../../../deepseek-harness/packages/test-support/agent-loop-testkit/lib/index.js';
 
 const latestTitle = events => {
   const event = events.findLast(item => item.type === 'session/title');
@@ -22,6 +26,7 @@ async function fixture(t) {
   const services = [], warnings = [], operations = [];
   const failures = {};
   const ctx = {
+    sessionData: new MemorySessionDataService(new Context()),
     get(name) { return this[name]; },
     logger: { warn: (...args) => warnings.push(args) },
     on(name, listener) {
@@ -38,11 +43,12 @@ async function fixture(t) {
         stored.set(session.id, { header: session.header, inheritedEventCount: 0, events: structuredClone(session.snapshotEvents()) });
         return true;
       },
-      prepare(id, input) {
+      prepare(data, options) {
+        const session = Session.fromData(data, options);
+        const { id } = session;
         operations.push(['prepare', id]);
         assert.equal(live.has(id), false, 'cache preparation must not create a live execution');
-        return { id, header: { ...input.meta, id }, inheritedEventCount: input.inheritedEventCount,
-          snapshotEvents: () => input.seed, seq: input.seed.length };
+        return session;
       },
     },
     sessionTitle: {
@@ -104,8 +110,8 @@ async function fixture(t) {
   }
   function session(binding, { title, source = 'fallback', cold = false, id = binding.run.sessionId, parentSession, cwd } = {}) {
     const events = [];
-    const header = { id, createdAt: Date.now(), cwd: cwd || binding.run.workingDirectory,
-      ...(parentSession ? { parentSession, origin: 'subagent' } : {}) };
+    const header = buildSessionHeader(id, { cwd: cwd || binding.run.workingDirectory,
+      ...(parentSession ? { parentSession, origin: 'subagent' } : {}) });
     const value = { id, header, snapshotEvents: () => events,
       append(type, data) { events.push({ seq: events.length, time: Date.now(), type, data }); } };
     if (title !== undefined) value.append('session/title', { title, messageSeqs: [],

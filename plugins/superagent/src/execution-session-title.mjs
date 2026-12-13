@@ -1,4 +1,6 @@
 import { basename } from 'node:path';
+import { checkSessionLog } from '@deepseek-ai/dsh-session';
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data';
 import { normalizeTaskTitle } from './task-title.mjs';
 import { taskPresentationKey } from './task-archive.mjs';
 
@@ -73,8 +75,8 @@ export function createExecutionSessionTitles({ ctx, database, metadata }) {
       if (disposed) return;
       // Cold list rows read cached projections. Await their checkpoint without
       // announcing the replay or disturbing the execution lifecycle.
-      const replay = sessions.prepare(sessionId, { seed: updated, meta: handle.header,
-        inheritedEventCount: handle.inheritedEventCount, eventState: 'shared-frozen' });
+      const data = new ArraySessionData(checkSessionLog(sessionId, handle.header, updated, handle.inheritedEventCount, 'snapshot'), ctx.sessionData);
+      const replay = sessions.prepare(data, { mode: 'create' });
       await cache.write(replay);
     } finally { await handle.close(); }
   }

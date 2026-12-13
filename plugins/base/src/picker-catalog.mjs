@@ -30,7 +30,8 @@ export async function resolveCatalogModel(llm, providerId, row) {
   catch { return row; }
 }
 export function createPickerCatalog({ commander, installer, providers, routeService, llm, isHarnessAvailable = () => true, cacheMs = 5000, modelCacheMs = 30_000 } = {}) {
-  let installCache, installAt = 0, installationJob, catalogJob, modelSnapshot;
+  let installCache, installAt = 0, installationJob, revision = 0;
+  const catalogReads = new Map();
   const installations = async () => {
     if (installCache && Date.now() - installAt < cacheMs) return installCache;
     // Model selection needs executable availability, not CLI versions or package-manager provenance.
@@ -45,9 +46,10 @@ export function createPickerCatalog({ commander, installer, providers, routeServ
   };
   const capability = tool => { const value = (routeService ?? commander?.routeService)?.supports?.(tool); return tool === 'deepseek' ? { supported: true } : value === true ? { supported: true } : value && typeof value === 'object' ? value : { supported: false }; };
   const supports = tool => isHarnessAvailable() && capability(tool).supported === true;
-  const providerModels = async providerId => {
+  const providerModels = async (providerId, modelId) => {
     const rows = llm?.listModels ? await llm.listModels(providerId) : await providers.models(providerId);
-    return Promise.all(rows.filter(row => cleanId(row?.id) && !row.kinds?.length && (!row.inputModalities?.length || row.inputModalities.includes('text'))).map(async row => {
+    return Promise.all(rows.filter(row => cleanId(row?.id) && (modelId === undefined || row.id === modelId)
+      && !row.kinds?.length && (!row.inputModalities?.length || row.inputModalities.includes('text'))).map(async row => {
       const resolved = await resolveCatalogModel(llm, providerId, row);
       const contextWindow = resolved.context?.contextWindow ?? resolved.contextWindow, reasoning = safeReasoning(resolved.reasoning);
       return { id: row.id, name: cleanId(row.name) ? row.name : row.id,
@@ -55,8 +57,8 @@ export function createPickerCatalog({ commander, installer, providers, routeServ
         ...(positive(contextWindow) ? { context: { contextWindow } } : {}), ...(reasoning ? { reasoning } : {}) };
     }));
   };
-  const build = async () => {
-    const [installed, configured] = await Promise.all([installations(), providers?.list?.() ?? []]);
+  const build = async selection => {
+    const [installed, configured] = await Promise.all([installations(), providers?.list?.(selection ? { providerId: selection.providerId } : undefined) ?? []]);
     const tools = [
       { id: 'deepseek', name: 'DeepSeek', installed: true, available: true, chatSupported: true, routeSupported: true },
       ...installed.map(tool => {
@@ -71,7 +73,8 @@ export function createPickerCatalog({ commander, installer, providers, routeServ
         };
       }),
     ];
-    const providerRows = configured.filter(provider => cleanId(provider.id) && provider.authMode === 'api' && provider.configured === true);
+    const providerRows = configured.filter(provider => cleanId(provider.id) && provider.authMode === 'api' && provider.configured === true
+      && (!selection || provider.id === selection.providerId));
     const routes = [];
     const visibleProviders = await Promise.all(providerRows.map(async source => {
       const provider = {
@@ -83,7 +86,7 @@ export function createPickerCatalog({ commander, installer, providers, routeServ
       let rows, accountModels;
       try {
         const [models, account, overrides] = await Promise.all([
-          providerModels(provider.id), source.managedRouterGo ? providers.routerGoProtocolModels(provider.id) : undefined,
+          providerModels(provider.id, selection?.model), source.managedRouterGo ? providers.routerGoProtocolModels(provider.id) : undefined,
           source.managedRouterGo ? undefined : providers.modelCapabilities?.(provider.id),
         ]);
         const byId = new Map(overrides?.map(({ modelId, capabilities }) => [modelId, capabilities]));
@@ -126,43 +129,62 @@ export function createPickerCatalog({ commander, installer, providers, routeServ
     routes.sort((a, b) => a.tool.localeCompare(b.tool) || a.providerId.localeCompare(b.providerId) || a.nativeModelId.localeCompare(b.nativeModelId));
     return { tools, providers: visibleProviders, routes };
   };
-  // Official selection asks native adapters to list models again, even for a
-  // known route. Reuse route metadata when the underlying inputs are unchanged.
-  const read = (reuse = false) => {
+  const snapshot = (key, available) => {
+    const current = catalogReads.get(key);
+    return current?.available === available && current.expires > Date.now() ? current.value : undefined;
+  };
+  // Exact lookups can use a completed catalog, but must not queue behind unrelated suppliers.
+  const read = (reuse = false, key, selection) => {
     const available = isHarnessAvailable();
-    if (catalogJob?.available !== available) catalogJob = undefined;
-    if (reuse && !catalogJob && modelSnapshot?.available === available && Date.now() < modelSnapshot.expires) return Promise.resolve(modelSnapshot.value);
-    if (!catalogJob) {
-      const operation = { available };
-      operation.promise = build().then(value => {
-        if (catalogJob === operation) {
-          modelSnapshot = value.providers.some(provider => provider.unavailableReason)
-            ? undefined : { available, value, expires: Date.now() + modelCacheMs };
+    let active = catalogReads.get(key);
+    if (!active?.promise || active.available !== available) {
+      const cached = reuse && ((selection && snapshot(undefined, available)) || snapshot(key, available));
+      if (cached) return Promise.resolve(cached);
+      for (const [id, entry] of catalogReads) {
+        if (!entry.promise && entry.expires <= Date.now()) catalogReads.delete(id);
+      }
+      const operation = { available, revision };
+      operation.promise = build(selection).then(value => {
+        if (catalogReads.get(key) === operation && !value.providers.some(provider => provider.unavailableReason)
+          && (!selection || value.routes.length > 0)) {
+          operation.value = value;
+          operation.expires = Date.now() + modelCacheMs;
         }
         return value;
-      }).catch(error => {
-        if (catalogJob === operation) modelSnapshot = undefined;
-        throw error;
-      }).finally(() => { if (catalogJob === operation) catalogJob = undefined; });
-      catalogJob = operation;
+      }).finally(() => {
+        operation.promise = undefined;
+        if (!operation.value && catalogReads.get(key) === operation) catalogReads.delete(key);
+      });
+      catalogReads.set(key, operation);
+      active = operation;
     }
-    const active = catalogJob;
-    return active.promise.then(value => {
-      if (active.available !== isHarnessAvailable() || active.invalidated) return read(reuse);
-      return value;
+    const invalidated = () => active.revision !== revision || available !== isHarnessAvailable();
+    return active.promise.then(value => invalidated() ? read(reuse, key, selection) : value, error => {
+      if (invalidated()) return read(reuse, key, selection);
+      throw error;
     });
   };
+  const adapterModel = row => ({ provider: 'commander-' + row.tool, id: row.modelId, name: row.name,
+    inputModalities: [...row.inputModalities], providerId: row.providerId, providerName: row.providerName, nativeModelId: row.nativeModelId,
+    ...(row.context ? { context: structuredClone(row.context) } : {}), ...(row.reasoning ? { reasoning: structuredClone(row.reasoning) } : {}) });
   return {
     list: async () => structuredClone(await read()),
     decodeModelId: decodeRouteModelId,
     invalidate({ installations = false } = {}) {
       if (installations) { installCache = undefined; installationJob = undefined; }
-      if (catalogJob) catalogJob.invalidated = true;
-      catalogJob = modelSnapshot = undefined;
+      revision++;
+      catalogReads.clear();
+    },
+    async model(tool, id) {
+      const selection = decodeRouteModelId(id);
+      if (!selection) return undefined;
+      const catalog = await read(true, id, selection);
+      const route = catalog.routes.find(row => row.tool === tool && row.modelId === id);
+      return route && adapterModel(route);
     },
     async models(tool, { fresh = false } = {}) {
       const catalog = await read(!fresh);
-      return catalog.routes.filter(row => row.tool === tool).map(row => ({ provider: 'commander-' + tool, id: row.modelId, name: row.name, inputModalities: [...row.inputModalities], providerId: row.providerId, providerName: row.providerName, nativeModelId: row.nativeModelId, ...(row.context ? { context: structuredClone(row.context) } : {}), ...(row.reasoning ? { reasoning: structuredClone(row.reasoning) } : {}) }));
+      return catalog.routes.filter(row => row.tool === tool).map(adapterModel);
     },
   };
 }

@@ -12,13 +12,23 @@ function remoteSessionProjection(database, task, assignment, run) {
     authorizationId: location.authorizationId || target.authorizationId };
   const ownerHostId = task.ownerHostId || database.ownerHostId?.();
   const harness = target.config?.harness;
-  return { available: !!(sessionId && location.executionId && ownerHostId && identity.deviceId && identity.hostId && identity.authorizationId), remote: true,
+  const detachedStop = assignment?.remoteStopDetached ? database.remoteControlCommand?.(assignment.id) : null;
+  const pendingStop = detachedStop && detachedStop.receipt?.phase !== 'cancelled';
+  const phase = pendingStop ? 'verifying' : location.phase || 'prepared';
+  const statusReason = pendingStop ? (detachedStop.state === 'pending' ? '发起设备已停止，等待向执行设备投递停止命令'
+    : detachedStop.receipt?.phase || detachedStop.receipt?.inactive ? '发起设备已停止，目标执行已结束' : '停止命令已送达，等待执行设备确认退出')
+    : location.observed?.error?.message || (location.available === false
+    ? `${location.observedAt ? '回执待同步' : '等待连接执行设备'}${location.connectionError ? `：${location.connectionError}` : ''}`
+    : ({ prepared: '原工单已保存，等待派发', submitted: '执行设备已收件，等待 Worker 启动', running: 'Worker 已启动',
+      verifying: '正在核对执行回执', waiting: '等待原工单处理请求', paused: 'Worker 已暂停', completed: '执行已完成', failed: '执行失败',
+      cancelled: '执行已停止', uncertain: location.observed?.reason || '执行结果待核实' })[phase]);
+  return { available: !!(location.sessionOwned && sessionId && location.executionId && ownerHostId && identity.deviceId && identity.hostId && identity.authorizationId), remote: true,
     taskId: task.id, title: task.title || task.target, ownerHostId,
     ...identity, deviceName: target.deviceName || target.name || identity.deviceId,
     executionId: location.executionId || null, sessionId, assignmentId: assignment?.id, runId: location.runId || run?.id,
-    status: task.status, phase: location.phase || 'prepared', observedAt: location.observedAt || null,
-    observed: location.available === true && !!location.observedAt, code: location.code,
-    reason: sessionId ? '远端执行会话只读，请在原任务补充或调整要求。' : '远端执行会话尚未就绪，请稍后重试。',
+    status: task.status, phase, observedAt: location.observedAt || null,
+    observed: location.available === true && !!location.observedAt, code: location.observed?.error?.code || location.code,
+    reason: statusReason,
     ...(['codex', 'claude'].includes(harness) ? { nativeWorker: true, harness } : {}),
     placement: task.mandate?.project ? 'project' : 'ungrouped', promptable: false };
 }
@@ -35,20 +45,28 @@ export function privateRouterSessionIds(state) {
 
 /** Router surfaces stay private; execution ownership never hides official sessions.
  * Only official subagents inherit execution ownership. Ordinary forks stay native. */
-export function superagentSessionInventory({ state, database, records = [] }) {
-  const owned = new Set(), executions = new Map(), remoteSessions = [];
-  const add = id => { if (typeof id === 'string' && id) owned.add(id); };
-  add(state.mainSessionId);
-  for (const thread of state.threads || []) add(thread.sessionId);
-  for (const ids of Object.values(state.sessionLineage || {})) for (const id of ids) add(id);
+function routerOwnership(state, database) {
+  const owned = new Set([state.mainSessionId, ...(state.threads || []).map(thread => thread.sessionId),
+    ...Object.values(state.sessionLineage || {}).flat()].filter(id => typeof id === 'string' && id));
   const roles = new Map(database.listSessionRoles().map(role => [role.sessionId, role]));
-  for (const id of roles.keys()) add(id);
-  const privateIds = new Set([...owned].filter(id => !roles.has(id) || roles.get(id).role === 'router'));
+  for (const id of roles.keys()) if (typeof id === 'string' && id) owned.add(id);
+  const privateSessionIds = [...owned].filter(id => !roles.has(id) || roles.get(id).role === 'router');
+  return { owned, roles, privateSessionIds };
+}
+
+export function sidebarPrivateSessionIds(state, database) {
+  return routerOwnership(state, database).privateSessionIds;
+}
+
+export function superagentSessionInventory({ state, database, records = [], taskId }) {
+  const { owned, roles, privateSessionIds } = routerOwnership(state, database);
+  const executions = new Map(), remoteSessions = [];
+  const add = id => { if (typeof id === 'string' && id) owned.add(id); };
   const headers = new Map(records.map(row => [row.header.id, row.header]));
   const projections = new Map(database.executionProjections().map(row => [row.sessionId, row]));
   for (const id of projections.keys()) add(id);
   for (let offset = 0; ; offset += 100) {
-    const tasks = database.listTasks({ limit: 100, offset });
+    const tasks = taskId === undefined ? database.listTasks({ limit: 100, offset }) : [database.getTask(taskId)].filter(Boolean);
     for (const task of tasks) for (const assignment of database.assignments(task.id)) {
       const runs = database.runs(assignment.id);
       if (remotePlacement(database, task, assignment)) {
@@ -98,7 +116,7 @@ export function superagentSessionInventory({ state, database, records = [] }) {
       assignmentId: assignment.id, runId: run.id, role, parentSessionId, status: task.status, runState: run.state,
       placement: task.mandate?.project ? 'project' : 'ungrouped', promptable });
   }
-  return { privateSessionIds: [...privateIds], ownedSessionIds: [...owned], sessions: [...sessions, ...remoteSessions] };
+  return { privateSessionIds, ownedSessionIds: [...owned], sessions: [...sessions, ...remoteSessions] };
 }
 
 /** Cold owned sessions stay owned even before their first assembly audit. */

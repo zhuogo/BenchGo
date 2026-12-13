@@ -15,10 +15,16 @@ test('actual Cordis keeps the usage route mounted after the injection callback s
   ctx.provide('connection', { fetch: { register(route) { routes.set(route.path, route); return () => { routes.delete(route.path); }; } } });
   try {
     await ctx.plugin(plugin, { dataDir: dir, usage: { enabled: false } });
-    for (let attempt = 0; !routes.has('/api/commander/usage') && attempt < 20; attempt++) await new Promise(resolve => setTimeout(resolve, 10));
+    const deadline = Date.now() + 3000;
+    while (!routes.has('/api/commander/usage') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     assert.equal(routes.has('/api/commander/usage'), true);
+    assert.equal(typeof ctx.get('benchgoUsage')?.readDevice, 'function');
+    ctx.provide('benchgoLink', { usageScope: () => ({
+      localId: 'local', devices: [{ id: 'local', name: '本机' }], assertCurrent() {},
+    }) });
     const response = await routes.get('/api/commander/usage').fetch(new Request('http://app.test/api/commander/usage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ start: '2026-10-01', end: '2026-10-17' }) }));
     assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).devices, [{ id: 'local', name: '本机' }]);
     await ctx.fiber.dispose(); assert.equal(routes.size, 0);
   } finally { await ctx.fiber.dispose(); await rm(dir, { recursive: true, force: true }); }
 });

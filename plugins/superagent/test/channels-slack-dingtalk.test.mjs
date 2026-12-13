@@ -9,6 +9,10 @@ import { loadChannelModules, channelDefinition } from '../src/channel-catalog.mj
 import { createAssistantConnections } from '../src/connections.mjs';
 import { createAssistantOrchestrationStore } from '../src/orchestration-store.mjs';
 import { createChannelRuntime } from '../src/channel-runtime.mjs';
+import { createAssistantStore } from '../src/store.mjs';
+import { createAssessmentRunner } from '../src/assessment-runner.mjs';
+import { authorizeAssessment, readAssessmentPolicy } from '../src/assessment-policy.mjs';
+import { createDirectReplyDelivery } from '../src/direct-reply-delivery.mjs';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 class Socket extends EventTarget {
@@ -144,6 +148,74 @@ test('new channel messages enter the existing Router queue, dedupe and reject re
     connections.update({ enabled: false }, { channel: 'slack', revision: 1 });
     await assert.rejects(runtime.get('slack').send({ source, text: 'done', idempotencyKey: 'd' }), { deliveryOutcome: 'not_sent' });
   } finally { await runtime.dispose(); orchestration.close(); connections.close(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('two BOTs receive the same Slack event ID independently and reply through their own authenticated connections', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'benchgo-bot-im-'));
+  const store = await createAssistantStore({ dataDirectory: directory });
+  await store.updateConfig({ models: [{ providerId: 'fixture', modelId: 'fixture-router' }] });
+  const { connections, orchestration } = store;
+  const names = new Map([
+    ['10000000-0000-4000-8000-000000000001', 'alpha'],
+    ['10000000-0000-4000-8000-000000000002', 'bravo'],
+  ]);
+  const received = new Map(), deliveries = [], shutdown = new AbortController();
+  const runtime = createChannelRuntime({ ctx: {}, store, onInbound(event, _result, { sessionKey }) {
+    received.set(sessionKey, event);
+  }, adapterOptions: {
+    WebSocketImpl: Socket,
+    credentials: { resolve: async value => ({ value }) },
+    async fetcher(url, init) {
+      const token = init.headers.authorization.slice('Bearer '.length);
+      if (url.endsWith('auth.test')) return Response.json({ ok: true, bot_id: token, user_id: 'Bot:U', team_id: slackInput.accountId });
+      if (url.endsWith('apps.connections.open')) return Response.json({ ok: true, url: `wss://wss-primary.slack.com/${token}` });
+      const body = JSON.parse(init.body);
+      deliveries.push({ token, text: body.text, thread: body.thread_ts, chat: body.channel });
+      return Response.json({ ok: true, channel: body.channel, ts: '1731000010.000100' });
+    },
+  } });
+  const readPolicy = threadId => readAssessmentPolicy(store, null, threadId);
+  const runner = createAssessmentRunner({ database: orchestration, readPolicy, authorize: authorizeAssessment,
+    assess: async ({ candidates }) => candidates.map(row => {
+      const botId = orchestration.getThread(row.trigger.threadId).metadata.botId;
+      return { candidateId: row.candidateId, outcome: 'answer', replyText: `reply-${names.get(botId)}`, reason: 'Explicit request' };
+    }) });
+  const sender = createDirectReplyDelivery({ database: orchestration, readPolicy, getAdapter: runtime.get, signal: shutdown.signal });
+  t.after(async () => {
+    shutdown.abort();
+    await Promise.all([runtime.dispose(), runner.stop(), sender.stop()]);
+    await store.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  for (const [id, name] of names) {
+    await store.bots.create({ id, threadId: `router-${name}`, createdAt: new Date().toISOString() }, name);
+    connections.update({ ...slackInput, botTokenRef: `bot-${name}`, appTokenRef: `app-${name}` }, { channel: 'slack', botId: id, revision: 0 });
+  }
+  await runtime.start();
+  for (const name of names.values()) {
+    const socket = Socket.all.find(item => item.url.endsWith(`/app-${name}`));
+    assert.ok(socket);
+    socket.frame({ type: 'hello' });
+    for (const envelope of ['first', 'replay']) socket.frame({ type: 'events_api', envelope_id: envelope, payload: slackPayload });
+  }
+  await tick();
+  assert.equal(orchestration.candidates().length, 2);
+  assert.equal(received.size, 2);
+  assert.equal(new Set([...received.values()].map(event => event.threadId)).size, 2);
+  for (const event of received.values()) {
+    assert.equal(event.source.connectionId, `${event.source.botId}:slack`);
+    assert.equal(event.messageId, [...received.values()][0].messageId);
+  }
+  const [alpha, bravo] = names.keys();
+  const first = [...received.values()].find(event => event.source.botId === alpha);
+  await assert.rejects(runtime.get('slack', `${bravo}:slack`).send({ source: first.source, text: 'wrong BOT', idempotencyKey: 'wrong' }), { deliveryOutcome: 'not_sent' });
+  await runner.tick();
+  await sender.tick();
+  await sender.tick();
+  assert.deepEqual(deliveries.sort((a, b) => a.token.localeCompare(b.token)), ['alpha', 'bravo'].map(id => ({
+    token: `bot-${id}`, text: `reply-${id}`, thread: slackPayload.event.ts, chat: slackPayload.event.channel,
+  })));
+  assert.deepEqual(orchestration.directReplies().map(row => row.state), ['sent', 'sent']);
 });
 
 test('both channels reject reconfiguration during credential resolution before network requests', async () => {

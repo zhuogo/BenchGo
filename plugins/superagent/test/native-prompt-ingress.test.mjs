@@ -1,3 +1,4 @@
+import { enterSession, SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -140,13 +141,14 @@ test('real Gateway codec and SessionController admit and deduplicate native prom
   const load = name => import(pathToFileURL(requireHost.resolve(name)).href);
   const { Context } = await load('@deepseek-ai/cordis');
   const [SessionStore, Projections, Agents, Registry, Access, Gateway, Controller] = await Promise.all([
-    '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-agent',
+    '@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-agent',
     '@deepseek-ai/dsh-typert-registry', '@deepseek-ai/dsh-api-remote-access', '@deepseek-ai/dsh-api-gateway', '@deepseek-ai/dsh-api-session-controller',
   ].map(load));
   const { TYPERT } = await load('@deepseek-ai/dsh-api-session-controller/typert');
   const { Peer } = await import('../../../deepseek-harness/packages/client/connection/lib/index.js');
   const Attachment = await load('@deepseek-ai/dsh-attachment');
   const ctx = new Context();
+  await ctx.plugin(SessionDataProvider);
   t.after(() => ctx.fiber.dispose());
   for (const plugin of [SessionStore, Projections, Agents, Registry, Access, Gateway]) await ctx.plugin(plugin.default);
   ctx.typert.register(TYPERT);
@@ -166,7 +168,7 @@ test('real Gateway codec and SessionController admit and deduplicate native prom
   ctx.provide('sessionQuery', { getListMetadata: () => ({ blank: true }), listSessions: async () => [], traceSession: async () => [] });
   ctx.provide('workspaceRegistry', { list: () => [], get: () => undefined, archivedSessionIds: [] });
   await ctx.plugin(Controller.default);
-  const session = ctx.sessions.create('session/opaque:原样', { meta: { cwd: process.cwd() } });
+  const session = enterSession(ctx, 'session/opaque:原样', { meta: { cwd: process.cwd() } });
   const receive = (target, message) => {
     session.append('agent/inbox/spliced', { target, start: 0, inserted: [message] });
     admitted.push({ target, message });
@@ -211,7 +213,7 @@ test('real assistant engine admits native attachments and continues failed repli
   const loadPackage = (directory, name) => import(pathToFileURL(createRequire(new URL(`../../../deepseek-harness/packages/${directory}/package.json`, import.meta.url)).resolve(name)).href);
   const { Context } = await load('@deepseek-ai/cordis');
   const { default: LlmRuntime, LlmAdapter } = await load('@deepseek-ai/dsh-llm');
-  const modules = await Promise.all(['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt',
+  const modules = await Promise.all(['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt',
     '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(loadLoop));
   const [Registry, Access, Gateway, Controller, Attachment] = await Promise.all(['@deepseek-ai/dsh-typert-registry',
     '@deepseek-ai/dsh-api-remote-access', '@deepseek-ai/dsh-api-gateway', '@deepseek-ai/dsh-api-session-controller', '@deepseek-ai/dsh-attachment'].map(load));
@@ -222,11 +224,12 @@ test('real assistant engine admits native attachments and continues failed repli
   const { default: TokenMeter } = await loadPackage('llm/token-meter', '@deepseek-ai/dsh-token-meter');
   const NativeTools = await loadPackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native');
   const ctx = new Context();
+  await ctx.plugin(SessionDataProvider);
   const orchestration = createAssistantOrchestrationStore({ filename: ':memory:' });
   let engine, release, hold, failNext;
   t.after(async () => { release?.(); await engine?.dispose(); await ctx.fiber.dispose(); orchestration.close(); });
   await ctx.plugin(LlmRuntime);
-  for (let i = 0; i < modules.length; i++) await ctx.plugin(modules[i].default, i === modules.length - 1 ? { agents: [] } : undefined);
+  for (let i = 0; i < modules.length; i++) await ctx.plugin(modules[i].default);
   await ctx.plugin(TokenMeter); await ctx.plugin(NativeTools);
   await installRoleHost(ctx);
   for (const plugin of [Registry, Access, Gateway]) await ctx.plugin(plugin.default);

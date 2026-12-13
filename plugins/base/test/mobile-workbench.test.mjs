@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { holdInert } from '../../shared/client/inert.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -16,6 +17,23 @@ const source = readFileSync(new URL('../client/mobile-workbench.jsx', import.met
 const css = readFileSync(new URL('../client/mobile-workbench.css', import.meta.url), 'utf8');
 const compiled = transformSync(source, { loader: 'jsx', format: 'cjs' }).code;
 
+test('drawer and device overlays keep shared content inert until both close in either order', () => {
+  for (const drawerFirst of [true, false]) {
+    const center = { inert: false }, existingModal = { inert: true }, toggle = { inert: false };
+    const drawer = holdInert([center, existingModal]);
+    const devices = holdInert([center, existingModal, toggle]);
+    const [first, last] = drawerFirst ? [drawer, devices] : [devices, drawer];
+    first();
+    first();
+    assert.equal(center.inert, true);
+    assert.equal(toggle.inert, drawerFirst);
+    last();
+    assert.equal(center.inert, false);
+    assert.equal(existingModal.inert, true);
+    assert.equal(toggle.inert, false);
+  }
+});
+
 test('shared mobile shell uses official navigation, traps drawer focus, restores interaction and keeps typed input', async () => {
   const dom = new JSDOM('<!doctype html><div class="cmd-shell-frame" data-plus-shell data-sidebar-collapsed><div id="drawer" data-plus-sidebar><div class="cmd-shell-sidebar"><button id="first">收起</button><button class="cmd-session">最近对话</button><button id="last" class="cmd-settings">设置</button></div></div><main data-plus-center><section><header><div data-conversation-header-leading><div data-cmd-mobile-leading></div></div><div class="titleRow"><span>hi</span></div></header><section id="conversation"><input value="保留的草稿"></section></section></main><div data-rightbar-col></div><div data-shell-overlay><div id="react"></div></div></div>', { pretendToBeVisual: true });
   const query = new dom.window.EventTarget(); query.matches = true;
@@ -31,7 +49,7 @@ test('shared mobile shell uses official navigation, traps drawer focus, restores
   moduleSource.update({base: true, link: true});
   // Browser-dispatched touch clicks may checkpoint microtasks between native
   // listeners, before React's delegated listener receives the original target.
-  runInNewContext(compiled, { module, exports: module.exports, window: dom.window, document: dom.window.document, MutationObserver: dom.window.MutationObserver, requestAnimationFrame: callback => setTimeout(callback, 0), cancelAnimationFrame: clearTimeout, queueMicrotask: callback => callback(), require: id => id.endsWith('modules.mjs') ? { moduleSource } : id.endsWith('responsive-layout.mjs') ? responsiveLayout : id === 'react' ? React : id === 'react-dom' ? { createPortal } : id.includes('device-launcher') ? { DeviceLauncher: ({ compact }) => React.createElement('button', { 'data-device-compact': compact }, '设备') } : id.endsWith('.css') ? css : id.includes('resize-settling') ? { trackFrameResize: () => () => {} } : { UIIcon: ({ name, selected }) => React.createElement('span', { 'data-icon': name, 'data-selected': selected }) } });
+  runInNewContext(compiled, { module, exports: module.exports, window: dom.window, document: dom.window.document, MutationObserver: dom.window.MutationObserver, requestAnimationFrame: callback => setTimeout(callback, 0), cancelAnimationFrame: clearTimeout, queueMicrotask: callback => callback(), require: id => id.endsWith('inert.mjs') ? { holdInert } : id.endsWith('modules.mjs') ? { moduleSource } : id.endsWith('responsive-layout.mjs') ? responsiveLayout : id === 'react' ? React : id === 'react-dom' ? { createPortal } : id.includes('device-launcher') ? { DeviceLauncher: ({ compact }) => React.createElement('button', { 'data-device-compact': compact }, '设备') } : id.endsWith('.css') ? css : id.includes('resize-settling') ? { trackFrameResize: () => () => {} } : { UIIcon: ({ name, selected }) => React.createElement('span', { 'data-icon': name, 'data-selected': selected }) } });
   const frame = dom.window.document.querySelector('.cmd-shell-frame');
   let starts = 0, toggles = 0, opened = 0;
   document.addEventListener('click', event => {
@@ -84,9 +102,12 @@ test('shared mobile shell uses official navigation, traps drawer focus, restores
     assert.equal(starts, 0, 'new chats stay with the existing sidebar');
     await click('.cmd-mobile-navigation > button');
     await click('.cmd-settings');
+    await flush(() => frame.setAttribute('data-sidebar-collapsed', ''));
     await flush(() => new Promise(resolve => setTimeout(resolve, 30)));
-    assert.equal(toggles, 6);
+    assert.equal(toggles, 5, 'page navigation hides the drawer without toggling its preference');
     assert.notEqual(document.querySelector('main').inert, true);
+    await flush(() => frame.removeAttribute('data-sidebar-collapsed'));
+    await click('.cmd-mobile-drawer-mask');
     await click('.cmd-mobile-navigation > button');
     await click('.cmd-mobile-drawer-mask');
     assert.equal(toggles, 8);
@@ -123,7 +144,7 @@ test('adapter owns reversible CSS/slot only; official settings and editor remain
   assert.equal(registrations[0].options.name, 'conversation.header.leading');
   assert.equal(dom.window.document.querySelectorAll('style[data-commander-mobile-workbench]').length, 1);
   assert.match(css, /> \[data-plus-sidebar\]\s*\{/);
-  assert.match(css, /\.cmd-shell-sidebar:has\(\.cmd-projects\) \* \{ animation: none !important; transition: none !important; \}/);
+  assert.match(css, /\.cmd-shell-sidebar:has\(\.cmd-projects\) \*:not\(:is\(\.cmd-sidebar-section, \.cmd-sidebar-section-body, [^)]+\)\) \{ animation: none !important; transition: none !important; \}/);
   assert.match(css, /\.cmd-shell-frame\[data-plus-resizing\] \* \{ animation: none !important; transition: none !important; \}/);
   assert.match(css, /data-shortcut-modal="settings"/);
   assert.match(css, /contenteditable="true"/);

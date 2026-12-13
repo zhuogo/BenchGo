@@ -1,0 +1,40 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-04T09:10:40.841Z",
+  "by": "codex",
+  "reason": "记录同级 BOT、统一工单和协作侧栏",
+  "base": "1c19b3731e00",
+  "result": "6e167916a054",
+  "changes": [
+    {
+      "op": "add",
+      "id": "assistant.group-task-directory"
+    },
+    {
+      "op": "add",
+      "id": "assistant.peer-bots"
+    },
+    {
+      "op": "add",
+      "id": "workbench.collaboration-sidebar"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.group-task-directory",
+        "to": "assistant.remote",
+        "type": "relates",
+        "label": "定位远端执行"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.collaboration-sidebar",
+        "to": "assistant.peer-bots",
+        "type": "relates",
+        "label": "打开 BOT"
+      }
+    }
+  ]
+}

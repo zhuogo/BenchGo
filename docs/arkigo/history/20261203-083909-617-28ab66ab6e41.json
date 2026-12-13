@@ -1,0 +1,200 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T08:39:09.617Z",
+  "by": "codex",
+  "reason": "用本轮定向测试更新选路、传输期限与工作台续签的验收摘要",
+  "base": "2bfb5a2bc2f7",
+  "result": "28ab66ab6e41",
+  "changes": [
+    {
+      "op": "update",
+      "id": "link.connect-check",
+      "fields": [
+        "verification.checkedAt",
+        "verification.evidence",
+        "verification.note"
+      ],
+      "before": {
+        "id": "link.connect-check",
+        "type": "acceptance",
+        "title": "连接回退保留信任边界",
+        "summary": "连接回退保留信任边界",
+        "parent": "link",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "given": [
+            "已配对设备具有直连、本机已登记的 SSH 隧道和有序中继候选。"
+          ],
+          "then": [
+            "直连优先，其次使用已登记的 SSH 隧道，再依次检查中继。",
+            "单一路线不可用时允许验证剩余可信候选。目标 Link 身份或授权不符时停止。",
+            "SSH 成功后继续核对目标 Link 身份与工作台健康，已发出的写请求只发送一次。"
+          ],
+          "when": "模拟多个候选网络超时、身份校验失败和有效工作台握手。"
+        },
+        "notes": [
+          {
+            "text": "按用户确认使用统一工作台握手，不保留旧版多请求回退。中继连接诊断在一次 TLS 连接上完成 HTTP/2 协商和密钥验证。",
+            "tone": "info",
+            "type": "callout"
+          }
+        ],
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/设计.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/跨设备协作.md"
+          }
+        ],
+        "verification": {
+          "checkedAt": "2026-12-01T02:53:03.878Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/routes.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/devices.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/cross-device-integration.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/mobile/android/app/src/test/java/cn/draftgo/benchgo/link/DeviceRoutesTest.kt"
+            }
+          ],
+          "note": "Link ????????????SSH?????????????????????????????????????? TLS ??????????????????????????? SSH ??? 8 ????Android 33 ?????? APK ?????????????????? 0.1.21 ??? 0.1.24 ???????????????",
+          "status": "passed"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.connect.tls-deadline-check",
+      "fields": [
+        "verification.checkedAt",
+        "verification.evidence",
+        "verification.note"
+      ],
+      "before": {
+        "id": "link.connect.tls-deadline-check",
+        "type": "acceptance",
+        "title": "挂起的 TLS 握手按期退出",
+        "summary": "TCP 已连接而 TLS 挂起时，请求超时与取消仍能结算。",
+        "parent": "link.connect",
+        "status": "accepted",
+        "origin": "code",
+        "body": {
+          "given": [
+            "测试服务接受 TCP 并挂起 TLS 握手",
+            "共享连接池已被六十四条长流占满"
+          ],
+          "then": [
+            "请求按期失败并回收连接",
+            "代理 HTTP 与流的主动取消在五百毫秒内释放握手连接",
+            "排队中的 HTTP 到期返回 502 且不抵达上游",
+            "指纹核对失败时不发送 HTTP 凭据"
+          ],
+          "when": "请求期限到达、主动取消或关闭共享连接池"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "plugins/link/test/routes.test.mjs"
+          }
+        ],
+        "verification": {
+          "checkedAt": "2026-11-28T12:13:43.398Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/workbench-transport.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/routes.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/base/test/sidebar-refresh.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "artifacts/remote-followup-tests.log"
+            }
+          ],
+          "note": "2026-11-28 本轮定向测试七十二项全部通过，覆盖真实挂起 TLS 的 HTTP 和流取消、六十四条长流占满连接池后的 HTTP 排队到期、旧 WebSocket 关闭及迟到消息隔离。整理代码后重新运行四项新增回归全部通过。构建、npm run check 和 git diff --check 通过。真实模型首条回复和长期稳定性尚未验收。 ???????????????????????????????????? 280 ???p95 ? 808 ????? 1931 ???????? 175 ????????????????????????????????????????????????",
+          "status": "passed"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.connect.workbench-recovery-check",
+      "fields": [
+        "verification.checkedAt",
+        "verification.evidence",
+        "verification.note"
+      ],
+      "before": {
+        "id": "link.connect.workbench-recovery-check",
+        "type": "acceptance",
+        "title": "验证工作台续签",
+        "summary": "确认有效配对可以恢复，撤销仍然生效。",
+        "parent": "link.connect",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "given": [
+            "已配对桌面代理持有失效工作台会话"
+          ],
+          "then": [
+            "只发起一次续签，读取恢复",
+            "写入不自动重新发送，撤销配对后返回授权失败"
+          ],
+          "when": "同时读项目、总助手和工作台入口"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/02-工作台与Agent/跨设备资源导航.md"
+          }
+        ],
+        "verification": {
+          "checkedAt": "2026-11-28T12:13:43.398Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/workbench-sessions.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/workbench-transport.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/device-switch-browser.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/workbench-recovery-browser.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "artifacts/remote-followup-tests.log"
+            }
+          ],
+          "note": "2026-11-28 本轮七十二项定向测试全部通过。包含十一项会话续签测试、浏览器真实设备切换与恢复测试、侧栏刷新与性能、Router 权限回归和四项新增传输回归。旧 WebSocket 关闭及迟到帧不再中断新流。 ???????????????????????????????????? 280 ???p95 ? 808 ????? 1931 ???????? 175 ????????????????????????????????????????????????",
+          "status": "passed"
+        }
+      }
+    }
+  ]
+}

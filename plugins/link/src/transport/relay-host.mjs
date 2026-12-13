@@ -41,14 +41,14 @@ export function createRelayHost(options) {
     return { ...headers, 'x-benchgo-relay-target': relayId, 'x-benchgo-relay-proof': [publicKey, expires, nonce, proof].join('.') };
   };
   const agent = remoteAgent(target), sockets = new Set(), work = new Set();
-  let closed = false, connected = false, lastError = null, checkedAt = null, control, retryTimer, retryResolve, heartbeat;
+  let closed = false, connected = false, controlError = null, dataError = null, checkedAt = null, control, retryTimer, retryResolve, heartbeat;
   // Only the authenticated relay control channel supplies this socket address.
   // The local listener signs it so direct clients cannot forge forwarded IPs.
   const sourceHeaders = input => options.relayHeaders && isIP(input.clientAddress ?? '')
     ? options.relayHeaders(relay + '\0' + input.clientAddress) : {};
   const failRequest = (ws, error) => {
     if (ws.readyState === WebSocket.OPEN) void send(ws, JSON.stringify({ type: 'error', error: '目标 Link 请求失败' })).catch(() => {});
-    ws.close(1011, 'upstream failed'); lastError = error?.message || '目标 Link 请求失败'; options.onError?.(new Error(lastError));
+    ws.close(1011, 'upstream failed'); dataError = new Error(error?.message || '目标 Link 请求失败'); options.onError?.(dataError);
   };
   function awaitHttpRequest(ws) {
     ws.once('message', (raw, binary) => {
@@ -62,6 +62,7 @@ export function createRelayHost(options) {
     if (!relayPathAllowed(input.method, input.path)) { ws.close(1008); return; }
     const endpoint = new URL(input.path, target.url);
     if (endpoint.origin !== target.url) { ws.close(1008); return; }
+    const previousError = dataError;
     let active = true, requestEnded = false;
     const resumeUpload = () => ws.resume();
     const release = () => {
@@ -89,7 +90,10 @@ export function createRelayHost(options) {
         release();
         if (!uploadComplete) upstream.destroy();
         if (reuse) { awaitHttpRequest(ws); ws.resume(); }
-        await send(ws, JSON.stringify({ type: 'end', ...(reuse && { reuse }) })).catch(() => ws.terminate());
+        try {
+          await send(ws, JSON.stringify({ type: 'end', ...(reuse && { reuse }) }));
+          if (dataError === previousError) dataError = null;
+        } catch { ws.terminate(); }
       })().catch(onUpstreamError);
     });
     upstream.on('timeout', () => upstream.destroy(new Error('upstream timeout')));
@@ -113,14 +117,19 @@ export function createRelayHost(options) {
     const endpoint = new URL(input.path, target.url); endpoint.protocol = 'wss:';
     const upstream = new WebSocket(endpoint, { agent, origin: targetOrigin(target), headers: { ...(input.cookie ? { cookie: input.cookie } : {}), ...sourceHeaders(input) }, handshakeTimeout: 10_000, maxPayload: 64 * 1024, perMessageDeflate: false });
     sockets.add(upstream); upstream.once('close', () => sockets.delete(upstream));
+    const previousError = dataError;
     let ended = false;
     const finish = error => {
       if (ended) return; ended = true;
-      if (error) lastError = error.message;
+      if (error) dataError = new Error(error.message);
       if (ws.readyState !== WebSocket.CLOSED) ws.terminate();
       if (upstream.readyState !== WebSocket.CLOSED) upstream.terminate();
     };
-    upstream.once('open', () => { void send(ws, JSON.stringify({ type: 'voice-ready' })).catch(finish); });
+    upstream.once('open', () => {
+      void send(ws, JSON.stringify({ type: 'voice-ready' })).then(() => {
+        if (dataError === previousError) dataError = null;
+      }, finish);
+    });
     upstream.on('message', (data, binary) => {
       const prefix = Buffer.from([binary ? 1 : 0]);
       void send(ws, Buffer.concat([prefix, Buffer.from(data)]), { binary: true }).catch(finish);
@@ -143,7 +152,7 @@ export function createRelayHost(options) {
     const ws = new WebSocket(url, { headers: { authorization: 'Bearer ' + input.ticket }, ...(options.relayCa ? { ca: options.relayCa } : {}), handshakeTimeout: 10_000, maxPayload: 128 * 1024, perMessageDeflate: false });
     sockets.add(ws); ws.once('close', () => sockets.delete(ws));
     ws.once('open', () => input.type === 'http' ? httpTransaction(ws, input) : voiceTransaction(ws, input));
-    ws.once('error', error => { lastError = error.message; });
+    ws.once('error', error => { dataError = new Error(error.message); });
   };
   const run = async () => {
     let delay = 1000;
@@ -155,7 +164,7 @@ export function createRelayHost(options) {
         sockets.add(currentControl); currentControl.once('close', () => sockets.delete(currentControl));
         let opened = false;
         // terminate() during CONNECTING emits an asynchronous error after handshake cleanup.
-        currentControl.on('error', error => { if (opened && !closed) { lastError = error.message; options.onError?.(error); } });
+        currentControl.on('error', error => { if (opened && !closed) { controlError = error.message; options.onError?.(error); } });
         await new Promise((resolve, reject) => {
           let settled = false;
           const finish = error => {
@@ -164,7 +173,7 @@ export function createRelayHost(options) {
             currentControl.off('open', onOpen); currentControl.off('error', onError); currentControl.off('close', onClose);
             if (error) reject(error); else resolve();
           };
-          const onOpen = () => { opened = true; connected = true; lastError = null; checkedAt = Date.now(); delay = 1000; finish(); };
+          const onOpen = () => { opened = true; connected = true; controlError = null; checkedAt = Date.now(); delay = 1000; finish(); };
           const onError = error => finish(error);
           const onClose = () => finish(new Error('中继在握手完成前关闭'));
           const timer = setTimeout(() => { finish(new Error('中继连接超时')); currentControl.terminate(); }, 10_000); timer.unref?.();
@@ -180,7 +189,7 @@ export function createRelayHost(options) {
         heartbeat.unref?.();
         currentControl.on('message', onControlMessage);
         await new Promise(resolve => currentControl.once('close', resolve));
-      } catch (error) { if (!closed) { lastError = error.message; options.onError?.(error); } }
+      } catch (error) { if (!closed) { controlError = error.message; options.onError?.(error); } }
       clearInterval(heartbeat);
       connected = false;
       if (!closed) checkedAt = Date.now();
@@ -190,7 +199,7 @@ export function createRelayHost(options) {
   };
   const running = run(); work.add(running);
   return {
-    status: () => ({ connected, lastError, checkedAt }),
+    status: () => ({ connected, lastError: controlError ?? dataError?.message ?? null, checkedAt }),
     async close() {
       if (closed) return;
       closed = true; clearTimeout(retryTimer); retryResolve?.(); retryResolve = undefined; connected = false;

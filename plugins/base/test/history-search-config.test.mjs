@@ -1,3 +1,4 @@
+import { SessionDataProvider, enterSession } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
@@ -9,19 +10,17 @@ import { pathToFileURL } from 'node:url';
 // Exercise the pinned official YAML/patch/Loader and SQLite implementations.
 const official = new URL('../../../deepseek-harness/', import.meta.url);
 const queryRequire = createRequire(new URL('packages/session-query/session-query-sqlite/package.json', official));
-const includeRequire = createRequire(new URL('vendor/include/package.json', official));
 const load = name => import(pathToFileURL(queryRequire.resolve(name)));
 const { Context } = await load('@deepseek-ai/cordis');
-const { default: Sessions } = await load('@deepseek-ai/dsh-session');
+const { default: Sessions } = await load('@deepseek-ai/dsh-session-store');
 const { default: Projections } = await load('@deepseek-ai/dsh-session-projection');
 const { createUserMessage } = await load('@deepseek-ai/dsh-llm');
 const { default: Loader } = await import(new URL('vendor/loader/lib/index.js', official));
-const { applyEntryPatches, entryListSchema } = await import(new URL('vendor/include/lib/index.js', official));
+const { applyEntryPatches, parseEntryYaml } = await import(new URL('vendor/include/lib/index.js', official));
 const { default: SqliteQuery } = await import(new URL('packages/session-query/session-query-sqlite/lib/index.js', official));
-const { load: parseYaml } = includeRequire('js-yaml');
 
 async function patches(url) {
-  return parseYaml(await readFile(url, 'utf8'), { schema: entryListSchema });
+  return parseEntryYaml(await readFile(url, 'utf8'));
 }
 
 async function composedRows(surface) {
@@ -29,7 +28,7 @@ async function composedRows(surface) {
   if (surface === 'web') layers.push(await patches(new URL('packages/bundle/web-app/cordis.patch.yml', official)));
   layers.push(await patches(new URL('../cordis.patch.yml', import.meta.url)));
   const warnings = [];
-  const rows = applyEntryPatches([], layers.flat(), (...warning) => warnings.push(warning));
+  const { data: rows } = applyEntryPatches([], layers.flat(), (...warning) => warnings.push(warning));
   assert.deepEqual(warnings, []);
   return rows;
 }
@@ -61,6 +60,7 @@ test('official Loader resolves the home path and SQLite opens lazily, persists a
 
   async function mount() {
     const ctx = new Context();
+    await ctx.plugin(SessionDataProvider);
     ctx.provide('dshHomePath', path => join(root, path));
     await ctx.plugin(Sessions);
     await ctx.plugin(Projections);
@@ -71,7 +71,7 @@ test('official Loader resolves the home path and SQLite opens lazily, persists a
     assert.ok(ctx.sessionQuery, 'the configured service must activate');
     assert.equal(ctx.sessionQuery.config.path, indexPath);
     assert.equal(ctx.sessionQuery.config.openAt, 'first-search');
-    ctx.sessions.create('config-fixture', { seed: [event], meta: { createdAt: 1 } });
+    enterSession(ctx, 'config-fixture', { seed: [event], meta: { createdAt: 1 } });
     return ctx;
   }
 

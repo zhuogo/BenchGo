@@ -77,6 +77,8 @@ test('five real Cordis module lifetimes preserve base routes and follow current 
   });
   ctx.provide('sessionTitle', { get: () => undefined,
     rename: () => assert.fail('Lifecycle fixture must not rename sessions') });
+  ctx.provide('sessionData', { read: async () => assert.fail('Lifecycle fixture must not read session data'),
+    write: async () => assert.fail('Lifecycle fixture must not write session data') });
   ctx.provide('sessionPersistence', { list: async () => [], stat: async () => undefined,
     open: async () => assert.fail('Lifecycle fixture must not open persisted sessions'),
     create: async () => assert.fail('Lifecycle fixture must not persist sessions') });
@@ -113,7 +115,7 @@ test('five real Cordis module lifetimes preserve base routes and follow current 
   ctx.provide('typertGateway', {
     async invoke({ method }) {
       if (method === 'list') return { items: [{ sessionId: 'official-session', running: false, projections: { values: { title: 'Official chat' } } }] };
-      if (method === 'modelCatalog') return { groups: [{ id: 'fixture', name: 'Fixture', models: [{ id: 'Opaque:Model/01', name: 'Model' }] }] };
+      if (method === 'catalog') return { groups: [{ id: 'fixture', name: 'Fixture', models: [{ id: 'Opaque:Model/01', name: 'Model' }] }] };
       throw new Error(`Unexpected RPC ${method}`);
     },
     wireStream: { async *open(_name, _args, _input, _peer, signal) {

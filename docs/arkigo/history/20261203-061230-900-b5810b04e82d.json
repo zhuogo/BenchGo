@@ -1,0 +1,45 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T06:12:30.900Z",
+  "by": "codex",
+  "reason": "按用户澄清，将设备组用量定义为一份统计并列出设备名称",
+  "base": "fae8d899c9bf",
+  "result": "b5810b04e82d",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.base.group-usage",
+      "fields": [
+        "body.constraint",
+        "notes",
+        "sources",
+        "summary"
+      ],
+      "before": {
+        "id": "workbench.base.group-usage",
+        "type": "rule",
+        "title": "设备组用量合并显示",
+        "summary": "在用量统计中汇总同一设备组各成员的已知用量。",
+        "parent": "workbench.base",
+        "status": "proposed",
+        "origin": "user",
+        "body": {
+          "constraint": "按同一时间范围合并设备组成员用量，汇总覆盖到的设备和无法读取的成员应可辨认。",
+          "when": "已加入设备组的用户查看用量统计"
+        },
+        "notes": [
+          {
+            "text": "拟按用量事件所属设备计入一次。离线或读取失败时标明覆盖范围，已返回成员的统计可查看。",
+            "type": "text"
+          }
+        ],
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-03 用户建议一个设备组的所有设备用量采用合并显示"
+          }
+        ]
+      }
+    }
+  ]
+}

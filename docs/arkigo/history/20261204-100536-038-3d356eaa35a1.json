@@ -1,0 +1,128 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-04T10:05:36.038Z",
+  "by": "codex",
+  "reason": "记录组内 BOT、统一工单与原位协作侧栏已通过的源码和集成验证",
+  "base": "65a7d3748623",
+  "result": "3d356eaa35a1",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.group-task-directory",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note",
+        "implementation.status"
+      ],
+      "before": {
+        "id": "assistant.group-task-directory",
+        "type": "module",
+        "title": "设备组工单",
+        "summary": "组内统一看工单，按来源宿主和工单标识定位管理与回执。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "boundaries": [
+            "由原宿主持有工单，组内按需读摘要和详情；执行由资源设备提供。"
+          ],
+          "responsibilities": [
+            "在同一个工作台查看组内工单，打开目标设备的执行并回到原会话。",
+            "按实际阶段说明待上线、拒收、执行失败和会话打开失败。"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-04 用户确认协作、设备组和开发范围。"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-12-04T09:37:48.618Z",
+              "hash": "cb312114714f034f240da690f8421a52b42fd87206b82db7b891b00cf376f5bf",
+              "path": "plugins/superagent/src/group-task-directory.mjs",
+              "symbol": "createGroupTaskDirectory"
+            },
+            {
+              "checkedAt": "2026-12-04T09:37:48.618Z",
+              "hash": "84b9fa80fedee0356bfeabc14c0b09f724dac9a1a2e42e98e5cb76287919278a",
+              "path": "plugins/link/src/index.mjs",
+              "symbol": "controlGroupTask"
+            },
+            {
+              "checkedAt": "2026-12-04T09:37:48.618Z",
+              "hash": "972048a1b26296f4ed2f490f5e38eadee213c94ad36c3d7c53b802a99891ebee",
+              "path": "plugins/superagent/client/tasks.jsx",
+              "symbol": "Tasks"
+            }
+          ],
+          "note": "组内摘要聚合、原对话与修改回原宿主已通过 TLS 和浏览器夹具验证。目标设备的执行会话与失败原因仍在集成核验。",
+          "status": "partial"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.peer-bots",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "assistant.peer-bots",
+        "type": "module",
+        "title": "协作 BOT",
+        "summary": "同级 Router 可置顶、接活、派活，在聊天中完成自己的首次设置。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "responsibilities": [
+            "内置普通 BOT「神秘人」。置顶只影响排序。",
+            "首次对话按需了解姓名、职责、语气和形象，写入该 BOT 的资料。",
+            "BOT 间咨询将原回复及姓名送回发起对话。",
+            "BOT 可并行处理会话和工单，各自有 IM 连接。",
+            "成员共用用户档案与模型、工具、技能目录。"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-04 用户确认协作、设备组和开发范围。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.collaboration-sidebar",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "workbench.collaboration-sidebar",
+        "type": "screen",
+        "title": "工作台与协作侧栏",
+        "summary": "在同一工作台切换项目和 BOT 侧栏，打开资源时定位设备。",
+        "parent": "workbench",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "elements": [
+            "侧栏顶部工作台与协作切换按钮",
+            "BOT 列表、创建与置顶入口",
+            "切换动效和减少动态效果"
+          ],
+          "purpose": "工作台保留项目、最近和人工会话，协作显示同级 BOT 与各自通讯区。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-04 用户确认协作、设备组和开发范围。"
+          }
+        ]
+      }
+    }
+  ]
+}

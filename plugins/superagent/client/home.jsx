@@ -6,6 +6,7 @@ import { petImageUrl } from './pet-state.mjs';
 import { UIIcon } from '../../base/client/iconsax.jsx';
 import { activityLabels, groupHomeActivity } from './activity-data.mjs';
 import { useAssistantActivity } from './use-activity.jsx';
+import { DEFAULT_BOT_NAME } from '../shared/bot-name.mjs';
 import css from './home.css';
 
 const starters = [
@@ -54,7 +55,7 @@ export function AssistantHome({ api, assistantName, assistantConfig, onOpenResou
           <path className="ba-home-pencil-green" d="M18 158c-7 9 8 23 32 26 14 2 21-6 17-11-5-7-19 2-14 10 5 7 22 10 40 5m-9-8 10 8-8 7" />
         </svg>
       </div>
-      <div className="ba-home-byline"><span>{(assistantConfig?.name ?? assistantName) || '你的总助手'} · 工作简报</span><span>{updated ? <><span className="ba-home-live" />已同步</> : '从这里开始'}</span></div>
+      <div className="ba-home-byline"><span>{(assistantConfig?.name ?? assistantName) || DEFAULT_BOT_NAME} · 工作简报</span><span>{updated ? <><span className="ba-home-live" />已同步</> : '从这里开始'}</span></div>
     </header>
     {error && <div className="ba-home-error" role="alert"><span>{rows ? '暂时无法更新，以下为上次同步的任务。' : '暂时无法读取任务。'}<small>{error}</small></span><Button variant="ghost" type="button" onClick={refresh} disabled={loading}>{loading ? '重试中…' : '重试'}</Button></div>}
     {rows === null && !error ? <div className="ba-home-loading" role="status"><span />正在整理工作简报…</div> : <div className="ba-home-brief">

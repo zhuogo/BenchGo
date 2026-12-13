@@ -1,0 +1,66 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-06T07:40:41.321Z",
+  "by": "codex",
+  "reason": "复核默认分区及内嵌资源隔离后的工作台实现",
+  "base": "3ddd9c4bca11",
+  "result": "5b3125c4d854",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.base.sidebar",
+      "fields": [
+        "implementation.evidence"
+      ],
+      "before": {
+        "id": "workbench.base.sidebar",
+        "type": "rule",
+        "title": "工作台侧栏与活动栏",
+        "summary": "以 BenchGo 标志提供统一的工作台入口，独立浏览 BOT、项目和最近对话。",
+        "parent": "workbench.base",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "BOT、项目和最近独立折叠与滚动。展开的项目置顶，标题与操作固定在项目列表上方。活动栏以图标切换功能，普通桌面窗口沿边缘上下拖动，全屏固定。",
+          "when": "用户打开 BenchGo 工作台"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-06 批准的 BenchGo 侧栏交互预览与实现任务"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-12-06T07:37:35.077Z",
+              "hash": "4320f69db7692d25b8df552f5fbb5347d6d94a13544bbeafc1773b4ec99fff2e",
+              "path": "plugins/base/client/workbench-sidebar.jsx",
+              "symbol": "WorkbenchRail"
+            },
+            {
+              "checkedAt": "2026-12-06T07:37:35.077Z",
+              "hash": "9e8d6d86c746604ecd25b8622afb614fd6171f3e35911af1abd6eee626516cea",
+              "path": "plugins/base/client/index.jsx",
+              "symbol": "Projects"
+            },
+            {
+              "checkedAt": "2026-12-06T07:37:35.077Z",
+              "hash": "6046038627d7e3faf18f065ca1fae88030c182c7c47c424d2b9ba27594cbe0bf",
+              "path": "plugins/superagent/client/index.jsx",
+              "symbol": "AssistantSidebarEntry"
+            },
+            {
+              "checkedAt": "2026-12-06T07:37:35.077Z",
+              "hash": "31a8059239aad1c99196d3d0e44dad830bcd735f234dc19a675bf07935d9a2e3",
+              "path": "scripts/desktop/prepare-workbench-rail.mjs",
+              "symbol": "attachWorkbenchRail"
+            }
+          ],
+          "note": "沿用工作台项目、会话、助手和设备服务。Windows 桌面活动栏由主窗口区域裁剪实现，最大化和全屏时恢复矩形窗口并固定活动栏。",
+          "status": "implemented"
+        }
+      }
+    }
+  ]
+}

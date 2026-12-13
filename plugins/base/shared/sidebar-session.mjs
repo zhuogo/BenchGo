@@ -1,6 +1,6 @@
-/** Official subagents use parent navigation. Voice activity can make a blank session visible. */
+/** Official subagents and /side use parent navigation. Voice activity can make a blank session visible. */
 export function isSidebarSessionVisible(session) {
-  return Boolean(session && session.origin !== 'subagent' && (!session.blank || session.projectionValues?.benchgoVoice?.used === true));
+  return Boolean(session && session.origin !== 'subagent' && session.origin !== 'side' && (!session.blank || session.projectionValues?.benchgoVoice?.used === true));
 }
 
 export function sidebarSessionTitle(session) {

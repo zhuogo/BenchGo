@@ -409,7 +409,8 @@ test('delegation rejects per-task model overrides and completed changes return l
 
 
 test('trusted execution-session actions expose the current contract', () => {
-  for (const action of ['executionSessions']) valid(request, { action });
+  valid(request, { action: 'executionSessions' });
+  valid(request, { action: 'executionSessions', taskId: 'task' });
   valid(response(path, 'executionSessions'), { sessions: [{ sessionId: 'session', taskId: 'task', title: 'Task', available: true }] });
   valid(response(path, 'executionSessions'), { sessions: [
     { sessionId: 'root', taskId: 'task', title: 'Task', available: true, role: 'worker', parentSessionId: null, status: 'running', runState: 'running', promptable: true },

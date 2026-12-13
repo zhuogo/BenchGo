@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createChatScroll } from './chat-scroll.mjs';
 
-export function useChatScroll(rows, sessionKey) {
+export function useChatScroll(rows, liveRows, sessionKey) {
   const root = useRef(null), controller = useRef(null);
   const [host, setHost] = useState(null);
   const [state, setState] = useState({ visible: false, unread: false });
@@ -20,7 +20,7 @@ export function useChatScroll(rows, sessionKey) {
     observer.observe(content); observer.observe(scroller);
     return () => { observer.disconnect(); owner.dispose(); controller.current = null; };
   }, [sessionKey]);
-  useLayoutEffect(() => { controller.current?.update(rows); });
+  useLayoutEffect(() => { controller.current?.update(rows, liveRows); });
   return { root, host, ...state, reveal: element => {
     element.scrollIntoView({ block: 'center', behavior: 'instant' });
     controller.current?.holdPosition();

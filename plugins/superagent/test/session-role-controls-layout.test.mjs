@@ -94,6 +94,21 @@ test('native conversation surface protects owned transcripts and preserves ordin
     await page.setContent(html);
     try { await page.locator('[data-native="ordinary"] textarea').waitFor({timeout:4000}); } catch(cause) { throw new Error(JSON.stringify({errors,body:await page.locator('body').innerText()}),{cause}); }
     assert.equal(await page.locator('[data-native="ordinary"] h2').textContent(),'原生会话标题');
+    const input = page.locator('[data-native="ordinary"] textarea');
+    await input.fill('保留输入草稿');
+    await page.evaluate(async () => {
+      window.retainedInput = document.activeElement;
+      window.blockOrdinaryRoleRead = true;
+      window.ordinaryReadsBeforeTurn = window.ordinaryRoleReads;
+      const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      window.updateOrdinary({ blank: false, running: true });
+      await frame();
+      window.updateOrdinary({ running: false, projectionValues: { modelSelection: { provider: 'p', model: 'm' } } });
+      await frame();
+    });
+    assert.equal(await input.inputValue(), '保留输入草稿');
+    assert(await input.evaluate(node => node === window.retainedInput && node === document.activeElement));
+    assert(await page.evaluate(() => window.ordinaryRoleReads === window.ordinaryReadsBeforeTurn));
     assert.equal(await page.locator('[data-native="owned"] textarea').count(),0,'unknown identity must not flash transcript');
     await page.evaluate(()=>window.resolveOwned('worker'));
     await page.locator('[data-native="owned"] textarea').waitFor();
@@ -130,13 +145,13 @@ async function fixture(native = false) {
       import {mountSessionRoleControls} from './plugins/superagent/client/session-role-controls.jsx';
       function observable(value) { const listeners = new Set(); return { getSnapshot:()=>value, subscribe:listener=>{listeners.add(listener);return()=>listeners.delete(listener)}, set:next=>{value=next;for(const listener of listeners)listener()} }; }
       const ctx = new Context(), slots = new SlotRegistry(ctx), generation = observable({id:1}), visibility = observable(true), busy = observable(false);
-      const list = observable({byId:{owned:{running:false,blank:false,projectionValues:{}},ordinary:{running:false,blank:false,projectionValues:{}}}});
+      const list = observable({byId:{owned:{running:false,blank:false,projectionValues:{}},ordinary:{running:false,blank:true,projectionValues:{}}}});
       ctx.reflect.provide('sessions',{list}); ctx.reflect.provide('connection',{generation});
       slots.install(createSlotRenderer());
       const localeRevision = observable({revision:0});
       slots.installLocale({...localeRevision,bind:ns=>(key,args)=>key==='mode'?'权限：'+args.name:key==='preset.readOnly'?'read-only':key==='preset.workspaceWrite'?'workspace-write':key==='model'?(ns==='fixture-new'?'新模型':'模型'):key});
       const refs = new Map(), sources = new Map(), values = new Map(), permissions = new Map();
-      window.writes=[];window.injects=[];window.roleReads=0;
+      window.writes=[];window.injects=[];window.roleReads=0;window.ordinaryRoleReads=0;
       const absent = observable({key:undefined,hooks:{session:undefined},keyedHooks:{projection:undefined},props:{sessionId:undefined}});
       for(const id of ['owned','ordinary']) {
         const scope = new Context(), ref = {sessionId:id,binding:{ctx:scope,sessionId:id}};
@@ -166,6 +181,7 @@ async function fixture(native = false) {
       const catalog = observable({value:{options:[{value:'read-only',name:'read-only'},{value:'workspace-write',name:'workspace-write'}]}});
       slots.register({name:'conversation.input.permission',locale:'permission.access',inject:id=>{window.injects.push(['permission',id]);return{hooks:{permissionCatalog:catalog},select:async value=>{window.writes.push(['permission',id,value]);permissions.get(id).set({currentValue:value});return true}}}},props=><div data-original="permission"><PermissionSelect {...props}/></div>);
       function Model({sessionId,useFixtureValue,useSession,select,t}) { const value=useFixtureValue(x=>x), session=useSession(x=>x);if(session.sid!==sessionId)throw Error('Wrong provider scope');return <button data-original="model" onClick={()=>select('B')}>{t('model')} {sessionId} {value}</button>; }
+      slots.register({name:'conversation.input.model',children:{'conversation.input.model.pane':{kind:'keyed',scope:'session'}}},()=>null);
       const modelRegistration=locale=>slots.register({name:'conversation.input.model',priority:-10,locale,inject:id=>{window.injects.push(['model',id]);return{hooks:{fixtureValue:values.get(id)},select:value=>{window.writes.push(['model',id,value]);values.get(id).set(value)}}}},Model);
       let removeModel=modelRegistration('fixture');
       slots.register({name:'conversation.hero.agentPreset',inject:id=>{window.injects.push(['preset',id]);return{label:id||'unbound'}}},({label})=><button data-original="preset">预设 {label}</button>);
@@ -173,7 +189,7 @@ async function fixture(native = false) {
       slots.register({name:'conversation.input.dock',id:'commander-model-empty',order:-30},()=> <span data-original="empty">原模型提示</span>);
       let pendingResolve, phase='loading', serial=1;
       const record=kind=>({sessionId:'owned',role:['worker','child-worker'].includes(kind)?kind:'router',status:['pending','blocked'].includes(kind)?kind:'ready',actual:kind==='pending'?null:{agentPreset:'standard',permissionPreset:'danger-full-access',sandbox:'danger-full-access',approval:'never',model:{provider:'opaque-provider',model:'model/EXACT-long-provider-value-2026-11',reasoningEffort:'vendor-effort'},tools:['one','two']},reason:kind==='blocked'?{message:'官方角色服务暂不可用'}:null});
-      const api=async(action,{sessionId},signal)=>{window.roleReads++;if(action!=='sessionRole')throw Error('Unexpected action');if(sessionId==='ordinary')return{role:null};if(phase==='loading')return new Promise(resolve=>{pendingResolve=resolve});if(phase==='error')throw Error('服务暂不可用');return{role:phase==='ordinary'?null:record(phase)};};
+      const api=async(action,{sessionId},signal)=>{window.roleReads++;if(action!=='sessionRole')throw Error('Unexpected action');if(sessionId==='ordinary'){window.ordinaryRoleReads++;if(window.blockOrdinaryRoleRead)return new Promise(()=>{});return{role:null,cacheable:true};}if(phase==='loading')return new Promise(resolve=>{pendingResolve=resolve});if(phase==='error')throw Error('服务暂不可用');return{role:phase==='ordinary'?null:record(phase)};};
       const onOpenOwned=${native ? 'role=>{window.opened=role.sessionId}' : 'undefined'};let stop=mountSessionRoleControls(ctx,api,onOpenOwned);
       window.resolveOwned=kind=>{phase=kind;pendingResolve?.({role:record(kind)})};
       window.nextOwned=kind=>{phase=kind};
@@ -181,6 +197,7 @@ async function fixture(native = false) {
       window.hideOwned=value=>visibility.set(!value);
       window.lockOrdinary=value=>busy.set(value);
       window.changeModelProjection=()=>{const next=list.getSnapshot();list.set({byId:{...next.byId,owned:{...next.byId.owned,projectionValues:{modelSelection:{provider:'p',model:'new-id'}}}}})};
+      window.updateOrdinary=patch=>{const next=list.getSnapshot();list.set({byId:{...next.byId,ordinary:{...next.byId.ordinary,...patch}}})};
       window.disconnect=()=>generation.set(undefined);window.reconnect=()=>generation.set({id:++serial});
       window.stopRoleControls=()=>stop();window.startRoleControls=()=>{stop=mountSessionRoleControls(ctx,api,onOpenOwned)};
       window.replaceModel=()=>{removeModel();removeModel=modelRegistration('fixture-new')};

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { holdInert } from '../../shared/client/inert.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -22,7 +23,7 @@ function fixture(options = {}) {
   const slots = [], effects = [], requests = [], selected = [];
   const host = Object.assign(eventHost(), { location: new URL(options.url || 'http://localhost:8000/'), ...options.globals });
   host.parent = host;
-  const document = Object.assign(eventHost(), { baseURI: host.location.href, body: {}, documentElement: { hasAttribute: name => options.desktop === true && name === 'data-windows-titlebar' }, dispatchEvent: event => selected.push(event) });
+  const document = Object.assign(eventHost(), { baseURI: host.location.href, body: {}, querySelector: () => null, documentElement: { hasAttribute: name => options.desktop === true && name === 'data-windows-titlebar' }, dispatchEvent: event => selected.push(event) });
   const react = {
     createElement(type, props, ...children) { return { type, props: props || {}, children: children.flat(Infinity).filter(item => item !== false && item != null) }; },
     useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], value => { const next = typeof value === 'function' ? value(slots[i]) : value; if (!Object.is(next, slots[i])) { slots[i] = next; dirty = true; } }]; },
@@ -30,15 +31,16 @@ function fixture(options = {}) {
     useCallback(fn, deps) { const i = cursor++, old = slots[i]; if (!old || deps.some((value, j) => !Object.is(value, old.deps[j]))) slots[i] = { fn, deps }; return slots[i].fn; },
     useEffect(fn, deps) { const i = cursor++, old = slots[i]; if (!old || !deps || deps.some((value, j) => !Object.is(value, old.deps[j]))) { slots[i] = { deps, cleanup: old?.cleanup }; effects.push(() => { slots[i].cleanup?.(); slots[i].cleanup = fn(); }); } },
   };
+  react.useLayoutEffect = react.useEffect;
   const module = { exports: {} };
   runInNewContext(code, { module, exports: module.exports, globalThis: host, window: host, location: host.location, URL, URLSearchParams,
     document, CustomEvent,
     fetch: async (url, input) => { requests.push({ url: String(url), input }); return options.response?.() || Response.json({ url: 'http://127.0.0.1:9000/enter?ticket=one' }); },
-    require: id => id === 'react' ? react : id === 'react-dom' ? { createPortal: child => child } : id.includes('device-navigation') ? { connectDeviceNavigation: args => connectDeviceNavigation({ ...args, host }), deviceLauncherMode: () => deviceLauncherMode(host) } : id.includes('device-switch') ? { connectDeviceSwitch: args => connectDeviceSwitch({ ...args, host }) } : id.includes('device-theme') ? { observeHostTheme: listener => observeHostTheme(listener, host), readHostTheme: () => readHostTheme(host) } : id.includes('http-response') ? { readJsonResponse } : {},
+    require: id => id.endsWith('inert.mjs') ? { holdInert } : id === 'react' ? react : id === 'react-dom' ? { createPortal: child => child } : id.includes('device-navigation') ? { connectDeviceNavigation: args => connectDeviceNavigation({ ...args, host }), deviceLauncherMode: () => deviceLauncherMode(host) } : id.includes('device-switch') ? { connectDeviceSwitch: args => connectDeviceSwitch({ ...args, host }) } : id.includes('device-theme') ? { observeHostTheme: listener => observeHostTheme(listener, host), readHostTheme: () => readHostTheme(host) } : id.includes('http-response') ? { readJsonResponse } : {},
   });
   const render = () => {
-    dirty = false; cursor = 0; tree = module.exports.DeviceLauncher({ compact: options.compact });
-    for (const node of nodes(tree)) if (node.props.ref && !node.props.ref.current) node.props.ref.current = node.type === 'dialog' ? { open: false, showModal() { this.open = true; }, close() { this.open = false; } } : { contentWindow: eventHost() };
+    dirty = false; cursor = 0; tree = module.exports.DeviceLauncher({ compact: options.compact, workbench: options.workbench });
+    for (const node of nodes(tree)) if (node.props.ref && !node.props.ref.current) node.props.ref.current = node.type === 'dialog' ? { open: false, show() { this.open = true; }, showModal() { this.open = true; this.modal = true; }, close() { this.open = false; } } : { contentWindow: eventHost() };
     for (const effect of effects.splice(0)) effect();
   };
   return { host, document, requests, selected, get tree() { return tree; }, nodes: () => nodes(tree), async settle() { for (let i = 0; i < 8; i++) { if (dirty) render(); await new Promise(resolve => setImmediate(resolve)); } }, unmount() { for (const slot of slots) slot?.cleanup?.(); } };
@@ -111,6 +113,21 @@ test('closing and reopening preserves the centre iframe and avoids a second laun
   frameNode.props.onLoad(); await view.settle();
   assert.match(view.nodes().find(node => node.type === 'header').props.className, /dsh-device-dialog-ready/);
   view.unmount();
+});
+
+test('the Windows workbench device page keeps the rail available as its return path', async () => {
+  const view = fixture({ desktop: true, workbench: true }); await view.settle();
+  const launch = () => view.nodes().find(node => node.props['aria-label'] === '设备中心' && node.type === 'button');
+  const dialog = () => view.nodes().find(node => node.type === 'dialog');
+  await launch().props.onClick(); await view.settle();
+  assert.equal(dialog().props['data-workbench-page'], true);
+  assert.equal(dialog().props.ref.current.open, true);
+  assert.equal(dialog().props.ref.current.modal, undefined);
+  assert.equal(view.nodes().some(node => node.props['aria-label'] === '返回工作台'), false);
+  view.document.emit('benchgo:workbench-open', {});
+  await view.settle();
+  assert.equal(dialog().props.ref.current.open, false);
+  assert.equal(launch().props['aria-expanded'], false);
 });
 
 test('desktop centre selection closes its dialog and forwards only its mounted exact-origin frame', async () => {

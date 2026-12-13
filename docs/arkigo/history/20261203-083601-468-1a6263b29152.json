@@ -1,0 +1,1401 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T08:36:01.468Z",
+  "by": "codex",
+  "reason": "重建 SuperAgent 地图，迁入渠道、执行结果、上下文与自我迭代文件流向",
+  "base": "d514214d8b68",
+  "result": "1a6263b29152",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant",
+      "fields": [
+        "notes",
+        "order",
+        "sources"
+      ],
+      "before": {
+        "id": "assistant",
+        "type": "module",
+        "title": "SuperAgent 总助手",
+        "summary": "Router 持续对话和持有工单，Worker 在项目设备执行，结果从原对话交付。",
+        "parent": "benchgo",
+        "group": "产品板块",
+        "order": 6,
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "boundaries": [
+            "依赖 Harness 聚合的 commander。远端项目设备仅需可用的独立执行服务。"
+          ],
+          "responsibilities": [
+            "统一受理主聊、旁聊、渠道及定时事件",
+            "以唯一工单组织委派、真实执行事实、等待与继续",
+            "按会话角色装配身份、记忆与技能并通过 Router 展示结果"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/设计.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/服务契约.md"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "2daa17970a0bea8109689ee265eb10a60fa02f0f7c5a3acddfa6b8b6ebace5b7",
+              "path": "plugins/superagent/src/plugin.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "5dbe8f540eef493567f600f4f01e14838888487f38bc9724be8b2533004e5f3d",
+              "path": "plugins/superagent/src/engine.mjs",
+              "symbol": "createAssistantEngine"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "201e5444b84a2bc20375fa42c81bc619b4686585c8056640fed64649d735bad1",
+              "path": "plugins/superagent/src/assignment-executor.mjs",
+              "symbol": "createAssignmentExecutor"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "assistant.channels"
+    },
+    {
+      "op": "update",
+      "id": "assistant.context",
+      "fields": [
+        "group",
+        "notes",
+        "sources"
+      ],
+      "before": {
+        "id": "assistant.context",
+        "type": "module",
+        "title": "角色上下文、记忆与自我迭代",
+        "summary": "Router 装配身份与短记忆，细节按需检索，Worker 接收当前任务切片。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "boundaries": [
+            "档案事实和官方 Session 各有真源，索引及派生视图可重建。",
+            "每项自我迭代能力的上线状态、隐私与验收以该模块设计为准。"
+          ],
+          "responsibilities": [
+            "启动层包括 SOUL、IDENTITY、USER、AGENTS；MEMORY 是精选总纲，TOOLS 正文按需读取。",
+            "每轮按当前输入有界匹配，主动工具按需检索。历史与任务证据沿官方索引或任务引用回原文。",
+            "Worker 使用当前目标、输入账和授权相关材料，执行原始记录仍在官方或原生会话。",
+            "记忆与技能设计维护即时记录、静默整合、事实与视图、关系档案、复盘、技能评审、想法与投递偏好。"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/模型与上下文.md",
+            "symbol": "上下文装配"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/记忆与技能.md",
+            "symbol": "档案记忆与原文账本"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/记忆与技能.md",
+            "symbol": "自我迭代"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-25T13:53:53.723Z",
+              "hash": "584a3e9edb586a59f01cfe8a4bdbbe72669e8493a1474ed9724f54c6d5c17bdb",
+              "path": "plugins/superagent/src/router-context.mjs",
+              "symbol": "createRouterContext"
+            },
+            {
+              "checkedAt": "2026-11-25T13:53:53.723Z",
+              "hash": "b6c7ebe4807fd74d4cd7150c14cfdd50d230fc868e8de1279697fed196559ba1",
+              "path": "plugins/superagent/src/history-index.mjs"
+            },
+            {
+              "checkedAt": "2026-11-25T13:53:53.723Z",
+              "hash": "201e5444b84a2bc20375fa42c81bc619b4686585c8056640fed64649d735bad1",
+              "path": "plugins/superagent/src/assignment-executor.mjs"
+            }
+          ],
+          "note": "已核对 Router 有界注入、索引与 Worker 任务装配。Worker 上下文仍需收窄，自我迭代细项见记忆与技能设计。",
+          "status": "partial"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.assignment"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.iteration"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.iteration.dreaming"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.iteration.extract"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.iteration.ideas"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.iteration.index"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.iteration.maintain"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.iteration.material"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.iteration.preferences"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.iteration.profiles"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.iteration.record"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.iteration.relationships"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.iteration.skills"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.iteration.trigger"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.profiles"
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.recall"
+    },
+    {
+      "op": "add",
+      "id": "assistant.contract"
+    },
+    {
+      "op": "update",
+      "id": "assistant.control-layout",
+      "fields": [
+        "group"
+      ],
+      "before": {
+        "id": "assistant.control-layout",
+        "type": "screen",
+        "title": "总助手聊天、看板与文件筛选布局",
+        "summary": "按聊天实际可用宽度排布看板，头像、图标和文字在各自控件中留出清晰间距。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "user",
+        "body": {},
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/对话交互.md",
+            "symbol": "总助手控件与看板布局"
+          },
+          {
+            "kind": "conversation",
+            "ref": "用户确认一并修复身份按钮、文件筛选框和看板打开时聊天挤成窄缝的问题。"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-12-03T06:38:15.000Z",
+              "hash": "17471bb4891843c48b9492c0ac85ef9164332fb61ffc83968a260dff4e632827",
+              "path": "plugins/superagent/client/activity-panel.jsx",
+              "symbol": "ActivityPanel"
+            },
+            {
+              "checkedAt": "2026-12-03T06:38:15.000Z",
+              "hash": "c3ac07b0563b080dfa381c4cf8ef0ad2aca929bb1d1b4a32bf0729f3e11dad7f",
+              "path": "plugins/superagent/client/activity-panel.css",
+              "symbol": ".ba-board[data-overlay]"
+            },
+            {
+              "checkedAt": "2026-12-03T06:38:15.000Z",
+              "hash": "3250efff7cb8300edafe2f9e71f52f035dfb69ea9d95fbf14c4f2f479fd234ca",
+              "path": "plugins/superagent/client/quiet-chat.css",
+              "symbol": ".ba-chat-identity-link"
+            },
+            {
+              "checkedAt": "2026-12-03T06:38:15.000Z",
+              "hash": "64423f3e164a81b7402be7acc570a3335cf3b8c12744f312fac989029838d63a",
+              "path": "plugins/superagent/client/style.css",
+              "symbol": ".ba-assistant-heading .ba-card"
+            },
+            {
+              "checkedAt": "2026-12-03T06:38:15.000Z",
+              "hash": "eec2ff5a8c715833275c20420bc5846f749cdc06230c24e0356494ece9f25b12",
+              "path": "plugins/superagent/client/artifacts.css",
+              "symbol": ".ba-artifact-search"
+            },
+            {
+              "checkedAt": "2026-12-03T06:38:15.000Z",
+              "hash": "1ed93d3afb1b9d3c70cb5486d6616674a71a9fe914a75a2a90216efe50c67b36",
+              "path": "plugins/superagent/client/system-files.css",
+              "symbol": ".ba-system-search"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.delivery",
+      "fields": [
+        "notes"
+      ],
+      "before": {
+        "id": "assistant.delivery",
+        "type": "rule",
+        "title": "执行完成和消息送达独立",
+        "summary": "Worker 成果以实际终态及结果记录为准，告知或渠道发送重试不得重派执行。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "constraint": "按执行终态及结果记录交付。普通中止保留原会话尚未提交的结果通知，历史取消项按原事件身份核验后恢复。",
+          "when": "持久结果已生成，原 Router 或渠道正在告知时。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/任务与执行.md",
+            "symbol": "任务、跟进与目标"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/结果与交付.md",
+            "symbol": "Worker 结果"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/服务契约.md",
+            "symbol": "公共接口与数据契约"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "9c23299b92874916df09eb1d7528a15fabab7254b0a85e2d81256f96115ad7f9",
+              "path": "plugins/superagent/src/result-commit.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "d784285b711667730d9cdc3e87aede115eac913cfd711b66d4466e96f3f2b281",
+              "path": "plugins/superagent/src/message-inbox.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "5dbe8f540eef493567f600f4f01e14838888487f38bc9724be8b2533004e5f3d",
+              "path": "plugins/superagent/src/engine.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "e0e24ee182743eeb54c42032c077dbebdb36e005aa5a6c7b7d179ef90077b36a",
+              "path": "plugins/superagent/src/router-task-expression.mjs"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.dispatch",
+      "fields": [
+        "group"
+      ],
+      "before": {
+        "id": "assistant.dispatch",
+        "type": "flow",
+        "title": "原对话受理、执行与交付",
+        "summary": "Router 快速受理，Worker 返回执行结果，原 Router 自然交付。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "ends": [
+            "answer",
+            "deliver"
+          ],
+          "start": "receive",
+          "steps": [
+            {
+              "action": "主聊和手动旁聊由官方会话入口接收、保存和去重。渠道等来源按 [[assistant.ingress]] 在授权范围内进入持久收件箱。确定的任务通知沿宿主收件箱交付。",
+              "failure": "同标识不同内容拒绝，状态不明时核对实际回执。",
+              "id": "receive",
+              "title": "在原会话受理消息"
+            },
+            {
+              "action": "问答当场答，产品内管理使用专属工具，环境工作交给 Worker。",
+              "id": "route",
+              "title": "Router 判断当场答复、管理或委派"
+            },
+            {
+              "action": "Router 按原会话权限执行产品内操作，回复普通正文。",
+              "failure": "操作依据或回执不足时如实说明。",
+              "id": "answer",
+              "title": "直接回答或管理"
+            },
+            {
+              "action": "保存 [[assistant.task]] 的来源、授权和任务要求。原聊天收到受理回复，可继续对话。",
+              "id": "own",
+              "title": "在 A 持久创建工单"
+            },
+            {
+              "action": "本机用官方 Agent 或已选原生 Agent。跨设备走 [[assistant.remote]]。",
+              "failure": "执行不确定、等用户输入或停止时记录真实事实，由原工单跟进。",
+              "id": "worker",
+              "title": "执行项目任务"
+            },
+            {
+              "action": "以执行终态与最后一段有效正文为依据，保存结果原稿及产物引用，持久通知原 Router。",
+              "failure": "提交未完成时保留原稿供恢复，避免再派同一 Worker。",
+              "id": "commit",
+              "title": "保存 Worker 结果"
+            },
+            {
+              "action": "同一持久 inbox 消费结果版本并生成普通公开正文，沿官方历史保存。外部渠道复用常规发送。",
+              "failure": "失败后区分告知、事实补记与渠道发送重试，已完成执行仍保留。",
+              "id": "deliver",
+              "title": "原 Router 交付"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "receive",
+              "to": "route"
+            },
+            {
+              "from": "route",
+              "to": "answer",
+              "when": "即时问答或授权内的产品操作"
+            },
+            {
+              "from": "route",
+              "to": "own",
+              "when": "需要环境执行"
+            },
+            {
+              "from": "own",
+              "to": "worker"
+            },
+            {
+              "from": "worker",
+              "to": "commit"
+            },
+            {
+              "from": "commit",
+              "to": "deliver"
+            }
+          ],
+          "trigger": "用户在主聊、旁聊或已准入渠道提出请求。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/任务与执行.md",
+            "symbol": "任务、跟进与目标"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/结果与交付.md",
+            "symbol": "Worker 结果"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/服务契约.md",
+            "symbol": "公共接口与数据契约"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:03:37.268Z",
+              "hash": "5dbe8f540eef493567f600f4f01e14838888487f38bc9724be8b2533004e5f3d",
+              "path": "plugins/superagent/src/engine.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:03:37.268Z",
+              "hash": "201e5444b84a2bc20375fa42c81bc619b4686585c8056640fed64649d735bad1",
+              "path": "plugins/superagent/src/assignment-executor.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:03:37.268Z",
+              "hash": "9c23299b92874916df09eb1d7528a15fabab7254b0a85e2d81256f96115ad7f9",
+              "path": "plugins/superagent/src/result-commit.mjs",
+              "symbol": "commitWorkerResult"
+            },
+            {
+              "checkedAt": "2026-11-28T13:03:37.268Z",
+              "hash": "d784285b711667730d9cdc3e87aede115eac913cfd711b66d4466e96f3f2b281",
+              "path": "plugins/superagent/src/message-inbox.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:03:37.268Z",
+              "hash": "0830f75301d96129c4e24d7c29045c0252a38b2b91f4f6c2e83db5b368dbafc6",
+              "path": "plugins/superagent/src/result-delivery.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:03:37.268Z",
+              "hash": "c1e2cf5d53cc465a8d175dc32ff73984629f43f4079b22e99974e5bbebf4ebb0",
+              "path": "plugins/superagent/src/native-prompt-ingress.mjs",
+              "symbol": "registerNativePromptIngress"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "assistant.identity"
+    },
+    {
+      "op": "update",
+      "id": "assistant.ingress",
+      "fields": [
+        "group",
+        "notes"
+      ],
+      "before": {
+        "id": "assistant.ingress",
+        "type": "module",
+        "title": "入口、准入与研判",
+        "summary": "主聊旁聊直达 Router，渠道及机器消息先核对来源和政策。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "boundaries": [
+            "渠道接入和 session 投影按真实能力提供。Watchdog 单独观察，决策与执行仍由宿主处理。"
+          ],
+          "responsibilities": [
+            "适配器只处理外部协议、来源事实与发送。真实消息经统一入口登记、去重。",
+            "桌面有明确对话意图时进入 Router。对高噪音渠道，准入后可经研判，定时和 Watchdog 使用宿主事件入口。",
+            "逻辑 thread 与底层官方 session 分开；持久 inbox 串行处理，优先用户消息。"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/入口与研判.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/链接与渠道.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/任务与执行.md"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "4d7b133eed954e5ca9f818eb0bf2e174ab62eb4e1a21c29b78e3dd69c0212351",
+              "path": "plugins/superagent/src/channel-ingress.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "5dbe8f540eef493567f600f4f01e14838888487f38bc9724be8b2533004e5f3d",
+              "path": "plugins/superagent/src/engine.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "d784285b711667730d9cdc3e87aede115eac913cfd711b66d4466e96f3f2b281",
+              "path": "plugins/superagent/src/message-inbox.mjs",
+              "symbol": "createMessageInbox"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.management",
+      "fields": [
+        "group",
+        "notes",
+        "sources"
+      ],
+      "before": {
+        "id": "assistant.management",
+        "type": "module",
+        "title": "任务跟进、权限与清理",
+        "summary": "原工单承接进度、补充、审批、暂停及归档操作，并按事实反馈。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "boundaries": [
+            "无法确认的请求保留待核实状态。对任务结果的事后改动由关联任务处理。"
+          ],
+          "responsibilities": [
+            "Router 在原任务写入经确认的修改并记录原话。超出 Mandate 的变更需要用户确认。",
+            "暂停或停止请求与执行端确认分开。动作范围和回执按实际身份、来源、参数与许可验证。",
+            "展示整理使用官方归档，归档写入先于停止确认。恢复仅恢复展示。目标清单不产生执行任务。",
+            "普通工单查询省略空白续读字段，同一回合对无效查询和未变化快照结束重复读取。批量整理逐项保留回执，重试只处理未完成项。"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/任务与执行.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/服务契约.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/02-工作台与Agent/任务列表交互.md"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "9d03e60a18c382466da3c3b6238364d943e531b49c1adf5d15aeafb99164e6ed",
+              "path": "plugins/superagent/src/desktop-task-access.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "056d0a68e37b7c6e8e8f892191cf3d0ee9dff68f35f2051febddd238cd75974e",
+              "path": "plugins/superagent/src/router-tools.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "15b943ecf6dbc2e22db74b08ed5bfcd0a2ebd5eff066673996b5f1800f11fedc",
+              "path": "plugins/superagent/src/task-cleanup-store.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "ec6508965224f72a86a2f448e7c12d314f7b3014615afc6522ada661362f9946",
+              "path": "plugins/superagent/src/task-management.mjs"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "assistant.management.approval"
+    },
+    {
+      "op": "add",
+      "id": "assistant.management.goals"
+    },
+    {
+      "op": "add",
+      "id": "assistant.management.watchdog"
+    },
+    {
+      "op": "update",
+      "id": "assistant.remote",
+      "fields": [
+        "group",
+        "notes",
+        "sources"
+      ],
+      "before": {
+        "id": "assistant.remote",
+        "type": "flow",
+        "title": "A 持有工单，B 执行并回传",
+        "summary": "A 冻结执行身份和路线，B 的 benchgoExecution 运行 Worker，A 按事件水位接续。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "ends": [
+            "close"
+          ],
+          "start": "choose",
+          "steps": [
+            {
+              "action": "A 按 `deviceId` 与 `projectId` 通过 [[link.resources]] 查询执行目录，根据 B 公布的项目、Harness、供应商和模型确定组合。",
+              "failure": "能力、模型或目标身份缺失时报告阻断原因。",
+              "id": "choose",
+              "title": "探测 B 的实际能力"
+            },
+            {
+              "action": "持久保存原任务、要求、目标身份、Assignment / Run / fence、模型路线和 submit 请求。",
+              "id": "save",
+              "title": "写入 A 唯一工单与固定提交"
+            },
+            {
+              "action": "Link v2 核对授权。B 的 `benchgoExecution` 核验目标、项目、原生能力和本机凭据，记录执行实例及回执。",
+              "failure": "回执未知时按原执行身份查询，只有认证目标确认缺失才重投原冻结请求。",
+              "id": "submit",
+              "title": "B 核验提交与本机资源"
+            },
+            {
+              "action": "B 使用官方 Agent 或 Commander 运行支持的原生 Agent。原始会话、凭据与产物留在 B。",
+              "failure": "B 保留未确认事件；A 断线后原授权内的已接受运行可继续。",
+              "id": "execute",
+              "title": "B 建立或续接执行会话"
+            },
+            {
+              "action": "A 校验身份和事件序号，持久应用事实及水位再确认。归档变化核验当前执行和要求版本，先持久化事实后推进游标。控制、补充及问题回复须 B 确认。",
+              "failure": "事件断档、离线或控制未知时保留待核实状态，禁止推测远端已停止。",
+              "id": "reconcile",
+              "title": "A 逐页核对执行事实"
+            },
+            {
+              "action": "A 通过原 Router 交付匹配结果。可查看 B 的会话并返回 A 工单，任务输入仍由 A 受理。官方 Worker 的产物从原回复或任务详情经原 Link 会话预览或下载。",
+              "id": "close",
+              "title": "让 A 更新任务并交付"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "choose",
+              "to": "save"
+            },
+            {
+              "from": "save",
+              "to": "submit"
+            },
+            {
+              "from": "submit",
+              "to": "execute"
+            },
+            {
+              "from": "execute",
+              "to": "reconcile"
+            },
+            {
+              "from": "reconcile",
+              "to": "close"
+            }
+          ],
+          "trigger": "A 接受项目任务，项目属于另一个已配对且可执行的设备 B。"
+        },
+        "notes": [
+          {
+            "text": "Link v2 每次接受一个冻结的执行组合。外部 Worker 产物预览与下载、远端执行会话直接输入和二级子代理委派待接入。物理双机和供应商按专项验收。",
+            "tone": "warn",
+            "type": "callout"
+          }
+        ],
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/任务与执行.md",
+            "symbol": "跨设备任务"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/模型与上下文.md",
+            "symbol": "跨设备模型归属"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/跨设备协作.md",
+            "symbol": "定向命令、执行事实与恢复"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "788f629d5f0214b4ec0f6b015c049433f229dd2ec40c4fe42c0eb360d8b09b64",
+              "path": "plugins/superagent/src/remote-assignment-executor.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "b8af8e4bfbd559c99035e21447505adc02ff6f7fcbe70d65f5b1ebebe63a7d0a",
+              "path": "plugins/superagent/src/worker-archive.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "4ccb73f395a3f37e6599c0cf4f28cd0c40fef69169f740e733ef4c7875657f13",
+              "path": "plugins/harness/src/remote-execution.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "f7898dd9470990168c555c21f19e348cc83972f5115df2ce5c2a34a486a08230",
+              "path": "plugins/link/src/devices/routes.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "fe3ad75609b55dfa7dd708645e2ba6e6aab142eb6b81a66eafc997e5e6ad42a8",
+              "path": "plugins/superagent/client/execution-session-navigation.mjs",
+              "symbol": "openRemoteExecutionFile"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "c2fffa7636a5b7d25390fc38b4724f58209c2ecbd4cc4a5bd4ea0f92ebb6442c",
+              "path": "plugins/superagent/client/reply-file-navigation.mjs"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "assistant.result"
+    },
+    {
+      "op": "add",
+      "id": "assistant.router"
+    },
+    {
+      "op": "update",
+      "id": "assistant.task",
+      "fields": [
+        "group",
+        "notes"
+      ],
+      "before": {
+        "id": "assistant.task",
+        "type": "entity",
+        "title": "A 的业务工单与输入账",
+        "summary": "唯一 taskId 关联原来源、要求、授权、执行引用、结果版本及交付事实。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "fields": [
+            {
+              "description": "最初受理宿主与该业务任务",
+              "name": "ownerHostId / taskId",
+              "type": "稳定定位"
+            },
+            {
+              "description": "可执行目标与用户明确提出的结果条件",
+              "name": "target / acceptance",
+              "type": "任务要求"
+            },
+            {
+              "description": "真实来源、范围、发起人和策略版本",
+              "name": "Mandate",
+              "type": "授权快照"
+            },
+            {
+              "description": "保护执行事实、事件水位与迟到消息",
+              "name": "Assignment / Run / fence",
+              "type": "执行绑定"
+            },
+            {
+              "description": "原始成果与送达事实分别保存",
+              "name": "Result / delivery",
+              "type": "独立记录"
+            }
+          ],
+          "ownership": "A 的 SuperAgent 编排账本。官方 Session 保存对话、工具活动、审批和执行原文。",
+          "retention": "整理归档通过官方归档集改变展示位置，保留原业务状态、成果与执行记录。",
+          "stateTransitions": [
+            {
+              "from": "进行中",
+              "to": "等待",
+              "when": "出现确证的人工输入、暂停或待核实执行事实"
+            },
+            {
+              "from": "等待",
+              "to": "进行中",
+              "when": "实际接受补充、答复或确认恢复"
+            },
+            {
+              "from": "进行中",
+              "to": "完成",
+              "when": "完成事实和结果提交"
+            },
+            {
+              "from": "等待",
+              "to": "完成",
+              "when": "待核实执行已结束且结果完成提交"
+            }
+          ],
+          "states": [
+            {
+              "name": "进行中"
+            },
+            {
+              "description": "真实提问、暂停、输入或执行不确定等须区分具体原因",
+              "name": "等待"
+            },
+            {
+              "description": "以保存的执行终态和结果为准",
+              "name": "完成"
+            }
+          ]
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/任务与执行.md",
+            "symbol": "任务、跟进与目标"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/结果与交付.md",
+            "symbol": "Worker 结果"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/服务契约.md",
+            "symbol": "公共接口与数据契约"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "7e7d257e99855427a236e29e22bf9b3b4aebfdea0c00cd61084fccfb8f3b0c22",
+              "path": "plugins/superagent/src/orchestration-store.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "fe2cf67d9515ab7edb1310f503d64ec82a5a2a626c27dd3fe53cdada06c05645",
+              "path": "plugins/superagent/src/task-lifecycle.mjs"
+            },
+            {
+              "checkedAt": "2026-11-28T13:01:59.097Z",
+              "hash": "2c1c8f40cb75765dade7dc92d08d1983afb412a1239ad2b8d861fd6b83001f12",
+              "path": "plugins/superagent/src/task-archive.mjs"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "assistant.worker"
+    },
+    {
+      "op": "update",
+      "id": "assistant.workspace",
+      "fields": [
+        "group"
+      ],
+      "before": {
+        "id": "assistant.workspace",
+        "type": "module",
+        "title": "Router 工作区管理",
+        "summary": "在本机或配对设备按路径登记工作区，使用已有或新登记的工作区委派工单，也可移除工作区登记。",
+        "parent": "assistant",
+        "group": "任务与执行",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "responsibilities": [
+            "用户可让 Router 创建或删除工作区，也可在同一句话里要求新建工作区并开始任务。",
+            "目标工作区已存在则使用原 ID 直接委派。尚未登记的路径由 Router 先登记，拿到回执后再委派，验证一次操作能否做到约一秒。"
+          ]
+        },
+        "notes": [
+          {
+            "items": [
+              "基础层复用官方 `workspaceRegistry` 按目标绝对路径登记。规范路径相同的重复或并发创建返回同一项目 ID。显式新建允许一并创建缺失目录。移除登记时核对项目 ID 和原始路径，保护官方默认项目及 BenchGo 的「最近」，保留目录、文件、会话和工单记录。",
+              "Link 复用现有配对请求通道，在目标声明并执行 `workspaceAction`。写入与回执绑定目标主机和配对身份，旧版本明确返回不支持。回执不明时先查目标目录，无自动重放。工作台原有项目表单沿用相同的底层登记逻辑。",
+              "主人主聊与手动旁聊使用 `assistant_workspace`。已有项目可直接委派，需要创建时将回执的项目 ID 和规范路径交给 `assistant_delegate` 校验。省略路径和项目的普通工单沿用「最近」。"
+            ],
+            "ordered": true,
+            "title": "实现",
+            "type": "list"
+          },
+          {
+            "text": "135 项定向回归通过。源码与构建后的 Link 分别通过真实 TLS 回环配对集成测试，构建产物首次调用 16.6 毫秒、复用连接 6.4 毫秒。官方 Router 循环通过受控模型验证创建后受理唯一工单。实体双机、真实模型的自然语言路由及其耗时待验。",
+            "title": "验收进度",
+            "type": "text"
+          }
+        ],
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-11-29 用户确认 Router 应复用已有工作区直接委派，缺工作区时若一次调用约一秒则由 Router 先创建再委派，并支持本机与跨设备创建、删除。"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/base/src/projects.mjs",
+            "symbol": "projectActions.project"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/link/client/resource-navigation.jsx",
+            "symbol": "installResourceReceiver"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/router-tools.mjs",
+            "symbol": "assistant_projects / assistant_delegate"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/desktop-delegation-service.mjs",
+            "symbol": "delegate"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-11-29T05:07:43.981Z",
+              "hash": "5ab26c4eb021ccec98014581bee98bf40e2160c0f211a0559a3fa3bcbc81405e",
+              "path": "plugins/base/src/projects.mjs",
+              "symbol": "workspaceProjectAction"
+            },
+            {
+              "checkedAt": "2026-11-29T05:07:43.981Z",
+              "hash": "714afb2a65cbe08c1f9c4c4ea0cfd09569dcac34317e0b4a463f3271c1a8f876",
+              "path": "plugins/link/src/index.mjs",
+              "symbol": "dispatch workspaceAction"
+            },
+            {
+              "checkedAt": "2026-11-29T05:07:43.981Z",
+              "hash": "34ca5ecd5b711d2eb1ecf092e67163ed26c2c09ef9d744742a5be0a88f673536",
+              "path": "plugins/link/src/devices/resources.mjs",
+              "symbol": "callDevice"
+            },
+            {
+              "checkedAt": "2026-11-29T05:07:43.981Z",
+              "hash": "320688c9bb92adfe74196b029f80489212b327a599fd3925a9c54c444d2e38e3",
+              "path": "plugins/superagent/src/router-tools.mjs",
+              "symbol": "assistant_workspace"
+            },
+            {
+              "checkedAt": "2026-11-29T05:07:43.981Z",
+              "hash": "91acfbb394f3e9d9d0a0d6931f435719046ec5a0922d2f3718685e291b8a84cb",
+              "path": "plugins/superagent/src/desktop-delegation-service.mjs",
+              "symbol": "admit / assertProjectPath"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.channels",
+        "to": "assistant.ingress",
+        "type": "calls",
+        "label": "提交带来源的输入"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context",
+        "to": "assistant.router",
+        "type": "relates",
+        "label": "四份固定档案与匹配记忆"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.assignment",
+        "to": "assistant.worker",
+        "type": "relates",
+        "label": "当前任务包"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration",
+        "to": "assistant.context",
+        "type": "relates",
+        "label": "采纳的记忆与经验"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration",
+        "to": "assistant.context.iteration.record",
+        "type": "relates",
+        "label": "记录与改进"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.dreaming",
+        "to": "assistant.context.iteration.ideas",
+        "type": "relates",
+        "label": "改进线索"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.dreaming",
+        "to": "assistant.context.iteration.profiles",
+        "type": "relates",
+        "label": "做法变更建议"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.extract",
+        "to": "assistant.context.iteration.dreaming",
+        "type": "relates",
+        "label": "经验与反馈"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.extract",
+        "to": "assistant.context.iteration.index",
+        "type": "relates",
+        "label": "条目与版本"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.extract",
+        "to": "assistant.context.iteration.relationships",
+        "type": "relates",
+        "label": "关系事实"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.extract",
+        "to": "assistant.context.iteration.skills",
+        "type": "relates",
+        "label": "方法候选"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.index",
+        "to": "assistant.context",
+        "type": "relates",
+        "label": "按需检索"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.maintain",
+        "to": "assistant.context.recall",
+        "type": "relates",
+        "label": "更新后续可用经验"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.material",
+        "to": "assistant.context.iteration.extract",
+        "type": "relates",
+        "label": "增量证据"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.preferences",
+        "to": "assistant.context.iteration.ideas",
+        "type": "relates",
+        "label": "投递约束"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.profiles",
+        "to": "assistant.context",
+        "type": "relates",
+        "label": "短档案与规则"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.record",
+        "to": "assistant.context.iteration.material",
+        "type": "relates",
+        "label": "可信事实轨迹"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.skills",
+        "to": "models.skills",
+        "type": "relates",
+        "label": "采纳后的技能"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.trigger",
+        "to": "assistant.context.iteration.extract",
+        "type": "relates",
+        "label": "静默补记"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.recall",
+        "to": "assistant.context",
+        "type": "relates",
+        "label": "逐轮筛选"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.contract",
+        "to": "assistant.task",
+        "type": "reads",
+        "label": "读取工单与修订"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.delivery",
+        "to": "assistant.context.iteration",
+        "type": "relates",
+        "label": "执行结果与回执"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.dispatch",
+        "to": "assistant.remote",
+        "type": "relates",
+        "label": "A 持久委托 / 执行适配"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.dispatch",
+        "to": "assistant.worker",
+        "type": "relates",
+        "label": "有效分派"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.identity",
+        "to": "models.generate",
+        "type": "calls",
+        "label": "使用媒体生成"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.ingress",
+        "to": "assistant.router",
+        "type": "relates",
+        "label": "准入后的输入"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.management",
+        "to": "assistant.router",
+        "type": "relates",
+        "label": "恢复/注意信号"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.management",
+        "to": "assistant.task",
+        "type": "relates",
+        "label": "状态 / 退出 / 待办核对"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.management.goals",
+        "to": "assistant.router",
+        "type": "relates",
+        "label": "未完成目标摘要"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.management.watchdog",
+        "to": "assistant.router",
+        "type": "relates",
+        "label": "机械故障信号"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.remote",
+        "to": "assistant.result",
+        "type": "relates",
+        "label": "A 保存结果 / 原 inbox"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.remote",
+        "to": "assistant.task",
+        "type": "relates",
+        "label": "回写 A 任务的执行事实"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.result",
+        "to": "assistant.delivery",
+        "type": "relates",
+        "label": "普通公开回复"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.router",
+        "to": "assistant.context.iteration.record",
+        "type": "relates",
+        "label": "原话与纠正"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.router",
+        "to": "assistant.delivery",
+        "type": "relates",
+        "label": "问答与产品管理回复"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.router",
+        "to": "assistant.task",
+        "type": "relates",
+        "label": "定位 / 修订 / 整理"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.router",
+        "to": "link.manage",
+        "type": "relates",
+        "label": "领域管理"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.router",
+        "to": "link.resources",
+        "type": "relates",
+        "label": "查询"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.task",
+        "to": "assistant.contract",
+        "type": "relates",
+        "label": "展示版本 / 续办 / 回执"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.task",
+        "to": "assistant.dispatch",
+        "type": "relates",
+        "label": "要求 / 授权 / 停止输入"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.worker",
+        "to": "assistant.management",
+        "type": "relates",
+        "label": "真实执行事件"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.worker",
+        "to": "assistant.management.approval",
+        "type": "relates",
+        "label": "高危动作"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.worker",
+        "to": "assistant.result",
+        "type": "relates",
+        "label": "最后一段话"
+      }
+    }
+  ]
+}

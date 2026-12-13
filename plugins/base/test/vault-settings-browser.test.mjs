@@ -104,7 +104,7 @@ test('vault keyboard flow reaches long-list editing, restores focus, recovers er
     await add.click();
     await page.getByLabel('地址或名称', { exact: false }).fill('保存中卸载');await secret.fill('test-only-credential');await page.getByLabel('凭证名称 1', { exact: true }).fill('账号');
     mode = 'saving';await page.getByRole('button', { name: '保存凭据' }).click();await page.getByRole('button', { name: '保存中…' }).waitFor();
-    await page.evaluate(() => window.hideVault());assert(await page.evaluate(() => window.signals.at(-1).aborted));await pending.abort().catch(() => {});
+    await page.evaluate(() => window.hideVault());await page.waitForFunction(() => window.signals.at(-1).aborted);await pending.abort().catch(() => {});
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

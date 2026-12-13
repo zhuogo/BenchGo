@@ -704,8 +704,10 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
   const listRequest = useRef(0);
   const group = data.group;
   const memberFor = device => group?.enabled ? group.members.find(member => !member.removed && member.id === (device?.hostId || device?.id)) : undefined;
+  const managedInPlace = device => runtime.paired || device?.groupMember || device?.groupAsset || Boolean(memberFor(device));
   const relayManagement = data.capabilities?.hostAdmin;
-  const directoryReady = loaded && data.devices.length > 0;
+  // A successful empty list still needs the Add device entry for first pairing.
+  const directoryReady = loaded && (data.devices.length > 0 || !error);
   const mobile = runtime.isNative();
   const canUpdateApp = mobile && runtime.bootstrap?.()?.capabilities?.appUpdates === true;
   const showDirectoryTabs = !mobile || relayManagement;
@@ -776,7 +778,8 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
   useEffect(() => {
     if (!loaded) return;
     const available = new Set(data.devices.map(device => device.id));
-    const removed = new Set(frames.filter(frame => !available.has(frame.id)).map(frame => frame.id));
+    const workbenches = new Set(data.devices.filter(device => !managedInPlace(device)).map(device => device.id));
+    const removed = new Set(frames.filter(frame => !workbenches.has(frame.id)).map(frame => frame.id));
     if (removed.size) {
       setFrames(items => items.filter(frame => !removed.has(frame.id)));
       setReadyFrames(items => items.filter(id => !removed.has(id)));
@@ -785,7 +788,7 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
       if (removed.has(activeId)) { setActiveId(null); setShowDevices(true); }
     }
     if (modal?.device && !available.has(modal.device.id)) setModal(null);
-  }, [loaded, data.devices, frames, activeId, modal]);
+  }, [loaded, data.devices, frames, activeId, modal, group, runtime]);
   useEffect(() => {
     const parentOrigin = globalThis.__DSH_DEVICE_PARENT_ORIGIN__;
     if (!parentOrigin || parent === window) return;
@@ -793,14 +796,23 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
     const receive = event => {
       if (event.origin !== parentOrigin || event.source !== parent) return;
       if (event.data?.type === 'dsh-devices:closed') { pending = null; setModal(null); return; }
-      if (event.data?.type !== 'dsh-devices:reconnect' || typeof event.data.deviceId !== 'string') return;
+      if (!['dsh-devices:manage', 'dsh-devices:reconnect'].includes(event.data?.type) || typeof event.data.deviceId !== 'string') return;
       const request = event.data;
       pending = request;
       setShowDevices(true); setDirectoryTab('devices'); setError('');
       void refresh().then(next => {
         if (pending !== request) return;
-        const device = next.devices.find(item => item.id === request.deviceId && item.sshManaged);
-        if (next.capabilities?.serverManagement && device) setModal({ type: 'reconnect', device, returnTo: 'workbench' });
+        const device = next.devices.find(item => item.id === request.deviceId || request.hostId && item.hostId === request.hostId);
+        if (request.type === 'dsh-devices:manage') {
+          if (request.terminal === true) {
+            if (device && (device.sharedTerminal || next.capabilities?.serverManagement && device.sshManaged))
+              setModal({ type: 'terminal', device: device.terminalAssetId ? { ...device, id: device.terminalAssetId } : device });
+            else setError('目标设备未提供 SSH 终端');
+          } else if (device) setModal({ type: device.groupAsset ? 'asset' : 'manage', device });
+          else if (!device) setError('目标设备已不在设备中心');
+          return;
+        }
+        if (next.capabilities?.serverManagement && device?.sshManaged) setModal({ type: 'reconnect', device, returnTo: 'workbench' });
         else setError('此设备的 SSH 配置已不可用，请检查设备设置');
       }).catch(reason => { if (pending === request) setError(reason.message); });
     };
@@ -833,20 +845,19 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
     return () => { closed = true; listRequest.current++; };
   }, [refresh]);
   const closeModal = useCallback(() => setModal(null), []);
-  const canReturn = showDevices && !modal && !!(globalThis.__DSH_DEVICE_PARENT_ORIGIN__ || new URLSearchParams(location.search).get('parentOrigin'));
+  const nativeWorkbench = runtime.isNative() && (group?.enabled || !!data.activeId && data.activeId !== 'local');
+  const canReturn = showDevices && !modal && new URLSearchParams(location.hash.slice(1)).get('reuseWorkbench') !== '1'
+    && (nativeWorkbench || !!(globalThis.__DSH_DEVICE_PARENT_ORIGIN__ || new URLSearchParams(location.search).get('parentOrigin')));
   const returnToWorkbench = useCallback(() => {
     const parentOrigin = globalThis.__DSH_DEVICE_PARENT_ORIGIN__ || new URLSearchParams(location.search).get('parentOrigin');
     if (parentOrigin && parent !== window) parent.postMessage({ type: 'dsh-devices:return-local' }, parentOrigin);
-  }, []);
+    else if (nativeWorkbench) void runtime.openWorkbench().catch(reason => setError(reason.message));
+  }, [nativeWorkbench, runtime]);
   const select = useCallback(async (device, { reopen = false } = {}) => {
     if (!device?.id || gate.current) return;
+    if (managedInPlace(device)) { setModal({ type: 'manage', device }); return; }
     if (runtime.isNative() && device.kind === 'local') { setModal({ type: 'manage', device }); return; }
     const parentOrigin = globalThis.__DSH_DEVICE_PARENT_ORIGIN__ || new URLSearchParams(location.search).get('parentOrigin');
-    if (runtime.paired && parentOrigin && parent !== window) {
-      parent.postMessage(device.kind === 'local' ? { type: 'dsh-devices:return-local' } :
-        { type: 'dsh-devices:select', hostId: device.hostId }, parentOrigin);
-      return;
-    }
     if (!runtime.isNative() && parentOrigin && parent !== window && new URLSearchParams(location.hash.slice(1)).get('reuseWorkbench') === '1') {
       parent.postMessage({ type: 'dsh-devices:select', deviceId: device.id, reopen }, parentOrigin);
       setModal(null); setError(''); return;
@@ -883,7 +894,7 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
       }
       if (openHere) setShowDevices(true);
     } finally { gate.current = false; setBusy(''); }
-  }, [runtime, refresh, frames, serverManagement]);
+  }, [runtime, refresh, frames, serverManagement, group]);
   useEffect(() => {
     const publicDevices = data.devices.map(({ id, name, kind, status, deviceType, hostId, groupMember }) => ({
       id, name, kind, status, ...(deviceType ? { deviceType } : {}), ...(groupMember ? { hostId, groupMember } : {}),
@@ -916,6 +927,11 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
         const next = await refresh();
         const saved = next.devices.find(item => item.id === device.id);
         if (!saved) throw new Error('设备中心找不到这台服务器，无法打开工作台');
+        if (runtime.isNative() && saved.groupMember) {
+          setModal(null);
+          if (!next.activeId || next.activeId === 'local') await runtime.openWorkbench();
+          return;
+        }
         await select(saved);
       } catch (reason) { setError(reason.message); }
     } else {
@@ -923,7 +939,7 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
       setShowDevices(true);
       await refresh();
     }
-  }, [refresh, select, runtime.paired]);
+  }, [refresh, select, runtime]);
   const modalDevice = data.devices.find(item => item.id === modal?.device?.id) || modal?.device;
   const active = data.devices.find(item => item.id === activeId);
   // Keep the owner device in the same list so every device shares one scan path.
@@ -942,12 +958,10 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
     const icon = deviceIcon(device);
     const server = icon === 'server';
     const managed = serverManagement && device.sshManaged;
-    const switchDevices = new URLSearchParams(location.search).get('switchDevices') === '1';
-    const canOpen = device.kind !== 'paired' && (runtime.paired ? device.kind === 'local' || switchDevices && !!membership :
-      !(device.groupAsset && device.kind === 'ssh' && !device.hostId));
+    const canOpen = device.groupAsset || device.kind !== 'paired' || !!membership;
     const Open = canOpen ? 'button' : 'div';
     return <article key={device.id} className="dc-device" data-device-icon={icon}>
-      <Open className="dc-device-open" {...(canOpen ? { disabled: !!busy, onClick: () => select(device) } : {})}>
+      <Open className="dc-device-open" {...(canOpen ? { disabled: !!busy, onClick: () => device.groupAsset ? setModal({ type: 'asset', device }) : select(device) } : {})}>
         <span className="dc-device-symbol"><UIIcon name={icon} size={22} /></span>
         <span className="dc-device-copy"><Tooltip label={device.name}><strong>{device.name}</strong></Tooltip>
           {server ? <small className="dc-server-tag"><span>{deviceKind(device)}</span><ServerStatus device={device} opening={opening} /></small> : <small>
@@ -985,8 +999,9 @@ export function DeviceCenter({ runtime = deviceRuntime }) {
     if (type === 'bind') content = <AddServer runtime={runtime} device={device} agentAvailable={agentAvailable} onRegistered={serverRegistered} onAdded={() => move('manage')} />;
     if (type === 'reconnect') content = <ReconnectServer runtime={runtime} device={device} agentAvailable={agentAvailable} onConnected={async () => { await refresh(); if (returnTo === 'workbench') await select(device); else move(returnTo); }} />;
     if (type === 'terminal') content = <ServerTerminal key={device.id} runtime={runtime} device={device} allowResize={device.sharedTerminal || data.capabilities?.serverTerminalResize === true} onReconnect={device.sharedTerminal ? undefined : reconnect} />;
+    if (type === 'asset') content = <><p className="dc-note">{[deviceKind(device), deviceStatus(device), device.ownerName && '由 ' + device.ownerName + ' 连接'].filter(Boolean).join(' · ')}</p>{device.sharedTerminal && <Button icon="terminal" onClick={() => move('terminal')}>打开 SSH 终端</Button>}</>;
     if (type === 'pairing') content = <ServerPairing runtime={runtime} device={device} onClose={() => move('manage')} onReconnect={reconnect} />;
-    if (type === 'manage') content = <ManageDevice device={device} runtime={runtime} onChanged={refresh} serverManagement={serverManagement} agentAvailable={agentAvailable} onServerAction={move} onOpenWorkbench={select} membership={memberFor(device)} canRemoveMember={group?.manageable} onCloseWorkbench={canCloseWorkbench ? () => closeWorkbench(device) : undefined} onRemoved={id => { setFrames(items => items.filter(frame => frame.id !== id)); if (activeId === id) { setActiveId(null); setShowDevices(true); } setModal(null); void refresh().catch(reason => setError(reason.message)); }} />;
+    if (type === 'manage') content = <ManageDevice device={device} runtime={runtime} onChanged={refresh} serverManagement={serverManagement} agentAvailable={agentAvailable} onServerAction={move} onOpenWorkbench={managedInPlace(device) ? undefined : select} membership={memberFor(device)} canRemoveMember={group?.manageable} onCloseWorkbench={canCloseWorkbench && !managedInPlace(device) ? () => closeWorkbench(device) : undefined} onRemoved={id => { setFrames(items => items.filter(frame => frame.id !== id)); if (activeId === id) { setActiveId(null); setShowDevices(true); } setModal(null); void refresh().catch(reason => setError(reason.message)); }} />;
     return <Sheet key={type} title={titles[type] || device?.name} onClose={closeModal} busy={!!busy} terminal={type === 'terminal'}>{content}{type === 'add' && <ErrorLine error={error} />}</Sheet>;
   };
   return <main className="dc-root" data-native={mobile || undefined}>

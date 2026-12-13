@@ -121,7 +121,7 @@ export async function createDesktopWorkbenchOwner({ paths, installation, pid = p
 }
 
 /** Transfer only an idle managed Web Host, then enroll and start under one ownership lease. */
-export async function beginDesktopWorkbench({ initialize, ...options }, api = shared) {
+export async function beginDesktopWorkbench({ initialize, prune, mark, ...options }, api = shared) {
   if (typeof initialize !== 'function') throw new Error('BenchGo Desktop 缺少官方插件登记入口');
   const { paths, installation } = await desktopWorkbenchLocation(options, api);
   const lease = await api.readWorkbenchLease({ home: paths.home });
@@ -139,7 +139,8 @@ export async function beginDesktopWorkbench({ initialize, ...options }, api = sh
   let ownLease;
   try { ownLease = await api.readWorkbenchLease({ home: paths.home }); }
   catch (error) { await release(); throw error; }
-  let owner, disposed = false;
+  const retention = new AbortController();
+  let owner, disposed = false, retentionTimer;
   const cleanupSync = () => {
     owner?.cleanupSync();
     try {
@@ -152,15 +153,20 @@ export async function beginDesktopWorkbench({ initialize, ...options }, api = sh
   const dispose = async () => {
     if (disposed) return;
     disposed = true;
+    clearTimeout(retentionTimer);
+    retention.abort();
     try { await owner?.dispose(); } finally { await release(); process.off('exit', cleanupSync); }
   };
   try {
     const { enrollment, registered } = await api.withWorkbenchInstallLock({ home: paths.home }, async () => {
+      mark?.('enrollment-lock-acquired');
       const runtimeChecks = new Map();
       const inspected = await api.inspectWorkbenchRuntime(installation.runtime, { runtimeChecks });
       const installOptions = { home: paths.home, expectedEngine: inspected.engineVersion, runtimeChecks };
       await api.readWorkbenchInstallation(installOptions);
+      mark?.('enrollment-runtime-checked');
       const enrollment = await initialize({ ...options, resources: options.resources, runtime: inspected.runtime, profile: paths.profile, registerInstallation: false });
+      mark?.('enrollment-plugin-ready');
       const profile = await readJson(join(paths.profile, 'package.json'));
       const version = profile.dsh?.plusInstall?.version;
       if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(version))
@@ -174,16 +180,26 @@ export async function beginDesktopWorkbench({ initialize, ...options }, api = sh
         atomicServices = await import(pathToFileURL(runtimeRequire.resolve('@deepseek-ai/dsh-atomic-write')).href);
       }
       await createGuard({
+        migrateHarness: inspected.engineVersion.startsWith('0.3.'),
         paths: [join(paths.profile, 'cordis.patch.yml'), join(paths.home, 'cordis.patch.yml')],
         directory: join(paths.home, '.benchgo', 'profile-integrity'),
         ...atomicServices,
       });
+      mark?.('enrollment-profile-checked');
       const registered = await api.registerWorkbenchInstallation({ ...installOptions, installation: { ...installation, ...inspected } });
       return { enrollment, registered };
     });
     owner = await createDesktopWorkbenchOwner({ paths, installation: registered, api });
     process.once('exit', cleanupSync);
-    return { ...enrollment, publishReady: value => owner.publish(value), dispose };
+    return { ...enrollment, async publishReady(value) {
+      await owner.publish(value);
+      if (!prune || !enrollment.enabled || disposed || retentionTimer) return;
+      retentionTimer = setTimeout(() => {
+        void prune({ profile: paths.profile, runtime: registered.runtime, runningVersion: enrollment.version, signal: retention.signal })
+          .catch(error => console.warn('BenchGo 插件版本回收将在下次启动时重试', error));
+      }, 10_000);
+      retentionTimer.unref();
+    }, dispose };
   } catch (error) {
     await dispose();
     throw error;

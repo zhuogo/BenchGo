@@ -430,19 +430,20 @@ test('switching preserves existing iframe when another connection fails', async 
   assert(view.nodes().some(node => node.props.error === 'SSH 隧道未连接')); assert.equal(view.nodes().find(node => node.type === 'iframe').props.src, frame.props.src); assert.equal(view.nodes().find(node => node.type === 'iframe').props.hidden, false);
 });
 
-test('the group directory closes an open workbench when its member is removed elsewhere', async () => {
+test('the group directory manages a device in place and closes management when the member leaves', async () => {
   const local = { id: 'local', name: 'B', kind: 'local' };
   const remote = { id: 'peer-c', name: 'C', kind: 'computer' };
   let devices = [local, remote];
   const group = { id: 'group', enabled: true, manageable: true, members: [{ id: remote.id }] };
   const view = fixture('DeviceCenter', { runtime: { async call(action) {
     if (action === 'list') return { devices, group, capabilities: {} };
-    if (action === 'select') return { device: remote, url: 'http://127.0.0.1:17771/s/c/' };
+    if (action === 'select') assert.fail('opening a group card must not select a workbench');
   } } });
   await view.settle();
   await view.nodes().find(node => node.props.className === 'dc-device-open' && textOf(node).includes('C')).props.onClick();
   await view.settle();
-  assert(view.nodes().some(node => node.type === 'iframe'));
+  assert(view.nodes().some(node => node.props.device?.id === remote.id));
+  assert.equal(view.nodes().some(node => node.type === 'iframe'), false);
 
   devices = [local];
   await view.tick();
@@ -677,6 +678,8 @@ test('embedded device list can return without using the window close control', a
   assert.equal(view.parent.messages.at(-1).origin, 'http://127.0.0.1:17770');
   const standalone = fixture('DeviceCenter'); await standalone.settle();
   assert.equal(standalone.nodes().some(node => node.props.className?.includes('dc-back')), false);
+  const workbench = fixture('DeviceCenter', { embedded: true, reuseWorkbench: true }); await workbench.settle();
+  assert.equal(workbench.nodes().some(node => node.props['aria-label'] === '返回工作台'), false);
 });
 
 test('clients without hosting retain their remote device list', async () => {

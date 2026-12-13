@@ -29,6 +29,80 @@ const activityTime = row => {
   return Number.isFinite(updated) ? updated : Number.isFinite(created) ? created : -Infinity;
 };
 
+function useGroupTasks(api) {
+  const [hosts, setHosts] = useState([]), [error, setError] = useState('');
+  const request = useRef(null);
+  const refresh = useCallback(() => {
+    if (request.current) return request.current.promise;
+    const controller = new AbortController();
+    const pending = { controller };
+    request.current = pending;
+    pending.promise = Promise.resolve().then(async () => {
+      try {
+        const { hosts } = await api('groupTasks', {}, controller.signal);
+        if (!Array.isArray(hosts)) throw new Error('设备组工单响应无效');
+        if (!controller.signal.aborted) { setHosts(hosts); setError(''); }
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          if (cause.status === 403 || cause.status === 409) setHosts([]);
+          setError(cause.message);
+        }
+      } finally {
+        if (request.current === pending) request.current = null;
+      }
+    });
+    return pending.promise;
+  }, [api]);
+  useEffect(() => {
+    const update = () => { if (!document.hidden) void refresh(); };
+    update();
+    const timer = setInterval(update, 15_000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+      request.current?.controller.abort();
+      request.current = null;
+    };
+  }, [refresh]);
+  return { hosts, error, refresh };
+}
+
+function TaskConversation({ api, hostId, taskId, sessionId, onClose }) {
+  const [page, setPage] = useState(null), [error, setError] = useState(''), [loading, setLoading] = useState(false);
+  const request = useRef(null);
+  const read = useCallback(async cursor => {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true); setError('');
+    try {
+      const pagination = cursor ? { cursor } : {};
+      const next = hostId
+        ? await api('groupTaskConversation', { hostId, taskId, ...pagination }, controller.signal)
+        : await api('sessionHistory', { sessionId, ...pagination }, controller.signal);
+      if (!controller.signal.aborted) setPage(previous => ({ ...next, events: cursor ? [...next.events, ...previous.events] : next.events }));
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause.message);
+    } finally {
+      if (request.current === controller) { request.current = null; setLoading(false); }
+    }
+  }, [api, hostId, taskId, sessionId]);
+  useEffect(() => {
+    void read();
+    return () => { request.current?.abort(); request.current = null; };
+  }, [read]);
+  return <TaskDetail inline open title="原对话" backLabel="返回原工单" onClose={onClose}>
+    {error && <ResourceState kind="error" title="暂时无法读取原对话" description={error} actionLabel="重试" onAction={() => read(page?.nextCursor)} />}
+    {loading && !page && <ResourceState kind="loading" title="正在读取原对话" />}
+    {page?.hasMore && <Button variant="ghost" type="button" disabled={loading} onClick={() => read(page.nextCursor)}>加载更早对话</Button>}
+    {page?.events.map(event => <TaskDocument key={event.seq} title={event.role === 'user' ? '你' : 'BOT'} icon="document">
+      <TaskMarkdown text={event.text} />
+    </TaskDocument>)}
+    {page && !page.events.length && <ResourceState title="原对话暂无公开消息" />}
+  </TaskDetail>;
+}
+
 export function TaskChange({ api, task, reload, onDirtyChange, startOpen = false, hideTrigger = false, onClose }) {
   const [draft, setDraft] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const request = useRef(null);
@@ -66,10 +140,14 @@ export function Tasks({ api, onDirtyChange, onDetailChange, onSchedule, onOpenEx
   const [listDirty, setListDirty] = useState(false);
   const dirtyEditor = useDirtyRegistry((dirty, keys) => { setListDirty(keys.some(key => key.startsWith('rename:'))); onDirtyChange?.(dirty, keys); });
   const { rows: activityRows, error: activityError, refresh, refreshTasks } = useAssistantActivity(api, { live: true });
-  const rows = useMemo(() => activityRows === null ? null : activityRows.filter(row => row.kind === 'task')
-    .map(row => ({ ...row, status: row.domainStatus ?? row.status })).sort((a, b) => Number(a.status === 'completed') - Number(b.status === 'completed') || activityTime(b) - activityTime(a)), [activityRows]);
+  const { hosts, error: groupError, refresh: refreshGroup } = useGroupTasks(api);
+  const rows = useMemo(() => activityRows === null ? null : [...activityRows.filter(row => row.kind === 'task')
+    .map(row => ({ ...row, status: row.domainStatus ?? row.status })),
+    ...hosts.flatMap(({ tasks, ...host }) => tasks.map(task => ({ ...task, id: JSON.stringify([host.id, task.id]),
+      taskId: task.id, groupHost: host, kind: 'task' })))]
+    .sort((a, b) => Number(a.status === 'completed') - Number(b.status === 'completed') || activityTime(b) - activityTime(a)), [activityRows, hosts]);
   const [actionError, setError] = useState(''), [busy, setBusy] = useState(null);
-  const error = actionError || activityError;
+  const error = actionError || activityError || groupError;
   const [selectedId, setSelectedId] = useState(null), [changeId, setChangeId] = useState(null), [detailDirty, setDetailDirty] = useState(false);
   const [detailTab, setDetailTab] = useState('execution');
   const detailTabsId = useId();
@@ -118,17 +196,22 @@ export function Tasks({ api, onDirtyChange, onDetailChange, onSchedule, onOpenEx
   }, [selectedId, cleanup]);
   useEffect(() => {
     if (!requestedTask?.taskId) return;
-    const id = requestedTask.taskId; let current = true;
+    const id = requestedTask.hostId ? JSON.stringify([requestedTask.hostId, requestedTask.taskId]) : requestedTask.taskId;
+    let current = true;
     openDetail(id); setLoadedDetailId(null);
+    if (requestedTask.hostId) {
+      void refreshGroup().finally(() => { if (current) setLoadedDetailId(id); });
+      return () => { current = false; };
+    }
     void refreshTasks([id]).catch(cause => { if (current) setError(cause.message); })
       .finally(() => { if (current) setLoadedDetailId(id); });
     return () => { current = false; };
-  }, [requestedTask, refreshTasks, openDetail]);
+  }, [requestedTask, refreshTasks, refreshGroup, openDetail]);
   const viewId = useId();
   const detailDirtyCallback = useRef(null);
   detailDirtyCallback.current = dirty => { setDetailDirty(dirty); dirtyEditor('task-detail')(dirty); };
   const detailChanged = React.useCallback(dirty => detailDirtyCallback.current?.(dirty), []);
-  const reload = async () => { setError(''); await refresh(); };
+  const reload = async () => { setError(''); await Promise.all([refresh(), refreshGroup()]); };
   const lifecycle = async (row, method, input = {}) => { setBusy(row.id); setError(''); try { const response = await api(method, { taskId: row.id, ...input }); if (method === 'taskResume' && response?.queued === false) throw new Error(`系统状态：原任务暂未恢复（${response.code || 'WAITING'}）`); await refreshTasks([row.id]); } catch (cause) { setError(cause.message); } finally { setBusy(null); } };
   const visibleRows = rows?.filter(row => !row.taskMeta?.deleted && archivedActivityTask(row) === (archiveScope === 'archived'));
   const filteredRows = filterTasks(visibleRows || [], query);
@@ -136,10 +219,67 @@ export function Tasks({ api, onDirtyChange, onDetailChange, onSchedule, onOpenEx
   // completion is not a precondition.
   const cleanupCandidates = filteredRows.filter(row => !!row.executionSession?.sessionId && !row.cleanup?.id && !row.taskMeta?.archived);
   const selectedRow = rows?.find(row => row.id === selectedId && !row.taskMeta?.deleted);
+  const [groupDetail, setGroupDetail] = useState(null), [detailRetry, setDetailRetry] = useState(0);
+  const [conversationTaskId, setConversationTaskId] = useState(null);
+  const [changeGroupTask, setChangeGroupTask] = useState(false);
+  const showConversation = selectedRow && conversationTaskId === selectedId;
+  const groupHostId = selectedRow?.groupHost?.id, groupTaskId = selectedRow?.taskId;
+  const groupTaskUpdatedAt = groupTaskId ? selectedRow.updatedAt : undefined;
+  const groupHostUnavailable = !!selectedRow?.groupHost?.error;
+  const selectedGroupDetail = groupDetail?.hostId === groupHostId && groupDetail?.taskId === groupTaskId ? groupDetail : null;
+  useEffect(() => setConversationTaskId(null), [selectedId]);
+  useEffect(() => {
+    setGroupDetail(null);
+    setChangeGroupTask(false);
+  }, [groupHostId, groupTaskId]);
+  useEffect(() => {
+    if (!groupHostId || !groupTaskId) return;
+    const controller = new AbortController();
+    api('groupTaskDetail', { hostId: groupHostId, taskId: groupTaskId }, controller.signal)
+      .then(({ task }) => { if (!controller.signal.aborted) setGroupDetail({ hostId: groupHostId, taskId: groupTaskId, task }); })
+      .catch(cause => { if (!controller.signal.aborted) setGroupDetail({ hostId: groupHostId, taskId: groupTaskId, error: cause.message }); });
+    return () => controller.abort();
+  }, [api, groupHostId, groupTaskId, groupTaskUpdatedAt, groupHostUnavailable, detailRetry]);
   const switchArchiveScope = value => {
     setError(''); setArchiveScope(value);
   };
   const openChange = id => { setDetailTab('requirements'); setChangeId(id); };
+  const controlGroupTask = async command => {
+    if (busy !== null || !selectedGroupDetail?.task) return;
+    if (command === 'stop' && !await confirm({ title: '停止这张工单？', description: '会向执行设备发送停止请求。', confirmLabel: '停止', destructive: true })) return;
+    setBusy(selectedId);
+    setError('');
+    try {
+      const result = await api('groupTaskControl', { hostId: groupHostId, taskId: groupTaskId, command });
+      if (result?.queued === false || result?.status === 'blocked') throw new Error(result.reason || '工单暂未恢复');
+      setDetailRetry(count => count + 1);
+      await refreshGroup();
+    } catch (cause) { setError(cause.message); }
+    finally { setBusy(null); }
+  };
+  const ownedGroupTask = selectedGroupDetail?.task;
+  const groupControl = ownedGroupTask?.executionControl;
+  const canControlGroupTask = ownedGroupTask && ownedGroupTask.status !== 'completed' && !groupControl?.stopRequested && !groupControl?.stopped;
+  const groupExecution = ownedGroupTask?.executionSession;
+  const groupChangeApi = (action, change) => {
+    if (action !== 'taskChange') throw new Error('无效的工单操作');
+    return api('groupTaskControl', { hostId: groupHostId, taskId: groupTaskId, command: 'change', change });
+  };
+  const openGroupExecution = async () => {
+    setBusy(selectedId);
+    setError('');
+    try {
+      await onOpenExecution(groupExecution, { onReturn: () => document.dispatchEvent(new CustomEvent('benchgo:assistant-open-task', {
+        detail: { taskId: groupTaskId, hostId: groupHostId },
+      })) });
+    } catch (cause) { setError(cause.message); }
+    finally { setBusy(null); }
+  };
+  const renderGroupTask = row => <TaskListRow key={row.id} kind="task" row={row} title={row.title} readOnly
+    summary={<><span className="ba-task-state" data-state={row.status}>{taskLabels[row.status]}</span>
+      <span className="ba-task-summary">{row.groupHost.name}{row.targetDeviceName && ` → ${row.targetDeviceName}`}</span>
+      {row.groupHost.error && row.groupHost.observedAt && <time className="ba-task-updated" dateTime={row.groupHost.observedAt}>最近同步 {new Date(row.groupHost.observedAt).toLocaleString('zh-CN')}</time>}</>}
+    onOpen={() => openDetail(row.id)} />;
   const renderTask = (row, detailOnly = false) => {
       const { result, delivery, safetyWait } = taskSnapshot(row);
       const resultText = result?.summary || result?.delivery?.text;
@@ -179,6 +319,7 @@ export function Tasks({ api, onDirtyChange, onDetailChange, onSchedule, onOpenEx
           finally { setBusy(null); }
         }} />}
       </div>}>
+        {row.mandate?.source?.sessionId && <Button variant="ghost" type="button" disabled={detailDirty} onClick={() => setConversationTaskId(row.id)}>原对话</Button>}
         {error && <p role="alert">{error}</p>}
         {row.cleanup?.id && <section className="ba-cleanup-record" aria-label="归档记录"><div><strong>已归档整理</strong>{row.cleanup.archivedAt && <time dateTime={row.cleanup.archivedAt}>{new Date(row.cleanup.archivedAt).toLocaleString('zh-CN')}</time>}<p className="ba-note">成果与执行记录仍保留。恢复展示不会重新执行任务。</p></div><Button variant="outline" disabled={detailDirty || busy !== null} onClick={() => openCleanup('restore', [row.id])}>恢复展示</Button></section>}
         <TaskWaiting singleLine key={`${row.id}:${row.instructionRevision}:${row.resultVersion}`} api={api} task={row} onRefresh={() => refreshTasks([row.id])} onOpenResources={() => openChange(row.id)} showQuestion={false} />
@@ -208,15 +349,49 @@ export function Tasks({ api, onDirtyChange, onDetailChange, onSchedule, onOpenEx
     <TaskViewControls disabled={listDirty || detailDirty} view={view} onViewChange={setView} archiveScope={archiveScope} onArchiveScopeChange={switchArchiveScope} query={query} onQueryChange={setQuery} archiveAction={<TaskIconButton icon="archive" label="归档任务" tooltip={rows === null ? '正在同步可归档任务' : cleanupCandidates.length ? `归档任务 · ${cleanupCandidates.length} 项可归档` : '暂无可归档任务'} disabled={!cleanupCandidates.length || listDirty || detailDirty || busy !== null} onClick={() => openCleanup('archive', cleanupCandidates.map(row => row.id))} />} panelId={`${viewId}-panel`} tabIdPrefix={`${viewId}-tab`}>{onSchedule && <div className="ba-task-actions ba-task-list-actions"><TaskIconButton icon="schedules" label="定时任务" onClick={onSchedule} /></div>}</TaskViewControls>
     {error && (rows === null ? <ResourceState kind="error" title="任务暂时无法读取" description={error} onAction={reload} /> : <div className="ba-task-feedback" role="alert"><UIIcon name="close" size={18} /><span tabIndex={0} aria-label="任务错误详情">任务未能更新：{error}</span><Button variant="ghost" type="button" className="ba-quiet" onClick={reload}>重试读取</Button></div>)}
     {rows === null && !error && <ResourceState kind="loading" title="正在读取任务" description="正在同步执行进展与交付结果。" />}
-    {visibleRows?.length === 0 && !error && <ResourceState icon="box" title={archiveScope === 'archived' ? '暂无归档任务' : '暂无任务'} description={archiveScope === 'archived' ? '手动归档的任务保存在这里，成果与执行记录仍可查看。' : '在 SuperAgent 对话中交办任务。完成的任务会保留在当前列表。'} actionLabel={archiveScope === 'archived' ? '查看当前任务' : undefined} onAction={archiveScope === 'archived' ? () => switchArchiveScope('active') : undefined} />}
+    {hosts.filter(host => host.error).map(host => <p key={host.id} className="ba-note" role="status">{host.name}：{host.error.message}</p>)}
+    {visibleRows?.length === 0 && !error && <ResourceState icon="box" title={archiveScope === 'archived' ? '暂无归档任务' : '暂无任务'} description={archiveScope === 'archived' ? '手动归档的任务保存在这里，成果与执行记录仍可查看。' : '在协作对话中交办任务。完成的任务会保留在当前列表。'} actionLabel={archiveScope === 'archived' ? '查看当前任务' : undefined} onAction={archiveScope === 'archived' ? () => switchArchiveScope('active') : undefined} />}
     {visibleRows?.length > 0 && <div id={`${viewId}-panel`} role="tabpanel" aria-labelledby={`${viewId}-tab-${view}`}>
       {!filteredRows.length ? <ResourceState icon="search" title="没有匹配的任务" description="换个关键词，或清除搜索查看全部任务。" actionLabel="清除搜索" onAction={() => setQuery('')} />
-        : view === 'board' ? <TaskBoard rows={filteredRows} renderTask={row => renderTask(row)} />
-        : <div className="ba-task-list">{filteredRows.map(row => renderTask(row))}</div>}
+        : view === 'board' ? <TaskBoard rows={filteredRows} renderTask={row => row.groupHost ? renderGroupTask(row) : renderTask(row)} />
+        : <div className="ba-task-list">{filteredRows.map(row => row.groupHost ? renderGroupTask(row) : renderTask(row))}</div>}
     </div>}
     </div>
     {cleanup && <TaskCleanup api={api} mode={cleanup.mode} taskIds={cleanup.taskIds} onClose={() => setCleanup(null)} onProgress={refreshTasks} onChanged={async ids => { await refreshTasks(ids); setCleanup(null); }} />}
-    {selectedId && !selectedRow && <TaskDetail inline open title="任务详情" onClose={closeDetail}><ResourceState kind={error || (rows !== null && loadedDetailId === selectedId) ? 'error' : 'loading'} title={error ? '任务详情暂时无法读取' : rows !== null && loadedDetailId === selectedId ? '关联任务暂不可用' : '正在读取任务详情'} description={error || (rows !== null && loadedDetailId === selectedId ? '任务可能已移出列表，或尚未同步。' : '正在读取原任务、成果与执行记录。')} onAction={error || loadedDetailId === selectedId ? async () => { setError(''); await refreshTasks([selectedId]); setLoadedDetailId(selectedId); } : undefined} /></TaskDetail>}
-    {selectedRow && renderTask(selectedRow, true)}
+    {selectedId && !selectedRow && <TaskDetail inline open title="任务详情" onClose={closeDetail}><ResourceState kind={error || (rows !== null && loadedDetailId === selectedId) ? 'error' : 'loading'} title={error ? '任务详情暂时无法读取' : rows !== null && loadedDetailId === selectedId ? '关联任务暂不可用' : '正在读取任务详情'} description={error || (rows !== null && loadedDetailId === selectedId ? '任务可能已移出列表，或尚未同步。' : '正在读取原任务、成果与执行记录。')} onAction={error || loadedDetailId === selectedId ? async () => {
+      setError('');
+      await (requestedTask?.hostId ? refreshGroup() : refreshTasks([selectedId]));
+      setLoadedDetailId(selectedId);
+    } : undefined} /></TaskDetail>}
+    {selectedRow && !selectedRow.groupHost && !showConversation && renderTask(selectedRow, true)}
+    {showConversation && <TaskConversation key={selectedId} api={api} hostId={groupHostId} taskId={groupTaskId}
+      sessionId={selectedRow.mandate?.source?.sessionId} onClose={() => setConversationTaskId(null)} />}
+    {selectedRow?.groupHost && !showConversation && <TaskDetail inline open dirty={detailDirty} title={<TaskStatusTitle title={selectedRow.title} status={ownedGroupTask?.status || selectedRow.status} label={taskLabels[ownedGroupTask?.status || selectedRow.status]} />} onClose={closeDetail}
+      footer={groupExecution?.available && groupExecution.remote && onOpenExecution && <div className="ba-row-actions">
+        <TaskIconButton icon="external" label="查看执行会话" disabled={busy !== null || detailDirty} onClick={openGroupExecution} />
+      </div>}
+      headerActions={<>
+        {ownedGroupTask?.mandate?.source?.sessionId && <Button variant="ghost" type="button" disabled={detailDirty} onClick={() => setConversationTaskId(selectedId)}>原对话</Button>}
+        {ownedGroupTask && <TaskIconButton icon="edit" label="修改工单要求" disabled={busy !== null || detailDirty}
+          onClick={() => setChangeGroupTask(true)} />}
+        {canControlGroupTask && <>
+          <TaskIconButton icon={groupControl?.paused ? 'play' : 'pause'} label={groupControl?.paused ? '继续任务' : '暂停任务'}
+            disabled={busy !== null || groupControl?.pauseRequested} onClick={() => controlGroupTask(groupControl?.paused ? 'resume' : 'pause')} />
+          <TaskIconButton icon="stop" label="停止任务" disabled={busy !== null} onClick={() => controlGroupTask('stop')} />
+        </>}
+      </>}>
+      <p className="ba-note">工单来自 {selectedRow.groupHost.name}</p>
+      {actionError && <p role="alert">{actionError}</p>}
+      {selectedGroupDetail
+        ? ownedGroupTask
+          ? <><TaskFacts task={ownedGroupTask} />
+            {changeGroupTask && <TaskChange api={groupChangeApi} task={ownedGroupTask} startOpen hideTrigger
+              onDirtyChange={detailChanged} onClose={() => setChangeGroupTask(false)}
+              reload={async () => { setDetailRetry(count => count + 1); await refreshGroup(); }} />}
+            <TaskExecution execution={ownedGroupTask.execution} executionSession={ownedGroupTask.executionSession} taskStatus={ownedGroupTask.status} executionControl={groupControl} stale={!!selectedRow.groupHost.error} sessionAvailable={ownedGroupTask.executionSession?.available} />
+            {taskSnapshot(ownedGroupTask).result && <TaskDocument title="结果" icon="document"><TaskMarkdown text={taskSnapshot(ownedGroupTask).result.summary || '当前结果没有文字内容。'} /></TaskDocument>}</>
+          : <ResourceState kind="error" title="暂时无法读取原工单" description={selectedGroupDetail.error} actionLabel="重试读取" onAction={() => setDetailRetry(count => count + 1)} />
+        : <ResourceState kind="loading" title="正在读取原工单" />}
+    </TaskDetail>}
   </section>;
 }

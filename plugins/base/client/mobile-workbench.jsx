@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { DeviceLauncher } from '../../link/client/device-launcher.jsx';
+import { holdInert } from '../../shared/client/inert.mjs';
 import { UIIcon } from './iconsax.jsx';
 import css from './mobile-workbench.css';
 import { trackFrameResize } from './resize-settling.mjs';
@@ -8,7 +9,7 @@ import { moduleSource } from './modules.mjs';
 import { mobileLayoutSnapshot, subscribeMobileLayout } from './responsive-layout.mjs';
 
 const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
-const NAVIGATION = '.cmd-settings, .cmd-session, .cmd-new-chat, .cmd-recent-new-chat, .cmd-project-new, [class*="newSession"], .ba-card, .ba-assistant-resources, .ba-section-add';
+const NAVIGATION = '.cmd-session, .cmd-new-chat, .cmd-recent-new-chat, .cmd-project-new, [class*="newSession"], .ba-card, .ba-assistant-resources, .ba-section-add';
 
 /** Responsive chrome around the real web workbench; no duplicate session/config state. */
 export function MobileWorkbench({ ctx }) {
@@ -78,7 +79,8 @@ export function MobileWorkbench({ ctx }) {
     if (!frame || !drawer) return;
     const main = frame.querySelector('[data-plus-center]');
     // Keep the header navigation reachable while the drawer blocks the conversation.
-    const background = [...frame.querySelectorAll(':scope > [data-rightbar-col], :scope > [data-shell-bottom]')];
+    // AppFrame owns the right column's inert attribute across all overlays.
+    const background = [...frame.querySelectorAll(':scope > [data-shell-bottom]')];
     const navigationBar = opener.current?.closest('.cmd-mobile-navigation');
     let branch = navigationBar;
     if (main && !main.contains(branch)) background.push(main);
@@ -87,15 +89,16 @@ export function MobileWorkbench({ ctx }) {
       background.push(...[...parent.children].filter(node => node !== branch));
       branch = parent;
     }
-    const blocked = background.map(node => [node, node.inert]);
-    for (const [node] of blocked) node.inert = true;
+    const releaseBackground = holdInert(background);
     const attributes = ['role', 'aria-modal', 'aria-label'].map(name => [name, drawer.getAttribute(name)]);
+    const desktopToggle = document.querySelector('html[data-windows-titlebar] [data-sidebar-toggle]');
+    const rail = desktopToggle ? frame.querySelector(':scope > .cmd-workbench-rail') : null;
     drawer.setAttribute('role', 'dialog');
     drawer.setAttribute('aria-modal', 'true');
     drawer.setAttribute('aria-label', '工作台导航');
     const close = () => { if (!frame.hasAttribute('data-sidebar-collapsed')) ctx.layout.toggleSidebar(); };
-    const controls = () => [...(navigationBar?.querySelectorAll(FOCUSABLE) ?? []), ...drawer.querySelectorAll(FOCUSABLE)]
-      .filter(node => !node.closest('[inert]') && node.getClientRects().length);
+    const controls = () => [desktopToggle, ...(rail?.querySelectorAll(FOCUSABLE) ?? []), ...(navigationBar?.querySelectorAll(FOCUSABLE) ?? []), ...drawer.querySelectorAll(FOCUSABLE)]
+      .filter(node => node && !node.closest('[inert]') && node.getClientRects().length);
     const initialControls = controls();
     (initialControls.find(node => drawer.contains(node)) ?? initialControls[0])?.focus({ preventScroll: true });
     const onKey = event => {
@@ -112,9 +115,9 @@ export function MobileWorkbench({ ctx }) {
     return () => {
       const restoreFocus = drawer.contains(document.activeElement) || document.activeElement === document.body;
       document.removeEventListener('keydown', onKey, true);
-      for (const [node, inert] of blocked) node.inert = inert;
+      releaseBackground();
       for (const [name, value] of attributes) { if (value === null) drawer.removeAttribute(name); else drawer.setAttribute(name, value); }
-      if (restoreFocus) opener.current?.focus({ preventScroll: true });
+      if (restoreFocus) (desktopToggle || opener.current)?.focus({ preventScroll: true });
     };
   }, [ctx, mobile, open, leading]);
   useEffect(() => {
@@ -135,7 +138,7 @@ export function MobileWorkbench({ ctx }) {
     const onNavigate = event => {
       const target = event.target.closest?.('button, a');
       if (!target) return;
-      if (target.matches(NAVIGATION) || target.closest('[class*="panelList"]')) closeAfterNavigation();
+      if (target.matches(NAVIGATION)) closeAfterNavigation();
     };
     drawer.addEventListener('click', onNavigate);
     return () => {

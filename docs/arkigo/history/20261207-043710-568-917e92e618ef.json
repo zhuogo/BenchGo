@@ -1,0 +1,128 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-07T04:37:10.568Z",
+  "by": "codex",
+  "reason": "按当前目的地显示工作台侧栏并保留聊天草稿",
+  "base": "bec9aa1402f7",
+  "result": "917e92e618ef",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.base.sidebar",
+      "fields": [
+        "body.constraint",
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "workbench.base.sidebar",
+        "type": "rule",
+        "title": "工作台侧栏与活动栏",
+        "summary": "以 BenchGo 标志提供统一的工作台入口，独立浏览 BOT、项目和最近对话。",
+        "parent": "workbench.base",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "搜索下按 BOT、项目、最近的顺序显示分区。分区独立折叠与滚动，滚动条隐藏，项目标题固定在自己的列表上方。全部折叠时三组标题紧排在搜索下方。普通 Windows 窗口沿左边缘垂直拖动活动栏并按档案保存位置。活动栏与窗口同色，裁切、描边和命中区域使用同一轮廓。全屏和最大化固定。设备中心、扩展、定时服务和设置可从活动栏进入，提示显示在窗口主体内。",
+          "when": "用户打开 BenchGo 工作台"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-06 批准的 BenchGo 侧栏交互预览与实现任务"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-12-06T12:46:00.746Z",
+              "hash": "80a1dd9e88c26a46bcb95c2a1382de7decc0ae30202be87ddfd120897219d366",
+              "path": "plugins/base/client/workbench-sidebar.jsx",
+              "symbol": "WorkbenchRail"
+            },
+            {
+              "checkedAt": "2026-12-06T12:46:00.746Z",
+              "hash": "bcb38b709d0a05370cb4889e58f10242e7b6a795e50998897f30c5db26db0374",
+              "path": "plugins/base/client/index.jsx",
+              "symbol": "Projects"
+            },
+            {
+              "checkedAt": "2026-12-06T12:46:00.746Z",
+              "hash": "1855b45624ba9303be3992359bc5d2d126c5f8669f539fc4255b8d47c956b6fb",
+              "path": "plugins/base/client/workbench-rail-tooltip.jsx",
+              "symbol": "WorkbenchRailTooltip"
+            },
+            {
+              "checkedAt": "2026-12-06T12:46:00.746Z",
+              "hash": "36675d680c7749e591b738e951a36df5331287c9c97c96a4ea65e6b2181027cc",
+              "path": "plugins/base/scripts/shell-ui.mjs",
+              "symbol": "shellUi"
+            },
+            {
+              "checkedAt": "2026-12-06T12:46:00.746Z",
+              "hash": "144920a082262e2e38cc1d97c324658d260df72915e435765ff54c5a8b4f2832",
+              "path": "plugins/link/client/device-launcher.jsx",
+              "symbol": "DeviceLauncher"
+            },
+            {
+              "checkedAt": "2026-12-06T12:46:00.746Z",
+              "hash": "e4383d3b8c7277f67253f6dd7b40129c69fbe8c6eb614f5426d67a4a4a548a56",
+              "path": "scripts/desktop/workbench-rail-win32.mjs"
+            }
+          ],
+          "note": "保留原有项目、会话、助手、设备与设置服务，移除底部面板和侧栏页脚。Windows 普通窗口为原生活动栏裁切，切换页面与窗口模式时保留位置。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.base.sidebar.check",
+      "fields": [
+        "verification.checkedAt",
+        "verification.evidence",
+        "verification.note",
+        "verification.status"
+      ],
+      "before": {
+        "id": "workbench.base.sidebar.check",
+        "type": "acceptance",
+        "title": "验证工作台侧栏与 Windows 活动栏",
+        "summary": "在真实工作台核对分区、会话、项目和原生窗口行为。",
+        "parent": "workbench.base.sidebar",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "打开 BenchGo Windows 工作台并有可选的本地测试项目目录"
+          ],
+          "then": [
+            "普通窗口中活动栏与窗口使用同色连续轮廓，两个凹形接缝外可看到并点击底层窗口。拖动只改变纵向位置，释放后保持位置并可跨进程恢复。",
+            "BOT、项目、最近按顺序独立展开和收起。项目标题在滚动时保留。仅全收起时标题紧排，搜索与标题在首屏分行。",
+            "资源范围、搜索、添加项目、主聊、旁聊和最近新建对话使用真实工作台流程。设备中心、扩展、定时服务和设置使用现有服务入口，活动栏提示支持鼠标和键盘。"
+          ],
+          "when": "在 Windows 隔离档案启动，切换页面、主题和窗口模式，并验证侧栏和活动栏。"
+        },
+        "verification": {
+          "checkedAt": "2026-12-06T12:46:00.746Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "artifacts/qa/workbench-sidebar-revised-report.md"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/base/test/sidebar-resource-browser.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "scripts/desktop/prepare-tray.test.mjs"
+            }
+          ],
+          "note": "在 Windows 150% 缩放下使用隔离的 BenchGo 档案验证。记录了首轮设备切换帧、桌面点击穿透、三组动画中间高度和位置、冷启动延迟加载、进程间活动栏位置恢复、设置页和快捷键。未连接远程测试设备或模型。",
+          "status": "passed"
+        }
+      }
+    }
+  ]
+}

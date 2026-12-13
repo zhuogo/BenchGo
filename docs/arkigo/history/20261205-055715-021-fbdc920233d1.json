@@ -1,0 +1,56 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-05T05:57:15.021Z",
+  "by": "codex",
+  "reason": "按用户确认实施 BOT 对话切换，将现有 IM 渠道接入同一个面板",
+  "base": "e97203249d26",
+  "result": "fbdc920233d1",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.peer-bots.conversation-picker",
+      "fields": [
+        "body.elements",
+        "sources",
+        "status",
+        "summary"
+      ],
+      "before": {
+        "id": "assistant.peer-bots.conversation-picker",
+        "type": "screen",
+        "title": "BOT 的对话切换",
+        "summary": "提议在当前 BOT 的聊天顶部打开它的主聊与旁聊列表。",
+        "parent": "assistant.peer-bots",
+        "status": "proposed",
+        "origin": "ai",
+        "body": {
+          "elements": [
+            "协作侧栏作为角色列表，点 BOT 默认进主聊。",
+            "聊天顶部显示当前对话标题，并打开当前 BOT 的对话列表。桌面用靠近入口的面板，手机从底部打开。",
+            "主聊固定在首位；下方是旁聊列表和新建入口，归档在列表底部。",
+            "用现有头像做角色切换反馈，切入时短暂淡入与位移，旁聊显示真实运行或待回复状态。尊重减少动态效果。"
+          ],
+          "purpose": "让用户能找到每位 BOT 的旁聊，并回到原会话继续。",
+          "states": [
+            "无旁聊、已有旁聊、归档、运行与等待状态。"
+          ]
+        },
+        "implementation": {
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "assistant.peer-bots.conversation-picker-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.peer-bots.conversation-picker-check",
+        "to": "assistant.peer-bots.conversation-picker",
+        "type": "verifies"
+      }
+    }
+  ]
+}

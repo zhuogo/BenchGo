@@ -8,6 +8,7 @@ import { backgroundExecutionPlugin, verifyBackgroundBundle } from './prepare-bac
 import { browserStoragePlugin, verifyBrowserStorageBundle } from './prepare-browser-storage.mjs';
 import { updateBridgePlugin, verifyUpdateBridgeBundle } from './prepare-update-bridge.mjs';
 import { browserToolsPlugin, verifyBrowserToolsBundle } from './prepare-browser-tools.mjs';
+import { workbenchRailPlugin } from './prepare-workbench-rail.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -127,6 +128,7 @@ export async function prepareDesktopTray(repositoryRoot, output) {
       backgroundExecutionPlugin(join(desktop, 'lib/types/main.js')),
       browserStoragePlugin(desktop),
       browserToolsPlugin(desktop),
+      workbenchRailPlugin(join(desktop, 'lib/types/main.js')),
       workbenchLoadingPlugin(join(desktop, 'lib/types/web-document.js')),
       updateBridgePlugin(join(desktop, 'lib/types/main.js')),
     ],
@@ -136,7 +138,8 @@ export async function prepareDesktopTray(repositoryRoot, output) {
   await build({ ...preload[0], config: false, cwd: desktop,
     entry: { 'preload-app': join(desktop, 'lib/types/preload-app.js') }, outDir: output, clean: false,
     plugins: [...preload[0].plugins, updateBridgePlugin(join(desktop, 'lib/types/preload-app.js'), true),
-      browserStoragePlugin(desktop, { preload: true }), browserToolsPlugin(desktop, true)] });
+      browserStoragePlugin(desktop, { preload: true }), browserToolsPlugin(desktop, true),
+      workbenchRailPlugin(join(desktop, 'lib/types/preload-app.js'), true)] });
   const code = await readFile(join(output, 'main.js'), 'utf8');
   const preloadCode = await readFile(join(output, 'preload-app.cjs'), 'utf8');
   verifyTrayBundle(code);

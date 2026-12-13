@@ -3,3 +3,4 @@ button.ba-card.ba-card{cursor:pointer;box-shadow:none}
 button.ba-card.ba-card:hover{background:var(--bg-hover,rgba(127,127,127,.08))}
 .ba-card.ba-card:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .ba-card-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ba-card-status{flex:none;font-size:11px;color:var(--ba-muted);white-space:nowrap}

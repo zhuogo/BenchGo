@@ -1,0 +1,62 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T06:38:15.000Z",
+  "by": "codex",
+  "reason": "回写总助手控件间距和看板响应式布局的实现与验收",
+  "base": "693d43597a2f",
+  "result": "841f37445f5e",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.control-layout",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "assistant.control-layout",
+        "type": "screen",
+        "title": "总助手聊天、看板与文件筛选布局",
+        "summary": "按聊天实际可用宽度排布看板，头像、图标和文字在各自控件中留出清晰间距。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "user",
+        "body": {},
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/对话交互.md",
+            "symbol": "总助手控件与看板布局"
+          },
+          {
+            "kind": "conversation",
+            "ref": "用户确认一并修复身份按钮、文件筛选框和看板打开时聊天挤成窄缝的问题。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.control-layout-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "assistant.control-layout-check",
+        "type": "acceptance",
+        "title": "总助手控件和聊天在宽窄布局中可用",
+        "summary": "验证名字留白、文件搜索图文间距及看板在工作台旁的切换。",
+        "parent": "assistant.control-layout",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "then": [
+            "短名完整可读，长名按可用空间省略，名字与按钮边缘留有间距。",
+            "系统文件和产物筛选的放大镜与占位文字、输入内容保持分离。",
+            "看板空间不足时覆盖聊天，关闭后恢复原聊天与输入焦点的进入路径。"
+          ],
+          "when": "查看聊天标题、侧栏入口和文件筛选，或在右侧工作台打开时展开看板"
+        }
+      }
+    }
+  ]
+}

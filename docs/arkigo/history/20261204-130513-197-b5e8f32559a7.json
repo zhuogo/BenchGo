@@ -1,0 +1,151 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-04T13:05:13.197Z",
+  "by": "codex",
+  "reason": "按用户确认调整快捷栏、BOT 菜单和协作资源",
+  "base": "41138c5d9dca",
+  "result": "b5e8f32559a7",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.peer-bots",
+      "fields": [
+        "body.responsibilities"
+      ],
+      "before": {
+        "id": "assistant.peer-bots",
+        "type": "module",
+        "title": "协作 BOT",
+        "summary": "同级 Router 可置顶、接活、派活，在聊天中完成自己的首次设置。",
+        "parent": "assistant",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "responsibilities": [
+            "内置普通 BOT「神秘人」。置顶只影响排序。",
+            "首次对话按需了解姓名、职责、语气和形象，写入该 BOT 的资料。",
+            "BOT 间咨询将原回复及姓名送回发起对话。",
+            "BOT 可并行处理会话和工单，各自有 IM 连接。",
+            "成员共用用户档案与模型、工具、技能目录。"
+          ]
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-04 用户确认协作、设备组和开发范围。"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-12-04T10:05:36.038Z",
+              "hash": "2404e910a198bb87b40379c5272af3c437bfd5ddb25b1d2e2e36f8d18bf2fcc4",
+              "path": "plugins/superagent/src/bots.mjs",
+              "symbol": "createBots"
+            },
+            {
+              "checkedAt": "2026-12-04T10:05:36.038Z",
+              "hash": "3b5a69006aaf4dd8349f04653693b26f4662359ef83cd2360074513870cc1e4d",
+              "path": "plugins/superagent/src/group-bot-directory.mjs",
+              "symbol": "createGroupBotDirectory"
+            },
+            {
+              "checkedAt": "2026-12-04T10:05:36.038Z",
+              "hash": "220580048e8f5359dbcf18ff77bca194bc3cacd3185c378eb996d580f199b076",
+              "path": "plugins/superagent/src/group-profile.mjs",
+              "symbol": "createGroupProfile"
+            },
+            {
+              "checkedAt": "2026-12-04T10:05:36.038Z",
+              "hash": "79a7b2af3360fe39ce614be395b785fd73ecb5274c6b57b98068681a443ae8f2",
+              "path": "plugins/superagent/src/group-bot-consultations.mjs",
+              "symbol": "createGroupBotConsultations"
+            },
+            {
+              "checkedAt": "2026-12-04T10:05:36.038Z",
+              "hash": "e5529af68d3e384603cb352b43ac417ccdc5ddc2ff32d0724393580f9e130b30",
+              "path": "plugins/superagent/src/channel-runtime.mjs",
+              "symbol": "createChannelRuntime"
+            },
+            {
+              "checkedAt": "2026-12-04T10:05:36.038Z",
+              "hash": "a16a1dec9d299da0bfa260bf5f4212674a9d2f48262d1f6d84309ee763358b9a",
+              "path": "plugins/superagent/src/routing.mjs",
+              "symbol": "botRouterModels"
+            }
+          ],
+          "note": "默认 BOT 定位到组管理设备。各 BOT 支持首聊设置、独立身份、通讯和模型偏好，共享组用户档案。官方 Harness 与双宿主 Link 夹具覆盖同一 BOT 主聊、旁聊和两个 Worker 并行，以及跨设备咨询原文回原聊天。真实模型、图像和 IM 平台待验。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.collaboration-sidebar",
+      "fields": [
+        "body.elements",
+        "body.purpose",
+        "sources"
+      ],
+      "before": {
+        "id": "workbench.collaboration-sidebar",
+        "type": "screen",
+        "title": "工作台与协作侧栏",
+        "summary": "在同一工作台切换项目和 BOT 侧栏，打开资源时定位设备。",
+        "parent": "workbench",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "elements": [
+            "侧栏顶部工作台与协作切换按钮",
+            "BOT 列表、创建与置顶入口",
+            "切换动效和减少动态效果"
+          ],
+          "purpose": "工作台保留项目、最近和人工会话，协作显示同级 BOT 与各自通讯区。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-04 用户确认协作、设备组和开发范围。"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-12-04T11:12:24.230Z",
+              "hash": "611a3cbbb570a3e3bd0e2b5a0112682bd4216a56ad17653684244b1e0940df0e",
+              "path": "plugins/base/client/index.jsx",
+              "symbol": "Projects"
+            },
+            {
+              "checkedAt": "2026-12-04T11:12:24.230Z",
+              "hash": "c0e80ef6d8180a3a94883e15641917d3d7c0dad45055f26596db23ce6cb69666",
+              "path": "plugins/superagent/client/index.jsx",
+              "symbol": "AssistantSidebarEntry"
+            },
+            {
+              "checkedAt": "2026-12-04T11:12:24.230Z",
+              "hash": "db25197f4049d7b6db948c19509523effaefccec96b6bda45dd9cbef9340b868",
+              "path": "plugins/superagent/client/group-bot-chat.jsx",
+              "symbol": "GroupBotChat"
+            },
+            {
+              "checkedAt": "2026-12-04T11:12:24.230Z",
+              "hash": "79551bd1c9c8db36edf3530f156ebe7e38600aecf71eb481bb09a4f31500fd50",
+              "path": "plugins/link/client/resource-navigation.jsx",
+              "symbol": "ResourceStage"
+            },
+            {
+              "checkedAt": "2026-12-04T11:12:24.230Z",
+              "hash": "95a0bc6facb5941058881d571a2d12fff2104ec8dfdaefc8c77adeb99394c3a6",
+              "path": "plugins/link/client/group-resource-stage.jsx",
+              "symbol": "GroupResourceStage"
+            }
+          ],
+          "note": "设备组中的普通官方会话能在当前工作台浏览目录、编辑 UTF-8 文本、查看 Git 状态及差异，并打开目标 Harness 项目终端。Link 集成与 Chromium 验证了定址、版本冲突、终端输入回执和关闭。真实双机待验。",
+          "status": "implemented"
+        }
+      }
+    }
+  ]
+}

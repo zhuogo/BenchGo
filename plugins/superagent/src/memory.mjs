@@ -29,7 +29,7 @@ const dailyDocument = timestamp => `memory/${String(timestamp || now()).slice(0,
 const derivedDocument = name => /^memory\/(?:people|groups)\//u.test(name) || /^dreams\//u.test(name);
 const limit = (value, fallback, max) => Number.isSafeInteger(value) && value > 0 ? Math.min(value, max) : fallback;
 const cleanText = value => String(value || '').replace(/<!--[\s\S]*?(?:-->|$)/gu, '');
-const sourceFields = new Set(['type', 'kind', 'role', 'sessionId', 'messageId', 'eventId', 'taskId', 'callId', 'threadId', 'channel', 'document', 'reviewId', 'resultVersion', 'profileId', 'turnId', 'entry', 'resultHash', 'artifactId']);
+const sourceFields = new Set(['type', 'kind', 'role', 'sessionId', 'messageId', 'eventId', 'taskId', 'callId', 'threadId', 'channel', 'document', 'reviewId', 'resultVersion', 'profileId', 'turnId', 'entry', 'resultHash', 'artifactId', 'botId', 'hostId']);
 // Journals and derived receipts retain citations, never raw evidence text or arbitrary payloads.
 const sourceReference = source => ({
   ...Object.fromEntries(Object.entries(source || {}).filter(([key, value]) => sourceFields.has(key) && ['string', 'number', 'boolean'].includes(typeof value))),
@@ -410,7 +410,7 @@ export async function createAssistantMemory({ directory, documents }) {
     if (previous && previous.content !== saved.content) await emitChange({ kind: 'corrected', memoryIds: [previous.id], references: [sourceReference(previous.source)] });
     return saved;
   }
-  async function remove(id, { revision, purgeHistory = false } = {}) {
+  async function remove(id, { revision, purgeHistory = false, source } = {}) {
     const { entries } = await snapshot();
     const previous = entries.find(entry => entry.id === id);
     if (previous) await documents.mutate(previous.document, body => {
@@ -420,7 +420,7 @@ export async function createAssistantMemory({ directory, documents }) {
       tombstone(existing, 'forgotten');
       db.prepare("UPDATE memory_tombstones SET reason='forgotten' WHERE entry_id=?").run(id);
       return body.slice(0, existing.start) + body.slice(existing.end);
-    }, { source: { type: 'forget', entryId: id } });
+    }, { source: { ...sourceReference(source), type: 'forget', entryId: id } });
     await snapshot();
     if (previous || purgeHistory) {
       const redact = (body, document) => {
@@ -533,8 +533,8 @@ export async function createAssistantMemory({ directory, documents }) {
       memories: snapshotValue.entries.filter(entry => !excludedByPolicy(entry, settings)).map(publicEntry),
       learning: settings };
     },
-    async readDocument(name) {
-      const snapshotValue = await snapshot(), settings = await learning(), row = await documents.read(name);
+    async readDocument(name, documentView = documents) {
+      const snapshotValue = await snapshot(), settings = await learning(), row = await documentView.read(name);
       return filteredDocument(row, snapshotValue.entries, settings);
     },
     learning,
@@ -544,7 +544,7 @@ export async function createAssistantMemory({ directory, documents }) {
       const { hash: ignored, ...base } = learningFromDocument({ ...row, content: row.content.replace(learningPattern, '') });
       return settingsSnapshot(value, hash, { user, base });
     },
-    async configureLearning(patch, { expectedHash, ops, expected, signal } = {}) {
+    async configureLearning(patch, { expectedHash, ops, expected, signal, source } = {}) {
       const validate = value => {
         if (!object(value) || Object.keys(value).some(key => !Object.hasOwn(LEARNING_CONFIG_SCHEMA.properties, key))) throw new Error('Invalid learning configuration');
         if (value.enabled !== undefined && typeof value.enabled !== 'boolean') throw new Error('Invalid learning enabled');
@@ -558,7 +558,7 @@ export async function createAssistantMemory({ directory, documents }) {
         validate(next);
         const text = `<!-- benchgo-learning ${JSON.stringify(next).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')} -->`;
         return match ? body.replace(learningPattern, text) : body.trimEnd() + '\n\n' + text + '\n';
-      }, { expectedHash, source: { type: 'learning-settings' } });
+      }, { expectedHash, source: { ...sourceReference(source), type: 'learning-settings' } });
       return learning();
     },
     async propose(input, { verifiedSource, idempotencyKey } = {}) {

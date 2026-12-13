@@ -27,8 +27,73 @@ export function validateProfilePatch(bytes, path = 'cordis.patch.yml') {
   }
 }
 
+const renamed = new Map(['environment', 'environment-local', 'environment-ssh', 'environment-ssh-config',
+  'tool-environment', 'client-ui-environment'].map(id => [id, id.replace('environment', 'exec-host')]));
+renamed.set('fs-env', 'fs-exec-host');
+
+/** Translate only known Cordis rows. Preserve tags and comments, never evaluate expressions. */
+export function migrateHarnessPatch(bytes, path) {
+  const document = parseDocument(bytes.toString('utf8'), {
+    customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: value => value }],
+  });
+  let changed = false;
+  const manual = reason => { throw failure('PROFILE_MIGRATION_REQUIRED', reason + '，已保留原文件：' + path, { path }); };
+  function ssh(config) {
+    if (!isMap(config)) return;
+    for (const [key, target] of [
+      ['npmRegistry', ['bootstrap', 'ripgrep', 'sources']],
+      ['downloadTimeoutMs', ['bootstrap', 'ripgrep', 'downloadTimeoutMs']],
+      ['ripgrepInstallTimeoutMs', ['bootstrap', 'ripgrep', 'setupTimeoutMs']],
+      ['downloadStallTimeoutMs', ['bootstrap', 'downloadStallTimeoutMs']],
+    ]) {
+      if (!config.has(key)) continue;
+      if (config.hasIn(target)) manual('SSH 引导配置同时包含新旧字段，请合并后重试');
+      const value = config.get(key, true);
+      if (key === 'npmRegistry') {
+        const url = URL.parse(value?.value);
+        if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || value.tag)
+          manual('请为 SSH 引导配置不含凭据、参数或片段的镜像地址');
+      }
+      config.setIn(target, key === 'npmRegistry' ? document.createNode([value]) : value);
+      config.delete(key);
+      changed = true;
+    }
+  }
+  function visit(rows) {
+    if (!isSeq(rows)) return;
+    for (const row of [...rows.items]) {
+      if (!isMap(row)) continue;
+      const id = row.get('id'), name = row.get('name');
+      const official = typeof name === 'string' && name.startsWith('@deepseek-ai/dsh-') ? name.slice(17) : undefined;
+      if (official === 'rewind' || official === 'client-ui-rewind' || (id === 'rewind' && !name)) {
+        rows.delete(rows.items.indexOf(row));
+        changed = true;
+        continue;
+      }
+      if (renamed.has(id) && (!name || official === id)) { row.set('id', renamed.get(id)); changed = true; }
+      if (renamed.has(official)) { row.set('name', '@deepseek-ai/dsh-' + renamed.get(official)); changed = true; }
+      const config = row.get('config'), plugin = official ?? (!name ? id : undefined);
+      if (plugin === 'agent-loop' && isMap(config) && config.has('agents')) {
+        const agents = config.get('agents');
+        if (!isSeq(agents) || agents.items.length) manual('请将 agent-loop.config.agents 的启动任务迁移到 ctx.agents');
+        config.delete('agents');
+        changed = true;
+      }
+      const current = renamed.get(plugin) ?? plugin;
+      if (current === 'exec-host-ssh') ssh(config);
+      if (current === 'exec-host-ssh-config' && isMap(config)) ssh(config.get('ssh'));
+      visit(row.get('insert'));
+    }
+  }
+  visit(document.contents);
+  if (!changed) return bytes;
+  const next = Buffer.from(document.toString({ lineWidth: 0 }));
+  validateProfilePatch(next, path);
+  return next;
+}
+
 /** Preserve exact known-good bytes; reject malformed edits instead of accepting tool success. */
-export async function createProfileIntegrityGuard({ paths, directory, withFileLock, writeFileAtomic }) {
+export async function createProfileIntegrityGuard({ paths, directory, withFileLock, writeFileAtomic, migrateHarness = false }) {
   if (!Array.isArray(paths) || !paths.every(path => typeof path === 'string' && path)
     || typeof directory !== 'string' || !directory || typeof withFileLock !== 'function' || typeof writeFileAtomic !== 'function')
     throw new TypeError('Profile paths, checkpoint directory, and official atomic-write services are required');
@@ -61,6 +126,16 @@ export async function createProfileIntegrityGuard({ paths, directory, withFileLo
         if (current !== null) {
           try {
             validateProfilePatch(current, path);
+            if (source === 'startup' && migrateHarness) {
+              const next = migrateHarnessPatch(current, path);
+              if (next !== current) {
+                const digest = createHash('sha256').update(current).digest('hex');
+                await atomic(join(directory, 'before-harness-0.3', digest + '.yml'), current);
+                if (!same(current, await readOptional(path))) continue;
+                await atomic(path, next);
+                continue;
+              }
+            }
             if (!same(current, await readOptional(checkpoint))) await atomic(checkpoint, current);
             if (!same(current, await readOptional(path))) continue;
             return recovered;

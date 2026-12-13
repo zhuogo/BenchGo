@@ -34,7 +34,7 @@ async function fixture() {
           orchestration:{archivePointers:ids=>new Map(ids.filter(id=>archiveSet.has(id))
             .map(id=>[id,{receiptId:'receipt-'+id,createdAt:'2026-11-10T08:00:00Z'}]))}});
         const rows=[sample('queued','准备周报','waiting',{updatedAt:'2026-11-01T08:00:00Z'}),sample('running','运行兼容测试','running',{updatedAt:'2026-11-09T08:00:00Z',assignments:[{state:'claimed'}],executionSession:{available:true,sessionId:'real-execution',taskId:'running'}}),
-          sample('paused','确认发布范围','waiting',{executionControl:{paused:true},updatedAt:'2026-11-08T08:00:00Z'}),sample('stopped','已停止验证','waiting',{executionControl:{stopped:true},updatedAt:null,taskCanOrganize:true}),
+          sample('paused','确认发布范围','waiting',{executionControl:{paused:true},updatedAt:'2026-11-08T08:00:00Z',mandate:{source:{sessionId:'local-original-session'}}}),sample('stopped','已停止验证','waiting',{executionControl:{stopped:true},updatedAt:null,taskCanOrganize:true}),
           sample('done','交付设计稿','completed',{updatedAt:null,taskCanOrganize:true,resultVersion:1,results:[{version:1,summary:'保留原始成果与审计证据',evidenceRefs:[]}]})];
         if(state==='cleanup')rows.push(sample('stopped-two','另一项已停止任务','waiting',{executionControl:{stopped:true},taskCanOrganize:true}));
         else rows.push(sample('archived','已归档设计稿','completed',{archived:true,resultVersion:1,results:[{version:1,summary:'保留归档成果'}]}));
@@ -46,6 +46,11 @@ async function fixture() {
           if(window.control.state==='loading')return new Promise(()=>{});
           if(window.control.state==='error')throw Error('连接暂不可用');
           if(action==='taskPause'&&window.control.pauseError)throw Error('暂停未落账');
+          if(action==='groupTasks')return {hosts:state==='group'?[{id:'windows',name:'Windows',tasks:[{id:'same-task',title:'设备组文件搜索',status:'waiting'}]}]:[]};
+          if(action==='groupTaskDetail')return {task:sample('same-task','设备组文件搜索','waiting',{target:window.control.change?.target||'读取工单的原始要求',instructionRevision:window.control.change?2:1,mandate:{source:{sessionId:'original-session'}}})};
+          if(action==='groupTaskConversation')return {taskId:input.taskId,events:[{seq:1,role:'user',text:'原对话里的用户消息'}]};
+          if(action==='sessionHistory')return {sessionId:input.sessionId,events:[{seq:1,role:'user',text:'本机原对话里的用户消息'}]};
+          if(action==='groupTaskControl'&&input.command==='change'){window.control.change=input.change;return {queued:true};}
           if(action==='tasks'){for(const row of rows)row.archived=archiveSet.has(row.id);return {tasks:window.control.state==='empty'?[]:tasks.project('task',rows).filter(row=>input.taskId?row.id===input.taskId:row.archived===input.archived)};}
           if(action==='taskCleanupPreview'||action==='taskCleanupRestorePreview'){
             if(window.control.cleanupLoading)return new Promise(()=>{});
@@ -116,7 +121,8 @@ async function fixture() {
     bundle: true, write: false, outdir: join(root, 'artifacts', 'unused-task-board-test'), format: 'iife', jsx: 'automatic',
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
     alias: { react: dirname(webRequire.resolve('react/package.json')), 'react-dom': dirname(webRequire.resolve('react-dom/package.json')),
-      '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
+      '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
+      '@deepseek-ai/dsh-client-ui-primitives/client': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text', '.woff2': 'dataurl', '.woff': 'dataurl', '.ttf': 'dataurl' },
     plugins: [sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent',
   });
@@ -152,9 +158,35 @@ test('task board renders resource states with three business states, filters, re
     await page.getByText('暂无归档任务', { exact: true }).waitFor();
     await page.getByRole('button', { name: '查看当前任务', exact: true }).click();
     await page.getByText('暂无任务', { exact: true }).waitFor();
+    await render('group');
+    await page.getByRole('button', { name: /设备组文件搜索/ }).click();
+    await page.getByText('读取工单的原始要求', { exact: true }).waitFor();
+    assert.deepEqual((await page.evaluate(() => window.calls)).find(([action]) => action === 'groupTaskDetail'),
+      ['groupTaskDetail', { hostId: 'windows', taskId: 'same-task' }]);
+    await page.getByRole('button', { name: '原对话', exact: true }).click();
+    await page.getByText('原对话里的用户消息', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '返回原工单', exact: true }).click();
+    await page.getByRole('button', { name: '修改工单要求', exact: true }).click();
+    await page.getByRole('textbox', { name: '任务要求', exact: true }).fill('只读取 src 目录');
+    await page.getByRole('textbox', { name: '变更原因', exact: true }).fill('缩小搜索范围');
+    await page.getByRole('button', { name: '保存并排队', exact: true }).click();
+    await page.getByText('只读取 src 目录', { exact: true }).waitFor();
+    const groupChange = (await page.evaluate(() => window.calls)).find(([action]) => action === 'groupTaskControl')[1];
+    assert.equal(groupChange.hostId, 'windows');
+    assert.equal(groupChange.taskId, 'same-task');
+    assert.equal(groupChange.command, 'change');
+    assert.equal(groupChange.change.expectedInstructionRevision, 1);
+    assert.equal(groupChange.change.target, '只读取 src 目录');
     await render('data');
     const list = page.locator('.ba-task-list > .ba-task-list-row');
     await list.first().waitFor();
+    await page.getByRole('button', { name: /确认发布范围/ }).click();
+    await page.getByRole('button', { name: '原对话', exact: true }).click();
+    await page.getByText('本机原对话里的用户消息', { exact: true }).waitFor();
+    assert.deepEqual((await page.evaluate(() => window.calls)).find(([action]) => action === 'sessionHistory'),
+      ['sessionHistory', { sessionId: 'local-original-session' }]);
+    await page.getByRole('button', { name: '返回原工单', exact: true }).click();
+    await page.getByRole('button', { name: '返回列表', exact: true }).click();
     const archive = page.locator('.ba-task-view-controls').getByRole('button', { name: '归档任务', exact: true });
     await archive.hover();
     await page.getByRole('tooltip').getByText('归档任务 · 5 项可归档', { exact: true }).waitFor();

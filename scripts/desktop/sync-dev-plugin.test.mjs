@@ -94,6 +94,37 @@ test('new third-party runtime SDK resolves from the installed release after sync
   assert.equal(createRequire(join(setup.target, 'package.json'))('@example/channel-sdk').ready, true);
 });
 
+test('development sync installs browser plugins that are absent from the official runtime', async t => {
+  const setup = await fixture(t);
+  const browser = '@deepseek-ai/dsh-browser-use';
+  const bridge = '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp';
+  const runtime = '@deepseek-ai/dsh-experimental-browser-use-runtime';
+  const version = '0.2.3-alpha.3';
+  const manifestPath = join(setup.source, 'package.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  Object.assign(manifest.dependencies, { [browser]: version, [bridge]: version });
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  const releasePath = join(setup.enrollment.directory, 'release.json');
+  await writeFile(releasePath, JSON.stringify({ shared: [] }));
+  for (const name of [browser, bridge, runtime]) {
+    const directory = join(setup.source, 'node_modules', name);
+    await mkdir(directory, { recursive: true });
+    const dependencies = name === bridge ? { [runtime]: version } : {};
+    await writeFile(join(directory, 'package.json'), JSON.stringify({ name, version, dependencies }));
+    await writeFile(join(directory, 'index.js'), name === bridge
+      ? `module.exports = require('${runtime}');`
+      : `module.exports = '${name}';`);
+  }
+
+  await syncDevelopmentPlugin(setup);
+  const require = createRequire(join(setup.target, 'package.json'));
+  assert.equal(require(browser), browser);
+  assert.equal(require(bridge), runtime);
+  const release = JSON.parse(await readFile(releasePath, 'utf8'));
+  assert.deepEqual(release.developmentDependencies.sort(), [browser, bridge].sort());
+  assert.ok(release.shared.every(({ name }) => ![browser, bridge, runtime].includes(name)));
+});
+
 test('vendor utility versions stay private when the official host uses a different version', async t => {
   const setup = await fixture(t);
   const put = async (base, path, value) => {

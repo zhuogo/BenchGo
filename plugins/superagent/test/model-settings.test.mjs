@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { identityConfigPatch, auxiliaryModelPatch, auxiliaryCapabilityPatch, validateModelSettings } from '../client/model-settings.mjs';
+import { roleModelConfigPatch, auxiliaryModelPatch, auxiliaryCapabilityPatch, validateModelSettings } from '../client/model-settings.mjs';
 import { createAssistantStore } from '../src/store.mjs';
 import { collectAuxiliaryText } from '../src/auxiliary-request.mjs';
 import { roleModels } from '../src/routing.mjs';
@@ -31,7 +31,7 @@ test('model editor saves and reloads capability choices and routes opaque model 
   const aux = { providerId: 'Aux/Exact', modelId: 'Aux:opaque', options: { maxTokens: 222 } };
   const worker = { providerId: 'Worker/Exact', modelId: 'Worker:opaque', options: { maxTokens: 111, reasoningEffort: 'ultra' } };
   const base = await store.updateConfig({ models: [main], workerModels: [worker], maintenance: { intervalHours: 3 } });
-  const workerPatch = identityConfigPatch({ ...base, workerHarness: 'codex' }, base);
+  const workerPatch = roleModelConfigPatch({ ...base, workerHarness: 'codex' }, base);
   assert.deepEqual(workerPatch, { workerHarness: 'codex' });
   await store.updateConfig(workerPatch);
   const afterWorkerChange = await store.getConfig();
@@ -39,7 +39,7 @@ test('model editor saves and reloads capability choices and routes opaque model 
   assert.deepEqual(afterWorkerChange.workerModels, [worker]);
   let draft = { ...afterWorkerChange, ...auxiliaryModelPatch(null, [aux]) };
   draft = { ...draft, ...auxiliaryCapabilityPatch(draft.auxiliary, 'summary', true) };
-  const patch = identityConfigPatch(draft, afterWorkerChange);
+  const patch = roleModelConfigPatch(draft, afterWorkerChange);
   assert.deepEqual(Object.keys(patch), ['auxiliary']);
   await store.updateConfig(patch, { revision: afterWorkerChange.revision });
   store.close(); store = await createAssistantStore({ dataDirectory: directory });
@@ -54,7 +54,7 @@ test('model editor saves and reloads capability choices and routes opaque model 
   assert.deepEqual(seen, [['Aux/Exact', 'Aux:opaque', 222], ['Main/Exact', 'Main:opaque', 333]]);
   const disabled = { ...config, ...auxiliaryCapabilityPatch(config.auxiliary, 'summary', false) };
   assert.deepEqual(disabled.auxiliary.models, [aux]);
-  await store.updateConfig(identityConfigPatch(disabled, config));
+  await store.updateConfig(roleModelConfigPatch(disabled, config));
   await collectAuxiliaryText({ llm, config: await store.getConfig(), capability: 'summary', model: main, request: {} });
   assert.deepEqual(seen.at(-1), ['Main/Exact', 'Main:opaque', 333]);
   await store.updateConfig(auxiliaryModelPatch(disabled.auxiliary, []));
@@ -70,7 +70,7 @@ test('Worker-only edits survive reload and clearing the Worker preserves other r
   const workers = [{ providerId: 'Worker/@', modelId: 'Exact: Worker/02', options: { reasoningEffort: 'ultra', maxTokens: 700 } }, { providerId: 'Worker/Backup', modelId: 'Exact: Worker/03' }];
   const auxiliary = { models: [{ providerId: 'Aux/@', modelId: 'Exact: Aux/04' }], capabilities: ['summary', 'review'] };
   const base = await store.updateConfig({ models: [router], auxiliary, capabilities: { proactive: true } });
-  const patch = identityConfigPatch({ ...base, workerModels: workers }, base);
+  const patch = roleModelConfigPatch({ ...base, workerModels: workers }, base);
   assert.deepEqual(Object.keys(patch), ['workerModels']);
   await store.updateConfig(patch, { revision: base.revision });
   store.close(); store = await createAssistantStore({ dataDirectory: directory });
@@ -85,7 +85,7 @@ test('Worker-only edits survive reload and clearing the Worker preserves other r
     await assert.rejects(store.updateConfig({ workerModels }));
     assert.deepEqual((await store.getConfig()).workerModels, workers);
   }
-  await store.updateConfig(identityConfigPatch({ ...config, workerModels: [] }, config));
+  await store.updateConfig(roleModelConfigPatch({ ...config, workerModels: [] }, config));
   store.close(); store = await createAssistantStore({ dataDirectory: directory });
   const inherited = await store.getConfig();
   assert.deepEqual(inherited.workerModels, []);

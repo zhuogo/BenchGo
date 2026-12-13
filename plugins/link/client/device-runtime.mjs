@@ -1,9 +1,9 @@
-import { bootstrap, isNative, nativeDeviceCall, scan, contextUri } from './api.mjs';
+import { bootstrap, isNative, nativeDeviceCall, scan, contextUri, openWorkbench } from './api.mjs';
 import { deviceName } from './pairing-state.mjs';
 import { isTerminalJobResponse } from './device-state.mjs';
 export const hasDeviceCenter = () => Boolean(globalThis.__DSH_DEVICE_CENTER__ || (isNative() && bootstrap()?.capabilities?.devices));
 export const deviceRuntime = {
-  bootstrap, isNative, scan, contextUri,
+  bootstrap, isNative, scan, contextUri, openWorkbench,
   get paired() { return globalThis.__DSH_PAIRED_DEVICE_CENTER__ === true; },
   hostCall(action, input = {}, signal) {
     const actions = {

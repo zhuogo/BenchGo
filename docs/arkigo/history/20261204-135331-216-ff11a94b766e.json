@@ -1,0 +1,45 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-04T13:53:31.216Z",
+  "by": "ai",
+  "reason": "回写统一模型提示条并保留原有实现记录",
+  "base": "2900d1ef6638",
+  "result": "ff11a94b766e",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.collaboration-sidebar",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "workbench.collaboration-sidebar",
+        "type": "screen",
+        "title": "工作台与协作侧栏",
+        "summary": "在同一工作台切换项目和 BOT 侧栏，打开资源时定位设备。",
+        "parent": "workbench",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "elements": [
+            "快捷栏提供设备中心、新建、搜索与 Work / Super 切换",
+            "Work 新建聊天并搜索对话，Super 新建 BOT 并搜索 BOT，两处共用扩展入口",
+            "BOT 行的更多菜单提供置顶、通讯和该 BOT 的协作资源",
+            "Work 与 Super 的模型配置提示共用暖色提示条和灯泡图标，居中贴合输入框上沿，宽度为输入框的 88%，侧栏切换适配减少动态"
+          ],
+          "purpose": "在同一工作台选择项目或 BOT。设备中心添加和管理设备，跨设备资源在原工作台打开。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-04 用户确认协作、设备组和开发范围。"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-12-04 用户确认快捷栏、BOT 菜单及模型提示卡调整。"
+          }
+        ]
+      }
+    }
+  ]
+}

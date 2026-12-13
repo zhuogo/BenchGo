@@ -36,6 +36,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - uses: actions/setup-dotnet@v5.4.0
+        with:
+          dotnet-version: '10.0.x'
       - name: Stage unified identity without changing component versions
         run: node scripts/release/stage.mjs --source-sha "$env:SOURCE_SHA" --release-version "$env:RELEASE_VERSION"
       - name: Prepare package manager

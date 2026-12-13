@@ -39,7 +39,7 @@ test('narrow viewport changes settle to their actual width and returning cancels
   actions.setViewportWidth(800);assert.deepEqual(commits,[740,700,800]);
   actions.setViewportWidth(810);actions.dispose();assert.deepEqual(commits,[740,700,800,810]);
 });
-for(const [pkg,file]of [['ui-settings-general','SettingsRoot.tsx'],['ui-sidebar','SidebarRoot.tsx'],['ui-layout','AppFrame.tsx']])test('build-only '+file+' adapter compiles without modifying upstream',async()=>{const path=fileURLToPath(new URL('../../../deepseek-harness/packages/client/'+pkg+'/src/client/'+file,import.meta.url)),before=await readFile(path,'utf8'),handler=handlers.find(h=>h.filter.test(path)),result=await handler.callback({path});assert.equal(result.loader,'tsx');await transform(result.contents,{loader:'tsx'});assert.equal(await readFile(path,'utf8'),before);if(file==='SettingsRoot.tsx'){assert.match(result.contents,/css.overlay \+ ' cmd-settings-overlay'/);assert.match(result.contents,/id === "harness-tools"/);assert.match(result.contents,/id === "media"/);}if(file==='SidebarRoot.tsx'){assert.match(result.contents,/const wide = drawer \|\| !collapsed/);assert.doesNotMatch(result.contents,/css\.railIn,/);}});
+for(const [pkg,file]of [['ui-settings-general','SettingsRoot.tsx'],['ui-sidebar','SidebarRoot.tsx'],['ui-layout','AppFrame.tsx']])test('build-only '+file+' adapter compiles without modifying upstream',async()=>{const path=fileURLToPath(new URL('../../../deepseek-harness/packages/client/'+pkg+'/src/client/'+file,import.meta.url)),before=await readFile(path,'utf8'),handler=handlers.find(h=>h.filter.test(path)),result=await handler.callback({path});assert.equal(result.loader,'tsx');await transform(result.contents,{loader:'tsx'});assert.equal(await readFile(path,'utf8'),before);if(file==='SettingsRoot.tsx'){assert.match(result.contents,/return page \? content : <div className=\{css.overlay\}/);assert.match(result.contents,/page && "cmd-settings-page"/);assert.match(result.contents,/id === "harness-tools"/);assert.match(result.contents,/id === "media"/);}if(file==='SidebarRoot.tsx'){assert.match(result.contents,/const wide = drawer \|\| !collapsed/);assert.doesNotMatch(result.contents,/css\.railIn,/);}});
 test('locale adapter preserves existing bound translators and forwards all other keys',async()=>{
   const {transformSync}=await import('esbuild'),{runInNewContext}=await import('node:vm');const source=await readFile(new URL('../client/shell-ui.jsx',import.meta.url),'utf8');const code=transformSync(source,{loader:'jsx',format:'cjs'}).code,module={exports:{}};runInNewContext(code,{module,exports:module.exports,require:()=>({}),Error});const locale={getLocale:()=>({active:'zh'}),translate:(ns,key)=>ns+':'+key},oldBound=key=>locale.translate('workspace',key);locale.translate=module.exports.recentTranslation(locale,locale.translate);assert.equal(oldBound('workspace.defaultName'),'最近');assert.equal(oldBound('other'),'workspace:other');
 });
@@ -53,19 +53,21 @@ test('the Windows caption keeps the official accessible toggle outside the inert
   assert.match(result.contents,/aria-label=\{toggleLabel\}/);
   assert.match(result.contents,/aria-keyshortcuts=\{shortcut\?\.aria\}/);
 });
-test('only connection recovery occupies the status seat above the unified BenchGo update entry',async()=>{
+test('stock Desktop retains update controls and other shells only show connection recovery',async()=>{
   const path=fileURLToPath(new URL('../../../deepseek-harness/packages/client/ui-settings-general/src/client/SettingsRoot.tsx',import.meta.url));
   const result=await handlers.find(handler=>handler.filter.test(path)).callback({path});
   assert.match(result.contents,/clsx\(css.triggerRow, !wide && css.railRow, 'cmd-sidebar-footer'\)/);
-  assert.match(result.contents,/<div className="cmd-sidebar-status">\s*<ConnectionIndicator[\s\S]*?onReconnect=\{reconnect\}\s*\/>\s*<\/div>/);
+  assert.match(result.contents,/<div className="cmd-sidebar-status">\s*\{stockDesktop && desktopUpdate \? <>[\s\S]*?<DesktopUpdateIndicator[\s\S]*?onOpen=\{openDesktopUpdate\} \/>[\s\S]*?<\/> : \(\s*<ConnectionIndicator[\s\S]*?onReconnect=\{reconnect\}\s*\/>\s*\)\}\s*<\/div>/);
   assert.match(result.contents,/state=\{wide \? connectionIndicator : undefined\}/);
-  assert.doesNotMatch(result.contents,/DesktopUpdateIndicator|useDesktopUpdate|openDesktopUpdate|desktopUpdate\.presentation/);
+  assert.match(result.contents,/typeof globalThis.dshDesktop.updates\?\.apply !== "function"/);
+  assert.match(result.contents,/desktopUpdate\.presentation\?\.phase !== 'installing'/);
   const css=await readFile(new URL('../client/style.css',import.meta.url),'utf8');
   assert(result.contents.indexOf('className="cmd-sidebar-status"') < result.contents.indexOf("{renderSlot('settings.launcher'"), 'keyboard order follows visual order');
   assert.match(css,/\.cmd-sidebar-status:empty\s*\{ display: none/);
   assert.match(css,/\.cmd-shell-sidebar:has\(\.cmd-projects\) \[class\*="_regionArea"\]\s*\{ flex: 1; min-height: 0;/);
-  assert.match(css,/.cmd-narrow \.cmd-sidebar-nav \{ flex-direction: column; padding: 36px 0 0;/);
-  assert.match(css,/\.cmd-shell-sidebar \.cmd-sidebar-panels\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);[^}]*order: 0;/);
+  assert.match(css,/\.cmd-workbench-sidebar\.cmd-narrow \.cmd-sidebar-nav\s*\{[^}]*position: static;/);
+  assert.match(css,/\.cmd-shell-sidebar \.cmd-sidebar-panels\s*\{[^}]*flex-direction: column;[^}]*align-items: center;/);
+  assert.match(css,/\.cmd-workbench-rail \.cmd-sidebar-panels\s*\{[^}]*display: grid;/);
 });
 test('automatic onboarding waits for settings to close while explicit onboarding remains available', async () => {
   const { runInNewContext } = await import('node:vm');
@@ -101,7 +103,8 @@ test('the settings shell and native badge adapt to both Host layouts and late re
   const [badge, otherBadge]=core.entries('sidebar.toggle.badge');
   assert.equal(badge.locale,'settings','the actual official registry exposes its declared locale');
   const originalInject=badge.inject;
-  module.exports.mountShellUi({slots:{entries:core.entries.bind(core),subscribe:core.subscribe.bind(core),inject(){}},effect:effect=>cleanups.push(effect()),locale:{getLocale:()=>({active:'zh'}),translate:(_ns,key)=>key}});
+  const ctx = {layout:{toggleSidebar(){}, selectPanel(){}},slots:{entries:core.entries.bind(core),subscribe:core.subscribe.bind(core),inject(){}},effect:effect=>cleanups.push(effect()),locale:{getLocale:()=>({active:'zh'}),translate:(_ns,key)=>key}};
+  module.exports.mountShellUi(ctx);
   assert.equal(badge.component(),null);
   assert.equal(badge.inject,originalInject,'native service injection remains owned by its official registration');
   assert.equal(otherBadge.component,other,'other registrants keep their badge');
@@ -151,6 +154,13 @@ test('the settings shell and native badge adapt to both Host layouts and late re
   for(const cleanup of cleanups.reverse()) cleanup?.();
   assert.equal(settingsShell.findSettingsShell(core).component,official);
   assert.equal(badge.component,native,'unloading BenchGo restores the official badge');
+  cleanups.length=0;
+  const stock={exports:{}};
+  runInNewContext(transformSync(source,{loader:'jsx',format:'cjs'}).code,{module:stock,exports:stock.exports,dshDesktop:{updates:{open(){}}},require:id=>id==='react'?react:id==='./tools-page.jsx'?{mountToolsPage(){}}:id==='./settings-shell.mjs'?settingsShell:{AppFrame(){},SidebarRoot(){},SettingsRoot}});
+  stock.exports.mountShellUi(ctx);
+  assert.equal(badge.component,native,'stock Harness retains its update badge');
+  assert.equal(otherBadge.component,other);
+  for(const cleanup of cleanups.reverse()) cleanup?.();
   disposeBadge();
 });
 

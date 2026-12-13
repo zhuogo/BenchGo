@@ -39,12 +39,15 @@ export function startupWindowPlugin(mainPath) {
       if (resolve(id) !== target) return null;
       let code = source.replaceAll('\r\n', '\n');
       for (const [before, after] of [
+        ["if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1')\n        app.setAsDefaultProtocolClient('dsh');", "if (process.env.BENCHGO_ISOLATED_PREVIEW !== '1' && (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1'))\n        app.setAsDefaultProtocolClient('dsh');"],
         ['async function main() {', "async function main() {\n    benchgoStartupTiming = createStartupTiming(app.getPath('logs'));\n    closeBenchgoStartup = await openStartupWindow({ app, BrowserWindow, nativeImage, page: join(app.getAppPath(), 'renderer', 'splash.html'), iconPath: join(process.resourcesPath, 'icon.png'), onVisible: () => benchgoStartupStage('splash-visible') });\n    benchgoStartupStage('enrollment-starting');\n    benchgoWorkbench = await ensureBenchgoPlugin(process.resourcesPath);\n    app.once('will-quit', () => { void benchgoWorkbench.dispose().catch(error => console.error('BenchGo workbench ownership cleanup failed', error)); });\n    benchgoStartupStage('enrollment-ready');"],
         ['function reportFatal(error, source) {', "function reportFatal(error, source) {\n    closeBenchgoStartup?.();\n    benchgoStartupTiming?.finish('failed');"],
+        ['environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },', "environment: { ...hostEnvironment, NODE_COMPILE_CACHE: hostEnvironment.NODE_COMPILE_CACHE ?? join(app.getPath('userData'), 'host-compile-cache'), DSH_CLIENT_VERSION: desktopClientVersion() },"],
+        ['channels: [textures.channel],', "channels: [textures.channel, { attach: () => message => {\n                if (message?.type === 'starting') benchgoStartupStage('host-process-started');\n                return false;\n            } }],"],
         ['const ready = await host.start();\n                const cookie = ready.authenticationCookie;', "benchgoStartupStage('host-starting');\n                const ready = await host.start();\n                benchgoStartupStage('host-ready');\n                const cookie = ready.authenticationCookie;\n                await benchgoWorkbench.publishReady({ url: ready.url, inspect: () => host.inspectQuit() });"],
         ['welcomeBackend = connectDesktopWelcome(ready.url, cookie);', "welcomeBackend = connectDesktopWelcome(ready.url, cookie);\n                benchgoStartupStage('host-connected');"],
         ['analyticsEnabled = await welcomeBackend.analyticsEnabled().catch(() => false);', "analyticsEnabled = await welcomeBackend.analyticsEnabled().catch(() => false);\n                benchgoStartupStage('host-analytics-ready');"],
-        ['await navigateMain(applicationUrl);\n            await backend.start(async () => {\n                await Promise.all([manager.applyRelease(), prepareHostEnvironment()]);\n            });', "benchgoStartupStage('shell-loading');\n            await Promise.all([\n                navigateMain(applicationUrl).then(() => { benchgoStartupStage('shell-loaded'); }),\n                backend.start(async () => {\n                    await Promise.all([manager.applyRelease(), prepareHostEnvironment()]);\n                }),\n            ]);"],
+        ['await navigateMain(applicationUrl);\n            await backend.start(async () => {\n                await Promise.all([manager.applyRelease(), prepareHostEnvironment()]);\n            });', "benchgoStartupStage('shell-loading');\n            await Promise.all([\n                navigateMain(applicationUrl).then(() => { benchgoStartupStage('shell-loaded'); }),\n                backend.start(async () => {\n                    await Promise.all([\n                        manager.applyRelease().then(() => { benchgoStartupStage('host-release-ready'); }),\n                        prepareHostEnvironment().then(() => { benchgoStartupStage('host-environment-ready'); }),\n                    ]);\n                }),\n            ]);"],
         ['const state = await readWelcomeState();', "const state = await readWelcomeState();\n        benchgoStartupStage('welcome-state-ready');"],
         ['enteredWorkspace = true;', "enteredWorkspace = true;\n        benchgoStartupStage('workspace-visible');\n        benchgoStartupTiming?.finish();"],
       ]) {
@@ -60,8 +63,8 @@ async function ensureBenchgoPlugin(resourcesPath) {
   try {
     const enrollmentModule = benchgoPathToFileURL(join(resourcesPath, 'benchgo', 'plugin-bundle.mjs')).href;
     const ownershipModule = benchgoPathToFileURL(join(resourcesPath, 'benchgo', 'workbench-desktop.mjs')).href;
-    const [{ initializePluginProfile }, { beginDesktopWorkbench }] = await Promise.all([import(enrollmentModule), import(ownershipModule)]);
-    return await beginDesktopWorkbench({ resources: resourcesPath, initialize: initializePluginProfile });
+    const [{ initializePluginProfile, prunePluginReleases }, { beginDesktopWorkbench }] = await Promise.all([import(enrollmentModule), import(ownershipModule)]);
+    return await beginDesktopWorkbench({ resources: resourcesPath, initialize: initializePluginProfile, prune: prunePluginReleases, mark: benchgoStartupTiming?.mark });
   } catch (error) {
     console.error('BenchGo plugin enrollment failed', error);
     throw error;
@@ -102,7 +105,7 @@ export function verifyStartupBundle(source) {
   if (!source.includes('resourcesPath') || !source.includes('icon.png')) missing.push('window icon');
   if (!/ensureBenchgoPlugin\(process\.resourcesPath\)/.test(source)) missing.push('plugin enrollment');
   // Rolldown may fold the URL variable into import(), without inlining the module.
-  if (!/['"]benchgo['"],\s*['"]plugin-bundle\.mjs['"]/.test(source) || !/\[\s*\{\s*initializePluginProfile\s*\},\s*\{\s*beginDesktopWorkbench\s*\}\s*\]\s*=\s*await Promise\.all\(\[\s*import\(/.test(source)) missing.push('packaged enrollment entry');
+  if (!/['"]benchgo['"],\s*['"]plugin-bundle\.mjs['"]/.test(source) || !/\[\s*\{\s*initializePluginProfile,\s*prunePluginReleases\s*\},\s*\{\s*beginDesktopWorkbench\s*\}\s*\]\s*=\s*await Promise\.all\(\[\s*import\(/.test(source)) missing.push('packaged enrollment entry');
   if (!source.includes('workbench-desktop.mjs') || !source.includes('beginDesktopWorkbench') || !source.includes('publishReady') || !source.includes('host.inspectQuit()')) missing.push('shared workbench ownership lifecycle');
   if (/function (?:initializePluginProfile|stagePluginBundle|attachOfficialPackages)\b/.test(source)) missing.push('inlined enrollment implementation');
   if (!/function reportFatal\(error, source\)\s*\{\s*closeBenchgoStartup\?\.\(\)/.test(source)) missing.push('fatal cleanup');

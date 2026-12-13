@@ -41,7 +41,7 @@ for (const reducedMotion of ['reduce', 'no-preference']) test('ordinary project 
       const useViews=selector=>selector(views),mountView=()=>()=>{},SessionProvider=({children})=>children;
       const occurrences=new Map(), occurrence=tab=>{if(!occurrences.has(tab.id))occurrences.set(tab.id,{id:tab.id,signal:new AbortController().signal,tabActions:{}});return occurrences.get(tab.id);};
       const emptyShortcuts=selector=>selector([]),types=selector=>selector([{id:'guide',kind:'guide'}]);
-      const seat={sessionId,useStore:useSidebar,actions:sidebar.actions,t,useShortcuts:emptyShortcuts,useContextMenu:()=>({getTriggerProps:(_target,handlers)=>handlers||{}}),useContextMenuTarget:selector=>selector(undefined),useTabTypes:types,useTabNavigation:()=>({}),useFlash:selector=>selector(undefined),occurrence,retainTab:()=>()=>{},measureRoom:()=>{},reportAutoFullscreen:()=>{},openTab:()=>{},closeTab:()=>{},splitPane:()=>{},toggleFullscreen:()=>{}};
+      const seat={sessionId,useMobile:()=>false,useStore:useSidebar,actions:sidebar.actions,t,useShortcuts:emptyShortcuts,useContextMenu:()=>({getTriggerProps:(_target,handlers)=>handlers||{}}),useContextMenuTarget:selector=>selector(undefined),useTabTypes:types,useTabNavigation:()=>({}),useFlash:selector=>selector(undefined),occurrence,retainTab:()=>()=>{},measureRoom:()=>{},reportAutoFullscreen:()=>{},openTab:()=>{},closeTab:()=>{},splitPane:()=>{},toggleFullscreen:()=>{}};
       const syncPresentation=({shown,track,fullscreen})=>shown?layout.actions.openRightbar(track,fullscreen):layout.actions.closeRightbar();
       const session={blank:false,openState:'open'},conversation={messages:[{}]},sessions={byId:{[sessionId]:{id:sessionId,displayTitle:'项目开发会话',retainedBy:{mainView:1}}}};
       const header={sessionId,t,useSessions:select=>select(sessions),useSession:select=>select(session),useConversation:select=>select(conversation),useConversationViews:select=>select([{id:'chat',label:'对话'}]),useStore:select=>select({view:'chat'}),useContextMenu:seat.useContextMenu,useEntryPins:select=>select([]),useEntryActions:select=>select(false),open(){},selectView(){},setPinned(){},renderFactorySlot:()=> <button type='button' aria-label='更多操作'>···</button>};
@@ -63,14 +63,15 @@ for (const reducedMotion of ['reduce', 'no-preference']) test('ordinary project 
       document.documentElement.setAttribute('data-windows-titlebar','');
       document.documentElement.style.setProperty('--dsh-windows-titlebar-height','40px');
       const root=createRoot(document.getElementById('root'));let generation=0;
-      const mount=()=>root.render(<React.Fragment key={generation++}><style>{tokens}{theme}{css}{mobileCss}</style><ResponsiveAppFrame useStore={useStore} usePanelInfo={usePanelInfo} useSessions={selector=>selector({byId:{}})} useFoldedLandscape={selector=>selector(false)} actions={layout.actions} renderSlot={renderSlot} t={t}/></React.Fragment>);
+      const mount=()=>root.render(<React.Fragment key={generation++}><style>{tokens}{theme}{css}{mobileCss}</style><ResponsiveAppFrame useStore={useStore} usePanelInfo={usePanelInfo} useSessions={selector=>selector({byId:{}})} useSidebarOccupied={selector=>selector(true)} useFoldedLandscape={selector=>selector(false)} actions={layout.actions} renderSlot={renderSlot} t={t}/></React.Fragment>);
       window.fixture.remount=mount;mount();
     ` }, bundle: true, write: false, format: 'iife', outdir: join(root, 'artifacts/unused-workspace-rightbar'), jsx: 'automatic',
     alias: {
       react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')),
       '@deepseek-ai/dsh-client-store': join(root, 'deepseek-harness/packages/client/store/src/index.ts'),
-      '@deepseek-ai/dsh-client-ui-dockkit': join(root, 'deepseek-harness/packages/client/ui-dockkit/src/index.ts'),
+      '@deepseek-ai/dsh-client-ui-dockkit/client': join(root, 'deepseek-harness/packages/client/ui-dockkit/src/client/index.ts'),
       '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
+      '@deepseek-ai/dsh-client-ui-primitives/client': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
     },
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' },

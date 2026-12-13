@@ -24,26 +24,26 @@ export function openRemoteExecutionFile(execution, path, { line, isCurrent, onRe
     throw new Error('该执行的文件工作区暂不可用');
   return openRemoteResource({ device: { id: execution.deviceId, hostId: execution.hostId, authorizationId: execution.authorizationId },
     resource: { kind: 'sessions', resourceId: execution.sessionId,
-      ownerTask: { taskId: execution.taskId, ownerHostId: execution.ownerHostId, executionId: execution.executionId },
+      ownerTask: execution.groupHostGeneration !== undefined
+        ? { taskId: execution.taskId, runId: execution.runId, groupHostGeneration: execution.groupHostGeneration }
+        : { deviceId: execution.deviceId, authorizationId: execution.authorizationId, taskId: execution.taskId, ownerHostId: execution.ownerHostId, executionId: execution.executionId },
       file: { path, ...(line === undefined ? {} : { line }) } }, onReturn }, { isCurrent });
 }
 
-/** Open the same persisted execution Session in the official workspace. */
-export async function openExecutionSession(ctx, execution) {
+/** Keep remote execution history inside the source workbench. */
+export async function openExecutionSession(ctx, execution, { onReturn } = {}) {
   if (!execution?.available || !execution.sessionId) throw new Error('无法定位执行会话');
+  if (execution.remote === true) {
+    const binding = execution.groupHostGeneration !== undefined ? [execution.groupHostGeneration, execution.runId]
+      : [execution.deviceId, execution.authorizationId, execution.ownerHostId, execution.executionId];
+    if (![execution.hostId, execution.taskId, ...binding].every(value => typeof value === 'string' && value))
+      throw new Error('执行设备或原工单身份不完整，请返回原工单核验');
+    executionSessionNavigation.select({ ...execution, onReturn });
+    return;
+  }
   if (execution.nativeWorker === true) {
     executionSessionNavigation.select(execution);
     return;
-  }
-  if (execution.remote === true) {
-    try {
-      await openRemoteResource({ device: { id: execution.deviceId, hostId: execution.hostId, authorizationId: execution.authorizationId },
-        resource: { kind: 'sessions', resourceId: execution.sessionId,
-          ownerTask: { taskId: execution.taskId, ownerHostId: execution.ownerHostId, executionId: execution.executionId } },
-        onReturn: () => document.dispatchEvent(new CustomEvent('benchgo:assistant-open-task', { detail: execution.taskId })) });
-      executionSessionNavigation.close();
-      return;
-    } catch (cause) { throw new Error(`无法打开执行会话：${cause.message || '请稍后重试'}`, { cause }); }
   }
   if (!ctx.uiWorkspace?.openSession) throw new Error('工作台会话入口不可用');
   try {

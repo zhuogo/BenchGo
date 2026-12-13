@@ -259,7 +259,8 @@ test('model setup stays attached to the native composer and leaves its draft int
           await Promise.allSettled(document.getAnimations().map(animation => animation.finished));
         }, dark);
         const note = await dock.boundingBox(), card = await page.locator('[data-composer-card]').boundingBox();
-        assert(note.x > card.x && note.x + note.width < card.x + card.width);
+        assert(Math.abs(note.width - card.width * .88) < 1 && Math.abs(note.x - card.x - card.width * .06) < 1,
+          `note is centered at 88% of the native composer at ${width}px`);
         assert(Math.abs(note.y + note.height - card.y) < 1, 'note ends at the input card edge');
         assert(await dock.evaluate(node => node.scrollWidth <= node.clientWidth));
         assert(await dock.getByText(copy, { exact: true }).evaluate(node => {

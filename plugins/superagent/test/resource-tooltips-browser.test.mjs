@@ -17,10 +17,16 @@ test('execution summaries and timestamps use keyboard-accessible bubbles without
     import React from 'react';import {createRoot} from 'react-dom/client';
     import {TaskExecution} from './plugins/superagent/client/task-execution.jsx';
     const summary='正在核对项目来源与构建状态。'.repeat(25);
-    createRoot(document.getElementById('root')).render(<TaskExecution taskStatus='running' execution={{observed:true,updatedAt:'2026-11-09T03:00:00Z',worker:{id:'worker',label:'核对项目来源与构建状态',status:'running',activity:summary,updatedAt:'2026-11-09T03:00:00Z'}}}/>);
+    createRoot(document.getElementById('root')).render(<>
+      <TaskExecution taskStatus='running' execution={{observed:true,updatedAt:'2026-11-09T03:00:00Z',worker:{id:'worker',label:'核对项目来源与构建状态',status:'running',activity:summary,updatedAt:'2026-11-09T03:00:00Z'}}}/>
+      <TaskExecution taskStatus='running' execution={{observed:true,phase:'executing',remote:{observed:true},worker:{id:'pending',status:'running'}}}
+        executionSession={{remote:true,deviceName:'Windows',phase:'submitted',observed:true,reason:'执行设备已收件，等待 Worker 启动'}}/>
+      <TaskExecution taskStatus='waiting' executionSession={{remote:true,deviceName:'Mac',phase:'failed',code:'REMOTE_SUBMIT_REFUSED',reason:'目标模型不可用'}}/>
+    </>);
   ` }, bundle: true, write: false, outdir: join(root, 'artifacts', 'unused-resource-tooltip-test'), format: 'iife', jsx: 'automatic',
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
-    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
+    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
+      '@deepseek-ai/dsh-client-ui-primitives/client': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text', '.woff2': 'dataurl', '.woff': 'dataurl', '.ttf': 'dataurl' }, plugins: [sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const browser = await chromium.launch({ headless: true, executablePath });
   try {
@@ -47,6 +53,10 @@ test('execution summaries and timestamps use keyboard-accessible bubbles without
     assert.match(await bubble.innerText(), /2026/);
     await timestamp.blur();
     await bubble.waitFor({ state: 'hidden' });
+    const received = page.locator('.ba-execution-notice').filter({ hasText: 'Windows' });
+    assert.match(await received.innerText(), /Windows.*阶段：目标设备已收件。.*等待 Worker 启动/);
+    assert.equal(await page.locator('[data-worker-id=pending] [data-active=true]').count(), 0);
+    assert.match(await page.locator('.ba-execution-notice').filter({ hasText: 'Mac' }).innerText(), /Mac.*派发被拒收。.*目标模型不可用/);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   } finally { await browser.close(); }
 });

@@ -1,0 +1,85 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T06:55:29.672Z",
+  "by": "codex",
+  "reason": "回写启动性能、插件回收和 Link 分块的实现与验证",
+  "base": "09f44ca6fd79",
+  "result": "8f5a989d947e",
+  "changes": [
+    {
+      "op": "update",
+      "id": "link.web-loading",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "link.web-loading",
+        "type": "rule",
+        "title": "Link 网页按需加载",
+        "summary": "Link 首包延后加载语法与其它动态模块，保留直连、中继和 Android 路径。",
+        "parent": "link.connect",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "使用路径固定的入口和带内容散列的分块。各网页入口只公开对应的构建资源，继续执行原有授权检查。构建和热加载收敛生成目录，Android 安装包继续完整内置资源。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-03 用户要求落实 P0–P1 性能与瘦身诊断。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "release.plugin-retention",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "release.plugin-retention",
+        "type": "rule",
+        "title": "保留活动与回滚插件版本",
+        "summary": "工作台按激活状态回收完整历史插件副本。",
+        "parent": "release",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "回收仅在拥有工作台独占权且新启动成功后执行。保留活动版本、上一次激活版本与新版待激活目录，历史版本仅删除核验过的受管目录与对应链接。允许重试中断的回收。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-03 用户要求落实 P0–P1 性能与瘦身诊断。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.base.startup-performance",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "workbench.base.startup-performance",
+        "type": "rule",
+        "title": "工作台启动与渲染性能",
+        "summary": "缩短桌面登记和 Host 就绪路径，限制重复的渲染工作并保留可定位的耗时。",
+        "parent": "workbench.base",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "同一启动内复用已核对的运行时信息，并发执行独立的启动检查与服务准备。保留原有所有权、服务依赖及配置校验。以可复现的负载验证渲染开销。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-03 用户要求落实 P0–P1 性能与瘦身诊断。"
+          }
+        ]
+      }
+    }
+  ]
+}

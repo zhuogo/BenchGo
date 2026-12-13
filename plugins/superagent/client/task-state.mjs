@@ -13,6 +13,26 @@ export function taskResultSummary(result) {
 }
 const safetyWaitCodes = new Set(['EXECUTION_EFFECTS_UNKNOWN', 'EXECUTION_NOT_VERIFIED', 'EXECUTION_STOP_UNCONFIRMED']);
 
+const remotePhaseLabels = new Map([
+  ['prepared', '等待派发'], ['submitted', '目标设备已收件'], ['running', '执行中'],
+  ['verifying', '正在核对回执'], ['waiting', '等待处理'], ['paused', '已暂停'],
+  ['completed', '已完成'], ['failed', '失败'], ['cancelled', '已停止'], ['uncertain', '执行待核实'],
+]);
+
+export function remoteExecutionStatus(session) {
+  if (session?.remote !== true) return null;
+  const label = session.code === 'REMOTE_SUBMIT_REFUSED' ? '派发被拒收'
+    : session.code === 'EXECUTION_NEVER_STARTED' ? 'Worker 未启动'
+    : remotePhaseLabels.get(session.phase);
+  return {
+    device: session.deviceName || session.deviceId || '远端设备',
+    label,
+    reason: taskProgressText(session.reason),
+    observedAt: session.observedAt,
+    lastKnown: !!session.observedAt && session.observed === false && !['completed', 'failed', 'cancelled'].includes(session.phase),
+  };
+}
+
 export function attentionMatchesTask(attention, task) {
   const revision = task.instructionRevision ?? 1;
   const assignment = task.assignments?.find(row => row.id === attention.assignmentId);
@@ -58,12 +78,13 @@ export function taskExecutionNotice(task) {
   const stopping = task.executionControl?.stopRequested === true;
   if (!stopping && !uncertainty) return null;
   const overdue = stopping && execution.stopConfirmationOverdue === true;
+  const remote = uncertainty?.reasonCode === 'remote-observation-unavailable' && remoteExecutionStatus(task.executionSession);
   return {
     label: stopping ? overdue ? '停止已生效 · 执行端未确认退出' : '停止已生效 · 正在结束执行'
       : uncertainty.reasonCode === 'saved-result-pending' ? '正在保存结果' : '执行受阻 · 等待处理',
     reason: stopping ? overdue ? '后续动作已拦截，但执行端仍未确认退出。'
       : '后续动作已拦截，正在等待执行端结束当前执行。'
-      : executionStatusText(uncertainty.reason) || '执行尚未完整结束，已有记录保留。',
+      : (remote?.reason ? `${remote.device} · ${remote.reason}` : executionStatusText(uncertainty.reason)) || '执行尚未完整结束，已有记录保留。',
     escalated: uncertainty?.escalated === true || overdue,
     stopRequestedAt: stopping ? execution.stopRequestedAt ?? null : null,
     reasonCode: uncertainty?.reasonCode || null,
@@ -80,7 +101,9 @@ export function taskWaiting(task) {
   const executionNotice = taskExecutionNotice(task);
   const uncertain = !!executionNotice || safetyWait || assignmentExecutionUncertain(snapshot.assignment);
   const failed = continuationWait?.code === 'EXECUTION_FAILED' || result?.outcome === 'failed';
-  const failureReason = failed ? [shortTaskText(continuationWait?.reason, 100),
+  const remote = remoteExecutionStatus(task.executionSession);
+  const executionFailure = task.executionSession?.phase === 'failed' && remote?.reason ? `${remote.device} · ${remote.reason}` : null;
+  const failureReason = failed ? [shortTaskText(executionFailure || continuationWait?.reason, 100),
     shortTaskText(continuationWait?.resumeConditions, 100), '调整要求后继续。'].filter(Boolean).join('；') : '';
   const reason = shortTaskText(
     control.stopRequested ? executionNotice?.reason || '停止已生效，正在等待执行端确认退出。'

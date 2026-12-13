@@ -44,7 +44,8 @@ test('performance diagnostics render every state in both themes and export real 
       if (name === 'settings.header') return '设置';
       if (name === 'settings.close') return '关闭设置';
       if (name === 'settings.launcher') return <button onClick={() => change({open:true})}>设置</button>;
-      if (name === 'settings.section') return filter.only === 'general' ? <GeneralSection renderSlot={renderSlot} /> : <p>其他设置</p>;
+      if (name === 'settings.section') return filter.only === 'general' ? <GeneralSection t={t} useGroups={select=>select([{id:'general',label:'通用'}])} renderSlot={renderSlot} /> : <p>其他设置</p>;
+      if (name === 'settings.general.group') return renderSlot('settings.general.item');
       if (name === 'settings.general.item') return <>
         <div data-slot={name}><DeveloperToolsRow useDeveloperTools={select => select(false)} setEnabled={async () => {}} t={t}/></div>
         <div data-slot={name}><DiagnosticsItem trace={window.trace} {...blocked} /></div>
@@ -53,7 +54,8 @@ test('performance diagnostics render every state in both themes and export real 
       return null;
     };
     const host = {
-      wide:true, renderSlot, t, reconnect(){},
+      wide:true, renderSlot, t, reconnect(){},useDocumentPortal:()=>React.Fragment,
+      renderFactorySlot: (name, props) => renderSlot('settings.section',props,{only:props.id}),
       useStore: select => useSyncExternalStore(run => {listeners.add(run);return () => listeners.delete(run);}, () => select(state)),
       actions:{close:() => change({open:false}),open:() => change({open:true}),select:id => change({activeId:id}),openSection:id => change({open:true,activeId:id})},
       useSections: select => select(rows), useConnectionState: select => select('connected'),
@@ -65,7 +67,7 @@ test('performance diagnostics render every state in both themes and export real 
   alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')) },
   plugins: [{ name: 'official-primitives-source', setup(build) {
     // Use the pinned official components directly when workspace lib outputs are absent.
-    build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
+    build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
     build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `
       export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx';
       export {Switch} from './deepseek-harness/packages/client/ui-primitives/src/client/Switch.tsx';

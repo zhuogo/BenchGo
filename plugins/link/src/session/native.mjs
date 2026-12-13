@@ -34,12 +34,14 @@ export function createNativeAdapter(ctx) {
       return [];
     });
   };
-  const dispatch = async input => {
+  const dispatch = async (input, { execution: executionRead = false, taskRunId } = {}) => {
     if (!input.id?.startsWith('native:')) throw new Error('会话不存在');
     const commander = requireCommander();
     const id = input.id.slice('native:'.length);
     const session = commander.snapshot(id);
-    if (!visible(session)) throw new Error('会话不属于可用的直接工作区，请通过官方 Harness 会话操作');
+    const taskHistory = input.action === 'history' && (executionRead && execution(session)
+      || taskRunId && commander.executionSession(taskRunId)?.id === id);
+    if (!visible(session) && !taskHistory) throw new Error('会话不属于可用的直接工作区，请通过官方 Harness 会话操作');
     if (input.action === 'send') {
       text(input.text, '消息', 20_000); text(input.requestId, 'requestId');
       if (['disconnected', 'closed'].includes(session.status)) await commander.connect(id);

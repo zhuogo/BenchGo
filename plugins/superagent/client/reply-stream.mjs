@@ -80,6 +80,23 @@ function activeIdentity(history, rows, turn, users, boundary) {
 
 const publicText = blocks => (blocks || []).filter(block => block.kind === 'text' && typeof block.text === 'string').map(block => block.text).join('\n');
 
+const historyIndexes = new WeakMap();
+function replyHistoryIndex(messages) {
+  let index = historyIndexes.get(messages);
+  if (index) return index;
+  const published = new Set(), users = new Map(), ids = new Set();
+  for (const row of messages) {
+    ids.add(row.id);
+    if (row.role === 'user') users.set(row.id, row);
+    if (row.role === 'assistant' && row.kind === 'final' && !row.segment) published.add(row.requestId);
+  }
+  index = { published, users, ids };
+  historyIndexes.set(messages, index);
+  return index;
+}
+
+const NO_MESSAGES = [];
+
 // Each official step settles independently. Derive the whole request from those
 // nodes plus its current step, never from a second cache of streamed reply text.
 function ordinaryReply(history, chat, users, published, running, make, publication) {
@@ -139,11 +156,9 @@ function ordinaryReply(history, chat, users, published, running, make, publicati
 /** Router text is public conversation; reasoning and tool payloads stay private. */
 export function projectReplyRows({ history = {}, chat, sessionId, running = false } = {}) {
   if (!sessionId || sessionId !== history.sessionId || !chat?.legacy) return [];
-  const messages = history.messages || [];
+  const { published, users, ids } = replyHistoryIndex(history.messages || NO_MESSAGES);
   const rows = chat.legacy;
-  const published = new Set(messages.filter(row => row.role === 'assistant' && row.kind === 'final' && !row.segment).map(row => row.requestId));
-  const users = new Map(messages.filter(row => row.role === 'user').map(row => [row.id, row]));
-  const admitted = new Set([...users.keys(), ...(rows.nodes || []).filter(isTaskResultReplyRequest).map(node => node.messageId).filter(Boolean)]);
+  const admitted = new Set((rows.nodes || []).filter(isTaskResultReplyRequest).map(node => node.messageId).filter(Boolean));
   const make = (requestId, text, streaming, time, segment = '', seq) => ({
     id: `reply:${requestId}${segment}`, key: `message:reply:${requestId}${segment}`, requestId, ...(segment ? { segment: true } : {}),
     role: 'assistant', kind: 'final', text, content: [{ type: 'text', text }], streaming, time: time ?? users.get(requestId)?.time,
@@ -155,12 +170,12 @@ export function projectReplyRows({ history = {}, chat, sessionId, running = fals
     let result;
     try { result = JSON.parse((call.content || []).filter(block => block.type === 'text').map(block => block.text).join('')); }
     catch { continue; }
-    if (result?.published !== true || !admitted.has(result.requestId) || published.has(result.requestId)) continue;
+    if (result?.published !== true || !(users.has(result.requestId) || admitted.has(result.requestId)) || published.has(result.requestId)) continue;
     const text = replyText(call);
     if (text) return [...ordinaryReply(history, chat, users, new Set(), running, make, call), make(result.requestId, text.trim(), false, call.time, '', call.seq)]
-      .filter(row => !messages.some(message => message.id === row.id));
+      .filter(row => !ids.has(row.id));
   }
-  if (!running) return ordinaryReply(history, chat, users, published, running, make).filter(row => !messages.some(message => message.id === row.id));
+  if (!running) return ordinaryReply(history, chat, users, published, running, make).filter(row => !ids.has(row.id));
   // Explicit publication takes precedence when the model chooses it. Streaming
   // ordinary public text must not depend on that optional model tool choice.
   for (const call of [...(rows.runningCalls || [])].reverse()) {
@@ -172,9 +187,9 @@ export function projectReplyRows({ history = {}, chat, sessionId, running = fals
     const active = activeIdentity(history, rows, call.turn, users, turn), text = replyText(call);
     if (active?.internal && (rows.nodes || []).some(node => node.messageId === active.requestId && node.source?.resultBatch)) continue;
     if (active && !published.has(active.requestId) && text) return [...ordinaryReply(history, chat, users, published, running, make, call), make(active.requestId, text, true, call.time || users.get(active.requestId)?.time, '', call.seq ?? (rows.nodes?.at(-1)?.seq ?? active.seq ?? -1) + 0.5)]
-      .filter(row => !messages.some(message => message.id === row.id));
+      .filter(row => !ids.has(row.id));
   }
-  return ordinaryReply(history, chat, users, published, running, make).filter(row => !messages.some(message => message.id === row.id));
+  return ordinaryReply(history, chat, users, published, running, make).filter(row => !ids.has(row.id));
 }
 
 /** Single-message consumers can still inspect the current reply. */

@@ -1,0 +1,465 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T08:41:57.471Z",
+  "by": "codex",
+  "reason": "让自我迭代文件和注入时机可在离线地图直接查看，并校正验收文字编码",
+  "base": "28ab66ab6e41",
+  "result": "69ea9ff27037",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.context.iteration",
+      "fields": [
+        "body.responsibilities",
+        "notes"
+      ],
+      "before": {
+        "id": "assistant.context.iteration",
+        "type": "module",
+        "title": "自我迭代与文件流向",
+        "summary": "四组职责 · 11 模块 · 记忆与行为闭环",
+        "parent": "assistant.context",
+        "group": "经验维护",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "responsibilities": [
+            "一大组四小组、11 项职责。Router 同步主动记忆；仅一个自我迭代后台执行器处理记忆整合、关系档案、Dreams、技能评审和 Ideas，定时/静默/显式共用增量来源。Watchdog 只监督。后台不建工作台聊天、任务或过程 UI；服务校验来源、身份、版本、范围、去重与遗忘。"
+          ]
+        },
+        "notes": [
+          {
+            "columns": [
+              "方向",
+              "内容"
+            ],
+            "rows": [
+              [
+                "输入",
+                "权限范围内的真实对话、用户纠正、执行事实、已保存记忆和实际技能使用记录"
+              ],
+              [
+                "输出",
+                "有来源的记忆与档案、对齐总结、数据库中的技能与想法候选；具体路径见“文件树与全部流向”。"
+              ]
+            ],
+            "title": "职责与交互",
+            "type": "table"
+          },
+          {
+            "text": "四组11职责的源码接线与定向测试已完成；真实付费模型效果、安装实例和用户使用效果仍待验。Ideas仅在proactive启用且相关的下一真实用户回合提议，未新增自主外发；提议上下文不等于已交付。目标研学和压缩不在本轮。",
+            "title": "边界",
+            "type": "text"
+          },
+          {
+            "text": "R/  （源码支持的存储，文件按需生成）\n├─ 稳定档案、短 MEMORY、按日事实、对象视图、Dreams、主动偏好\n│    Markdown 事实与档案面，详细路径见下节\n├─ assistant.db    版本/journal、bank分类/词索引、增量队列/水位、技能与Ideas\n├─ ledger.db       业务原文与关联\n├─ config.json / state.json   配置与逻辑会话映射\n└─ workspace/      普通工作产物\n\n官方Session保存对话与执行原文，物理文件由官方运行时管理。",
+            "title": "现有存储",
+            "type": "code"
+          },
+          {
+            "text": "R/\n├─ AGENTS / SOUL / IDENTITY / USER.md     稳定档案，Router 自动装配\n├─ MEMORY.md                            精选短总纲，预算内常驻\n├─ TOOLS.md                             本地工具笔记，按需\n├─ PROACTIVE_PREFERENCES.md              每次主动投递前读取\n├─ memory/\n│  ├─ YYYY-MM-DD.md                      详细事实、稳定 ID、来源和版本\n│  ├─ people/INDEX.md                    人物目录，预算内装配\n│  ├─ people/<person-id>.md              人物对象视图，按需\n│  ├─ groups/INDEX.md                    群组目录，预算内装配\n│  └─ groups/<group-id>.md               群组对象视图，按需\n├─ dreams/\n│  ├─ YYYY-MM-DD.md                      当日行为复盘，按需\n│  └─ alignment/ALIGNMENT_SYNTHESIS.md    简短协作对齐，每次 Router 启动装配\n├─ assistant.db                         版本/journal、bank 分类/词索引、遗忘保护\n│                                       单执行器队列/水位、技能候选/采用/效果、Ideas\n├─ ledger.db                            业务原文\n├─ config.json / state.json              配置与会话映射\n└─ workspace/                           普通工作产物\n\nbank = world / experience / opinions / reflections 数据库分类视图；无四副本、无向量库。\n目标研学与压缩不在本轮。",
+            "title": "按需生成的文件与数据面",
+            "type": "code"
+          },
+          {
+            "text": "同步：用户原话 → Router 主动识别 → 记忆/档案服务校验 → 按日详细事实与版本回执\n\n后台：定时 / 静默 / 显式请求 → 同一增量来源与持久队列\n→ 唯一自我迭代执行器串行领取 → 按任务读取五份提示词之一\n→ 模型提出有来源的变更 → 对应领域服务校验与提交 → 成功后推进水位\n→ 更新总纲 / 对象视图 / Dreams / 技能 / Ideas → 后续使用与真实反馈\n\n读取：短常驻材料 + 当前会话 → 有界匹配/按需检索 → 事实 ID 与来源\n→ 官方 Session / ledger 原文回查；不整库灌入 Router。",
+            "title": "记录、后台维护和读回",
+            "type": "text"
+          },
+          {
+            "text": "提示词约束任务行为，代码约束真实写入：来源、身份、范围、版本、去重、预算和遗忘。后台身份由宿主绑定；Worker/子代理提供证据，不直接改长期记忆。更正保留替代关系；遗忘即时限制旧召回，清理受影响派生，不能由后续整理恢复。 单执行器只负责自我迭代，Watchdog 只监督；后台过程不建工作台聊天、任务或新过程 UI。",
+            "title": "写入权限",
+            "type": "text"
+          },
+          {
+            "text": "plugins/superagent/prompts/\n├─ builtin-layer.md                     Router 宿主必装配，唯一内置职责真源\n└─ self-iteration/                      单执行器按任务读取\n   ├─ memory-upkeep.md                  定时 / 静默 / 显式共用\n   ├─ relationships.md                   对象视图\n   ├─ dreaming.md                        日复盘与协作对齐\n   ├─ skill-review.md                    真实效果评审\n   └─ idea-curation.md                   想法候选",
+            "title": "随模块发布的提示词",
+            "type": "code"
+          },
+          {
+            "text": "用户说“以后回复请简短”：\n1. Router 同步识别明确的稳定偏好，以真实用户原话为来源保存。\n2. memory/当日.md 记录详细事实、稳定 ID 与来源版本；assistant.db 维护版本和分类索引。\n3. 整合时精选到短 MEMORY；USER 已承载同一事实时去重，不重复注入。\n4. 后续回合在安全边界取新版本；用户纠正即替代旧事实，遗忘限制旧召回。\n5. “为何此前回复太长”写 dreams/当日.md，简短改进写 ALIGNMENT_SYNTHESIS。\n\nmemory 日期文件记事实；dreams 日期文件记行为复盘。",
+            "title": "偏好更新示例",
+            "type": "text"
+          },
+          {
+            "text": "唯一机制正文是记忆与技能；本图只维护目录与流向。源码实现和定向覆盖不等于真实付费模型产出质量或安装版效果已验。Muse仅参考2026-10-29导出包及用户机制说明。目标研学与压缩不在这11项内。",
+            "title": "参考与验收范围",
+            "type": "text"
+          },
+          {
+            "columns": [
+              "材料",
+              "存放方式",
+              "使用时机"
+            ],
+            "rows": [
+              [
+                "AGENTS / SOUL / IDENTITY / USER",
+                "四稳定档案自动装配。",
+                "保留；在安全边界按版本刷新。"
+              ],
+              [
+                "MEMORY.md",
+                "采用新结构，详细事实进入按日文件。",
+                "精选短总纲，预算内常驻，与 USER 去重。"
+              ],
+              [
+                "TOOLS.md",
+                "本地工具笔记按需。",
+                "保留按需，能力以真实注册表为准。"
+              ],
+              [
+                "memory/日期.md + bank",
+                "日记是详细事实；bank 是数据库分类。",
+                "命中后按事实 ID 读取，不全量注入，无 entries/向量库。"
+              ],
+              [
+                "people/groups INDEX 与对象页",
+                "有来源的对象视图。",
+                "小目录预算内装配，对象页按需。"
+              ],
+              [
+                "Dreams 日报与对齐",
+                "日复盘与事实层分开。",
+                "简短对齐每次 Router 启动注入，日报按需。"
+              ],
+              [
+                "PROACTIVE_PREFERENCES",
+                "用户明确投递偏好。",
+                "每次主动投递决策前读取，不常驻。"
+              ],
+              [
+                "技能与 Ideas（assistant.db）",
+                "候选与事实分开，保留采用/效果。",
+                "技能经官方provider按需；Ideas仅在开启proactive且相关的下一真人回合提议，不自主外发。"
+              ],
+              [
+                "原始聊天 / 业务原文 / 索引",
+                "原文归官方 Session / ledger。",
+                "按引用检索读取；索引不是正文。"
+              ]
+            ],
+            "title": "注入与读取时机",
+            "type": "table"
+          },
+          {
+            "columns": [
+              "场景",
+              "路径"
+            ],
+            "rows": [
+              [
+                "自我迭代：Router 同步记录 + 单后台执行器",
+                "一大组四小组、11 职责；一个专用后台执行器共用队列、增量来源与校验，Watchdog 只监督。不建工作台聊天、任务或新过程 UI，压缩和目标研学不在本轮。"
+              ]
+            ],
+            "title": "典型场景",
+            "type": "table"
+          }
+        ],
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/06-superagent/记忆与技能.md"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/memory.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/documents.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/review.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/review-worker.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/maintenance-processors.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/owned-skills.mjs"
+          },
+          {
+            "kind": "file",
+            "ref": "plugins/superagent/src/owned-skill-provider.mjs"
+          },
+          {
+            "kind": "doc",
+            "ref": "Git 333e54237367 · docs/06-superagent/架构.html",
+            "symbol": "自我迭代"
+          }
+        ]
+      }
+    },
+    {
+      "op": "add",
+      "id": "assistant.context.iteration.files"
+    },
+    {
+      "op": "update",
+      "id": "link.connect-check",
+      "fields": [
+        "verification.checkedAt",
+        "verification.note"
+      ],
+      "before": {
+        "id": "link.connect-check",
+        "type": "acceptance",
+        "title": "连接回退保留信任边界",
+        "summary": "连接回退保留信任边界",
+        "parent": "link",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "given": [
+            "已配对设备具有直连、本机已登记的 SSH 隧道和有序中继候选。"
+          ],
+          "then": [
+            "直连优先，其次使用已登记的 SSH 隧道，再依次检查中继。",
+            "单一路线不可用时允许验证剩余可信候选。目标 Link 身份或授权不符时停止。",
+            "SSH 成功后继续核对目标 Link 身份与工作台健康，已发出的写请求只发送一次。"
+          ],
+          "when": "模拟多个候选网络超时、身份校验失败和有效工作台握手。"
+        },
+        "notes": [
+          {
+            "text": "按用户确认使用统一工作台握手，不保留旧版多请求回退。中继连接诊断在一次 TLS 连接上完成 HTTP/2 协商和密钥验证。",
+            "tone": "info",
+            "type": "callout"
+          }
+        ],
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/设计.md"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/跨设备协作.md"
+          }
+        ],
+        "verification": {
+          "checkedAt": "2026-12-03T08:39:09.617Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/routes.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/devices.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/cross-device-integration.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/relay.test.mjs"
+            }
+          ],
+          "note": "?? Link ???? 81 ??????????? SSH ?????????????????????Android ????? SSH ?????????????????",
+          "status": "passed"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.connect.tls-deadline-check",
+      "fields": [
+        "verification.checkedAt",
+        "verification.note"
+      ],
+      "before": {
+        "id": "link.connect.tls-deadline-check",
+        "type": "acceptance",
+        "title": "挂起的 TLS 握手按期退出",
+        "summary": "TCP 已连接而 TLS 挂起时，请求超时与取消仍能结算。",
+        "parent": "link.connect",
+        "status": "accepted",
+        "origin": "code",
+        "body": {
+          "given": [
+            "测试服务接受 TCP 并挂起 TLS 握手",
+            "共享连接池已被六十四条长流占满"
+          ],
+          "then": [
+            "请求按期失败并回收连接",
+            "代理 HTTP 与流的主动取消在五百毫秒内释放握手连接",
+            "排队中的 HTTP 到期返回 502 且不抵达上游",
+            "指纹核对失败时不发送 HTTP 凭据"
+          ],
+          "when": "请求期限到达、主动取消或关闭共享连接池"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "plugins/link/test/routes.test.mjs"
+          }
+        ],
+        "verification": {
+          "checkedAt": "2026-12-03T08:39:09.617Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/routes.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/workbench-transport.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/relay.test.mjs"
+            }
+          ],
+          "note": "???????????????? TLS ????????????????????????????????????????????????",
+          "status": "passed"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.connect.workbench-recovery-check",
+      "fields": [
+        "verification.checkedAt",
+        "verification.note"
+      ],
+      "before": {
+        "id": "link.connect.workbench-recovery-check",
+        "type": "acceptance",
+        "title": "验证工作台续签",
+        "summary": "确认有效配对可以恢复，撤销仍然生效。",
+        "parent": "link.connect",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "given": [
+            "已配对桌面代理持有失效工作台会话"
+          ],
+          "then": [
+            "只发起一次续签，读取恢复",
+            "写入不自动重新发送，撤销配对后返回授权失败"
+          ],
+          "when": "同时读项目、总助手和工作台入口"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/02-工作台与Agent/跨设备资源导航.md"
+          }
+        ],
+        "verification": {
+          "checkedAt": "2026-12-03T08:39:09.617Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/workbench-sessions.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/link/test/workbench-transport.test.mjs"
+            }
+          ],
+          "note": "?????????? 17 ????????????????????????????????????????????????????",
+          "status": "passed"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.ssh.register",
+      "fields": [
+        "body.steps"
+      ],
+      "before": {
+        "id": "link.ssh.register",
+        "type": "flow",
+        "title": "登记服务器并打开工作台",
+        "summary": "先核验并登记 SSH 身份，再复用或部署兼容实例，验证后进入目标工作台。",
+        "parent": "link.ssh",
+        "group": "运维入口",
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "ends": [
+            "open"
+          ],
+          "start": "trust",
+          "steps": [
+            {
+              "action": "录入地址和账号，核对并确认主机指纹，然后认证。",
+              "failure": "指纹变化或认证失败时停止该路径并说明原因。",
+              "id": "trust",
+              "title": "核验 SSH 身份"
+            },
+            {
+              "action": "????????????????????????????",
+              "failure": "部署资源校验失败时保留已有配置和安装状态。",
+              "id": "prepare",
+              "title": "发现或准备实例"
+            },
+            {
+              "action": "校验目标 Link 身份与工作台健康，成功后保存可用路线并打开。",
+              "failure": "SSH 仍可独立用于获授权的运维和诊断。",
+              "id": "open",
+              "title": "验证并打开"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "trust",
+              "to": "prepare"
+            },
+            {
+              "from": "prepare",
+              "to": "open"
+            }
+          ],
+          "trigger": "从设备中心选择添加服务器。"
+        },
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "docs/01-设备与远程连接/SSH服务器运维.md",
+            "symbol": "服务器登记与迁移"
+          }
+        ]
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.iteration.maintain",
+        "to": "assistant.context.iteration.files",
+        "type": "writes",
+        "label": "提交事实与派生"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.profiles",
+        "to": "assistant.context.iteration.files",
+        "type": "reads",
+        "label": "组装稳定档案与短纲"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.context.recall",
+        "to": "assistant.context.iteration.files",
+        "type": "reads",
+        "label": "按需补读事实"
+      }
+    }
+  ]
+}

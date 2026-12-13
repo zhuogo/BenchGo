@@ -1,0 +1,68 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T06:02:59.094Z",
+  "by": "codex",
+  "reason": "回写远端主题修复与验证，记录设备组用量合并建议",
+  "base": "47c7bdd13602",
+  "result": "fae8d899c9bf",
+  "changes": [
+    {
+      "op": "update",
+      "id": "link.connect.workbench-theme",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "link.connect.workbench-theme",
+        "type": "rule",
+        "title": "远端工作台主题按目标偏好显示",
+        "summary": "远端明确选择的深浅配色由目标工作台应用，跟随系统时沿用入口配色。",
+        "parent": "link.connect",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "显式选择通过目标主机的官方 ui-theme 设置保存，立即应用并在刷新后恢复。跟随系统时，嵌入页面跟随入口的配色，快捷按钮按当前可见配色切换。",
+          "when": "通过 Link 嵌入工作台并切换明暗主题"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-03 用户要求修复远端设备深浅主题切换无效"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "link.connect.workbench-theme-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "link.connect.workbench-theme-check",
+        "type": "acceptance",
+        "title": "验证远端深浅主题切换与恢复",
+        "summary": "从嵌入工作台切换浅色和深色，验证目标保存、刷新和入口配色变化。",
+        "parent": "link.connect.workbench-theme",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "已打开嵌入的远端工作台",
+            "远端初始主题跟随系统"
+          ],
+          "then": [
+            "快捷按钮与当前显示一致",
+            "显式主题立即应用，入口主题变化后仍显示远端选择",
+            "官方设置接口记录目标偏好，刷新后恢复该偏好"
+          ],
+          "when": "从远端快捷按钮双向切换主题，改变入口主题并刷新工作台"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "workbench.base.group-usage"
+    }
+  ]
+}

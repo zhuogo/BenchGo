@@ -47,6 +47,9 @@ test('independent provider credentials are read concurrently while preserving di
   try { assert.deepEqual([...requested].sort(), ['NATIVE_API_KEY', 'ROUTER_KEY']); }
   finally { release(); }
   assert.deepEqual((await pending).map(row => row.id), ['routergo', 'native', 'special']);
+  requested.clear();
+  assert.deepEqual((await service.list({ providerId: 'native' })).map(row => row.id), ['native']);
+  assert.deepEqual([...requested], ['NATIVE_API_KEY']);
 });
 test('model discovery classifies structured metadata and treats identifiers as opaque', async t => {
   const { service, doc } = fixture(); const original = globalThis.fetch;

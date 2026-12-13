@@ -1,3 +1,4 @@
+import { SessionDataProvider, enterSession } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -7,18 +8,19 @@ import { createHistorySearch } from '../src/history-search.mjs';
 const requireQuery = createRequire(new URL('../../../deepseek-harness/packages/session-query/session-query-sqlite/package.json', import.meta.url));
 const load = name => import(pathToFileURL(requireQuery.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
-const { default: SessionStore } = await load('@deepseek-ai/dsh-session');
+const { default: SessionStore } = await load('@deepseek-ai/dsh-session-store');
 const { default: Registry } = await load('@deepseek-ai/dsh-session-projection');
 const { default: Search } = await load('@deepseek-ai/dsh-session-query-sqlite');
 const { createUserMessage, createAssistantMessage } = await load('@deepseek-ai/dsh-llm');
 
 async function fixture(t, options = {}) {
   const ctx = new Context();
+  await ctx.plugin(SessionDataProvider);
   await ctx.plugin(SessionStore); await ctx.plugin(Registry); await ctx.plugin(Search, { path: ':memory:', openAt: 'first-search' });
   let state = { mainSessionId: 'main', threads: [{ id: 'side', sessionId: 'side' }, { id: 'im', sessionId: 'im', sourceKey: 'channel:im' }], sessionLineage: { main: ['old'], im: ['old-im'] } };
   const service = createHistorySearch({ ctx, store: { getState: async () => state } });
   const sessions = new Map();
-  function session(id) { if (!sessions.has(id)) sessions.set(id, ctx.sessions.create(id)); return sessions.get(id); }
+  function session(id) { if (!sessions.has(id)) sessions.set(id, enterSession(ctx, id)); return sessions.get(id); }
   function user(id, value, source = { kind: 'user' }) { return session(id).append('user/message', createUserMessage({ content: [{ type: 'text', text: value }], source }), { surfaceOp: 'append' }); }
   function turn(id, value, answer, { internal = false, tool = false, publication } = {}) {
     const s = session(id), turn = 1 + s.snapshotEvents().filter(e => e.type === 'turn/start').length;

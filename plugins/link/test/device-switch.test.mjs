@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
-import { connectDeviceSwitch, defaultWorkbench, defaultWorkbenchDevice, deviceSwitchFrameMessage, deviceSwitchItems, deviceSwitchState, saveDefaultWorkbench } from '../client/device-switch.mjs';
+import { connectDeviceSwitch, defaultWorkbench, defaultWorkbenchDevice, deviceSwitchFrameMessage, deviceSwitchItems, deviceSwitchState, saveDefaultWorkbench, setWorkbenchActive } from '../client/device-switch.mjs';
+import { startSidebarPolling } from '../../base/client/sidebar-refresh.mjs';
 import { readJsonResponse } from '../../base/client/http-response.mjs';
 import { deviceIcon, deviceKind, deviceStatus, workbenchUrl } from '../client/device-state.mjs';
 import { observeHostTheme, sendWorkbenchTheme, themedWorkbenchUrl } from '../client/device-theme.mjs';
@@ -27,6 +28,41 @@ test('sidebar switch stays hidden for one device and labels the real active work
   assert.equal(several.active.name, '本机');
   assert.equal(several.open, true);
   assert.equal(deviceSwitchState({ devices: several.items, activeId: 'cloud', busy: 'cloud', open: true }).open, false);
+});
+
+test('only the selected one of three mounted workbenches keeps polling', async () => {
+  const parent = { postMessage() {} }, origin = 'https://owner.test';
+  const pages = Array.from({ length: 3 }, () => {
+    const document = Object.assign(new EventTarget(), {
+      hidden: false, documentElement: {
+        inactive: false,
+        hasAttribute() { return this.inactive; },
+        toggleAttribute(_name, inactive) { this.inactive = inactive; },
+      },
+    });
+    const host = Object.assign(new EventTarget(), { parent, document });
+    const bridge = connectDeviceSwitch({ host });
+    let polls = 0;
+    const jobs = new Map();
+    const stop = startSidebarPolling({ document, refresh: async () => { polls++; }, isActive: () => true,
+      onError: assert.fail, schedule: fn => { jobs.set(fn, fn); return fn; }, unschedule: id => jobs.delete(id) });
+    return {
+      select(active) {
+        host.dispatchEvent(Object.assign(new Event('message'), { source: parent, origin,
+          data: { type: 'benchgo:device-switch:init', devices: [], workbenchActive: active } }));
+      },
+      get polls() { return polls; }, jobs,
+      close() { stop(); bridge.dispose(); },
+    };
+  });
+  try {
+    for (const current of [0, 1, 2, 0]) {
+      pages.forEach((page, index) => page.select(index === current));
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(pages.map(page => page.jobs.size), pages.map((_, index) => Number(index === current)));
+    }
+    assert.deepEqual(pages.map(page => page.polls), [2, 2, 2]);
+  } finally { pages.forEach(page => page.close()); }
 });
 
 function fixture(responses, storage = new Map()) {
@@ -57,9 +93,9 @@ function fixture(responses, storage = new Map()) {
     setTimeout(fn) { const id = {}; timers.set(id, fn); return id; }, clearTimeout(id) { timers.delete(id); },
     setInterval(fn) { const id = {}; intervals.set(id, fn); return id; }, clearInterval(id) { intervals.delete(id); },
     fetch: async (url, input) => { requests.push({ url: String(url), body: input.body }); const next = await responses.shift(); if (next instanceof Response) return next; return Response.json(next); },
-    require: id => id === 'react' ? react : id === 'react-dom' ? { createPortal: child => child } : id.includes('ui-primitives') ? { Menu: 'Menu' } : id.includes('http-response') ? { readJsonResponse } : id.includes('device-switch.mjs') ? { deviceSwitchState, connectDeviceSwitch: args => connectDeviceSwitch({ ...args, host }), defaultWorkbench, defaultWorkbenchDevice, deviceSwitchFrameMessage, saveDefaultWorkbench } : id.includes('device-theme') ? { observeHostTheme: fn => observeHostTheme(fn, host), sendWorkbenchTheme, themedWorkbenchUrl: url => themedWorkbenchUrl(url, host) } : { deviceIcon, deviceKind, deviceStatus, workbenchUrl },
+    require: id => id === 'react' ? react : id === 'react-dom' ? { createPortal: child => child } : id.includes('ui-primitives') ? { Menu: 'Menu' } : id.includes('http-response') ? { readJsonResponse } : id.includes('device-switch.mjs') ? { deviceSwitchState, connectDeviceSwitch: args => connectDeviceSwitch({ ...args, host }), defaultWorkbench, defaultWorkbenchDevice, deviceSwitchFrameMessage, saveDefaultWorkbench, setWorkbenchActive } : id.includes('device-theme') ? { observeHostTheme: fn => observeHostTheme(fn, host), sendWorkbenchTheme, themedWorkbenchUrl: url => themedWorkbenchUrl(url, host) } : { deviceIcon, deviceKind, deviceStatus, workbenchUrl },
   });
-  const render = () => { dirty = false; cursor = 0; tree = module.exports.DeviceSwitch(); for (const effect of effects.splice(0)) effect(); };
+  const render = () => { dirty = false; cursor = 0; tree = module.exports.DeviceSwitch({}); for (const effect of effects.splice(0)) effect(); };
   return { host, requests, document, listeners, windowListeners, timers, expire() { const pending = [...timers.values()]; timers.clear(); pending.forEach(fn => fn()); }, poll() { for (const fn of intervals.values()) fn(); }, get tree() { return tree; }, nodes: () => nodes(tree), async settle() { for (let i = 0; i < 8; i++) { if (dirty) render(); await new Promise(resolve => setImmediate(resolve)); } }, unmount() { for (const slot of slots) slot?.cleanup?.(); } };
 }
 
@@ -201,21 +237,20 @@ test('a saved default is cleared when the successful directory no longer lists i
   assert.equal(view.tree, null);
 });
 
-test('a default workbench follows the same host when its connection becomes a group member', async () => {
-  const local = { id: 'local', name: '本机', kind: 'local' };
+test('joining a group clears the saved whole workbench selection', async () => {
+  const local = { id: 'local', name: '本机', kind: 'local', groupMember: true };
   const paired = { id: 'saved-connection', hostId: 'sha256:server', name: '服务器', kind: 'computer' };
-  const member = { ...paired, id: paired.hostId };
-  const devices = [local, member];
-  const view = fixture([{ devices }, { url: 'http://127.0.0.1:9101/enter?ticket=group' }, { devices }]);
+  const member = { ...paired, id: paired.hostId, groupMember: true };
+  const view = fixture([{ devices: [local, member], groupEnabled: true }]);
   saveDefaultWorkbench(paired, view.host);
   await view.settle();
-  assert.equal(defaultWorkbench(view.host), member.id);
-  const selection = view.requests.map(request => JSON.parse(request.body)).find(request => request.action === 'select');
-  assert.equal(selection?.deviceId, member.id);
+  assert.equal(defaultWorkbench(view.host), null);
+  assert.equal(saveDefaultWorkbench(member, view.host), false);
+  assert.equal(view.requests.some(row => JSON.parse(row.body).action === 'select'), false);
   view.unmount();
 });
 
-test('removing a member discards its retained workbench and joining again requires a new entry', async () => {
+test('removing an independent pairing discards its retained workbench and reconnecting requires a new entry', async () => {
   const local = { id: 'local', name: '本机', kind: 'local' };
   const remote = { id: 'cloud', name: '服务器', kind: 'computer' };
   const devices = [local, remote];
@@ -279,91 +314,29 @@ const groupDevices = [
   { id: 'ssh-c', name: '项目服务器', kind: 'ssh', hostId: 'host-c', groupMember: true },
 ];
 const groupDirectory = { devices: groupDevices, groupEnabled: true };
-const cloudOrigin = 'http://127.0.0.1:9101';
-const sshOrigin = 'http://127.0.0.1:9102';
-const resourceClick = (hostId, requestId = '1'.repeat(32)) => ({ type: 'benchgo:device-switch:resource', hostId, requestId, resource: { kind: 'projects', resourceId: 'project' } });
-
-function connectFrame(view, origin) {
-  const frame = () => view.nodes().find(node => node.type === 'iframe' && new URL(node.props.src).origin === origin);
-  const messages = [];
-  const child = { postMessage(data) { messages.push(data); } };
-  frame().props.ref({ contentWindow: child });
-  const receive = (data, from = origin, source = child) => view.windowListeners.get('message')({ source, origin: from, data });
-  receive({ type: 'benchgo:device-switch:ready' });
-  receive({ type: 'benchgo:resource:ready' });
-  return { frame, receive, messages };
-}
-
-test('a group workbench waits for the target resource and restores the source on failure', async () => {
-  const view = fixture([groupDirectory, { url: cloudOrigin + '/entry' }, groupDirectory, { url: sshOrigin + '/entry' }, groupDirectory]);
+test('group devices request management without selecting or replacing the workbench', async () => {
+  const view = fixture([groupDirectory, groupDirectory]);
+  let managed;
+  view.document.addEventListener('benchgo:device-manage', event => { managed = event.detail; });
   await view.settle();
-  view.listeners.get('benchgo:device-select')({ detail: { deviceId: 'cloud' } });
+  view.nodes().find(node => node.props.className === 'dsh-device-switch-trigger').props.onClick();
   await view.settle();
-  const source = connectFrame(view, cloudOrigin);
+  view.nodes().find(node => node.props.role === 'menuitem' && textOf(node).includes('项目服务器')).props.onClick();
   await view.settle();
-  const open = resourceClick('host-c');
-  source.receive(open, sshOrigin);
-  source.receive(open, cloudOrigin, {});
-  assert.equal(view.requests.filter(row => JSON.parse(row.body).action === 'select').length, 1);
-
-  source.receive(open);
-  await view.settle();
-  assert.equal(JSON.parse(view.requests.find(row => row.body.includes('ssh-c')).body).deviceId, 'ssh-c');
-  const target = connectFrame(view, sshOrigin);
-  await view.settle();
-  assert.equal(source.frame().props.hidden, true);
-  assert.equal(target.frame().props.hidden, false);
-  const sent = target.messages.find(data => data.type === 'benchgo:resource:open');
-  assert.equal(sent?.requestId, open.requestId);
-  assert.equal(sent.resource.resourceId, 'project');
-  const results = () => source.messages.filter(data => data.type === 'benchgo:device-switch:resource-result');
-  assert.equal(results().length, 0);
-
-  const localRequests = [];
-  view.document.addEventListener('benchgo:device-resource', event => localRequests.push(event.detail));
-  const local = resourceClick('host-a', '2'.repeat(32));
-  source.receive(local);
-  await view.settle();
-  assert.equal(localRequests.length, 0, 'a hidden workbench cannot send another resource selection');
-  const error = { type: 'benchgo:resource:opened', requestId: open.requestId, error: '项目不可用' };
-  target.receive(error, cloudOrigin);
-  assert.equal(results().length, 0);
-  target.receive(error);
-  await view.settle();
-  assert.equal(source.frame().props.hidden, false);
-  assert.equal(target.frame().props.hidden, true);
-  assert.equal(results().at(-1)?.error, '项目不可用');
-
-  source.receive(local);
-  await view.settle();
-  assert.equal(localRequests[0]?.requestId, local.requestId);
-  assert.equal(results().length, 1);
-  view.windowListeners.get('benchgo:device-resource-opened')({ detail: { requestId: local.requestId } });
-  assert.equal(results().at(-1)?.requestId, local.requestId);
-  assert.equal(results().at(-1)?.error, undefined);
+  assert.equal(managed.deviceId, 'ssh-c');
+  assert.equal(managed.hostId, 'host-c');
+  assert.equal(view.nodes().some(node => node.type === 'iframe'), false);
+  assert.equal(view.requests.some(row => JSON.parse(row.body).action === 'select'), false);
+  assert.equal(defaultWorkbench(view.host), null);
   view.unmount();
-  assert.equal(view.timers.size, 0);
 });
 
-test('a resource ticket is discarded if its source leaves the group while opening', async () => {
-  let completeSelection;
-  const pending = new Promise(resolve => { completeSelection = resolve; });
-  const pruned = { devices: groupDevices.filter(device => device.id !== 'cloud'), groupEnabled: true };
-  const view = fixture([groupDirectory, { url: cloudOrigin + '/entry' }, groupDirectory, pending, pruned]);
-  await view.settle();
-  view.listeners.get('benchgo:device-select')({ detail: { deviceId: 'cloud' } });
-  await view.settle();
-  const source = connectFrame(view, cloudOrigin);
-  await view.settle();
-  source.receive(resourceClick('host-c'));
-  await view.settle();
-  view.poll();
-  await view.settle();
-  assert.equal(source.frame(), undefined);
-  completeSelection({ url: sshOrigin + '/entry' });
-  await view.settle();
-  assert.equal(view.nodes().some(node => node.type === 'iframe'), false);
-  view.unmount();
+test('old whole-workbench resource requests from authenticated frames are ignored', () => {
+  const source = {};
+  const url = 'https://paired.test/workbench/';
+  const frames = [{ id: 'paired', url, window: source }];
+  const data = { type: 'benchgo:device-switch:resource', hostId: 'host-c', requestId: '1'.repeat(32), resource: { kind: 'projects', resourceId: 'project' } };
+  assert.equal(deviceSwitchFrameMessage({ source, origin: new URL(url).origin, data }, frames), null);
 });
 
 test('desktop sidebar control requires the initialized parent and keeps ordinary embedded controls local', () => {

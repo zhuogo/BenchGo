@@ -123,6 +123,30 @@ test('an in-flight catalog invalidation cannot confirm a stale native route', as
   assert.equal(calls, 2);
 });
 
+test('an exact lookup checks only its supplier and discards an invalidated selection', async () => {
+  const first = Promise.withResolvers(), started = Promise.withResolvers();
+  const reads = [];
+  let enabled = true;
+  const catalog = fixture({
+    providers: [provider('primary', 'responses'), provider('other', 'responses')],
+    modelCapabilities: async () => enabled ? [] : [{ modelId: 'vendor/Exact-ID', capabilities: ['image-generation'] }],
+    listModels: async id => {
+      reads.push(id);
+      if (id !== 'primary') return [];
+      if (!enabled) return [{ id: 'vendor/Exact-ID' }];
+      started.resolve();
+      return first.promise;
+    },
+  });
+  const pending = catalog.model('codex', encodeRouteModelId('primary', 'vendor/Exact-ID'));
+  await started.promise;
+  enabled = false;
+  catalog.invalidate();
+  first.resolve([{ id: 'vendor/Exact-ID' }]);
+  assert.equal(await pending, undefined);
+  assert.deepEqual(reads, ['primary', 'primary']);
+});
+
 test('failed provider metadata adds a bounded reason without returning native defaults', async () => {
   const catalog = fixture({ providers: [provider('primary', 'responses')], listModels: async () => { throw Error('fixture-secret'); } });
   const value = await catalog.list();

@@ -1,6 +1,6 @@
 import { LlmAdapter } from '@deepseek-ai/dsh-llm';
 import { access, constants } from 'node:fs/promises';
-import { appendPluginRecord } from '@deepseek-ai/dsh-session';
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store';
 import { singleRequestUsage } from './usage.mjs';
 import { decodeRouteModelId } from '../../base/src/picker-catalog.mjs';
 import { supportsNativeImages } from '../../base/src/provider-access.mjs';
@@ -48,7 +48,7 @@ export function mountHarnessAdapter(ctx, commander, { bindOwner } = {}) {
       // Exact metadata includes native reasoning choices and supplier identity.
       const binding = decodeRouteModelId(model);
       if (binding) {
-        const result = (await this.listModels(provider)).find(row => row.id === model);
+        const result = await commander.pickerCatalog.model(provider.slice('commander-'.length), model);
         if (!result) throw new Error('所选供应商或模型已不可用');
         return result;
       }
@@ -111,8 +111,7 @@ export function mountHarnessAdapter(ctx, commander, { bindOwner } = {}) {
         const mustCheckRoute = !existing || modelChanged || options.reasoningEffort !== previousEffort;
         let advancedConfig = existing?.route?.advancedConfig;
         if (mustCheckRoute || imageRefs.length) {
-          const available = await commander.pickerCatalog.models(native, { fresh: mustCheckRoute });
-          const route = available.find(model => model.id === options.model);
+          const route = await commander.pickerCatalog.model(native, options.model);
           if (!route) throw new Error('工具供应商或模型已变更，请重新选择模型');
           if (imageRefs.length && (!supportsNativeImages(native) || !route.inputModalities?.includes('image'))) throw new Error(imageUnsupported);
           if (mustCheckRoute) {

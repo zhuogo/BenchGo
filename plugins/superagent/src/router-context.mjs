@@ -1,10 +1,21 @@
 import { cleanMemoryContext, selectContextMemories } from './memory.mjs';
 
+export function selectRouterMemories(memories, overview, incoming) {
+  const sourceKey = source => JSON.stringify([source?.sessionId || '', source?.messageId || '', source?.eventId || '', source?.taskId || '', source?.callId || '']);
+  const injected = new Set(memories.filter(entry => overview.includes(`[[memory:${entry.id}]]`)).map(entry => sourceKey(entry.source)));
+  return selectContextMemories(memories.filter(entry => entry.document !== 'USER.md' && !overview.includes(`[[memory:${entry.id}]]`)), incoming, { maxEntries: 6, maxCharacters: 4000 }).filter(entry => {
+    const key = sourceKey(entry.source);
+    if (key === '["","","","",""]') return true;
+    if (injected.has(key)) return false;
+    injected.add(key); return true;
+  });
+}
+
 /** The Router refreshes bounded understanding each turn; Worker snapshots remain independent. */
-export function createRouterContext({ store, sessionId }) {
+export function createRouterContext({ store, sessionId, threadId }) {
   return async ({ incoming = '', messages = [] }) => {
     const [context, config] = await Promise.all([
-      store.getContext ? store.getContext() : store.getSessionContext(sessionId),
+      store.getContext ? store.getContext(threadId, { incoming }) : store.getSessionContext(sessionId),
       store.getConfig(),
     ]);
     const modelContext = cleanMemoryContext(context);
@@ -18,14 +29,7 @@ export function createRouterContext({ store, sessionId }) {
       return { name: row.name, content, ...(content.length < raw.length ? { truncated: true } : {}) };
     });
     const overview = documents.find(row => row.name === 'MEMORY.md')?.content || '';
-    const sourceKey = source => JSON.stringify([source?.sessionId || '', source?.messageId || '', source?.eventId || '', source?.taskId || '', source?.callId || '']);
-    const injected = new Set(memories.filter(entry => overview.includes(`[[memory:${entry.id}]]`)).map(entry => sourceKey(entry.source)));
-    const selected = selectContextMemories(memories.filter(entry => entry.document !== 'USER.md' && !overview.includes(`[[memory:${entry.id}]]`)), incoming, { maxEntries: 6, maxCharacters: 4000 }).filter(entry => {
-      const key = sourceKey(entry.source);
-      if (key === '["","","","",""]') return true;
-      if (injected.has(key)) return false;
-      injected.add(key); return true;
-    });
+    const selected = context.memoriesSelected ? memories : selectRouterMemories(memories, overview, incoming);
     let proactiveContext = {};
     if (config.capabilities?.proactive === true && typeof incoming === 'string' && incoming.trim() && messages.some(message => message.source?.kind === 'user') && store.ideas?.list) {
       const ideas = (await store.ideas.list({ status: 'pending', limit: 20 })).filter(idea => idea.status === 'pending');
@@ -40,18 +44,22 @@ export function createRouterContext({ store, sessionId }) {
         };
       }
     }
+    const bot = context.bot;
+    const pet = bot ? bot.pet : config.pet;
     return JSON.stringify({
-      assistantName: config.name ?? '',
-      assistantPet: config.pet ? {
-        kind: config.pet.kind, assetId: config.pet.assetId,
-        expression: config.pet.expression, decorations: config.pet.decorations,
-        palette: config.pet.palette,
-        availableExpressions: Object.keys(config.pet.expressions || {}),
+      assistantName: bot?.name ?? config.name ?? '',
+      ...(bot ? { botId: bot.id, botOnboarding: bot.onboarding } : {}),
+      assistantPet: pet ? {
+        kind: pet.kind, assetId: pet.assetId,
+        expression: pet.expression, decorations: pet.decorations,
+        palette: pet.palette,
+        availableExpressions: Object.keys(pet.expressions || {}),
       } : { kind: 'default' },
       notificationReply: messages.findLast(message => message.source?.kind === 'user' && message.source.replyContext)?.source.replyContext ?? null,
       documents,
       documentCatalog: profile.map(row => ({ name: row.name })),
       memories: selected,
+      ...(context.sharedProfile?.online === false ? { sharedProfileUnavailable: context.sharedProfile.error.message } : {}),
       ...proactiveContext,
     });
   };

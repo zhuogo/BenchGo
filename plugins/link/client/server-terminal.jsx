@@ -4,7 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import terminalCss from '@xterm/xterm/css/xterm.css';
 import { DeviceLoading } from './device-loading.jsx';
 
-export function ServerTerminal({ runtime, device, allowResize, onReconnect }) {
+export function ServerTerminal({ runtime, device, allowResize, onReconnect, connectingLabel = '正在连接 SSH…' }) {
   const pane = useRef(null);
   const [title, setTitle] = useState('');
   const [failure, setFailure] = useState(null);
@@ -44,6 +44,9 @@ export function ServerTerminal({ runtime, device, allowResize, onReconnect }) {
       terminal.loadAddon(fit);
       terminal.open(pane.current);
       terminal.focus();
+      const send = (action, input) => {
+        writes = writes.then(() => !disposed && !finished && runtime.call(action, target(input))).catch(fail);
+      };
       let size;
       const resize = () => {
         fit.fit();
@@ -51,14 +54,12 @@ export function ServerTerminal({ runtime, device, allowResize, onReconnect }) {
         const next = `${cols}x${rows}`;
         if (!allowResize || next === size || !cols || !rows) return;
         size = next;
-        void runtime.call('serverTerminalResize', target({ cols, rows })).catch(fail);
+        send('serverTerminalResize', { cols, rows });
       };
       resize();
       observer = new ResizeObserver(resize);
       observer.observe(pane.current);
-      subscription = terminal.onData(data => {
-        writes = writes.then(() => !disposed && !finished && runtime.call('serverTerminalWrite', target({ data }))).catch(fail);
-      });
+      subscription = terminal.onData(data => send('serverTerminalWrite', { data }));
       let offset = 0;
       const poll = async () => {
         const update = await runtime.call('serverTerminalRead', target({ offset }));
@@ -87,7 +88,7 @@ export function ServerTerminal({ runtime, device, allowResize, onReconnect }) {
   return <>
     <style>{terminalCss}</style>
     {title && <p className="dc-note">{title}</p>}
-    {!title && !failure && <DeviceLoading label="正在连接 SSH…" />}
+    {!title && !failure && <DeviceLoading label={connectingLabel} />}
     <div className="dc-terminal-screen" ref={pane} hidden={!title} />
     {failure && <p className="dc-error" role="alert">{failure.message}</p>}
     {closed && <div className="dc-actions">

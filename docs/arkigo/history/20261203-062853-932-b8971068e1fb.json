@@ -1,0 +1,18 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T06:28:53.932Z",
+  "by": "codex",
+  "reason": "记录用户确认的总助手控件和看板布局修复",
+  "base": "516991914d74",
+  "result": "b8971068e1fb",
+  "changes": [
+    {
+      "op": "add",
+      "id": "assistant.control-layout"
+    },
+    {
+      "op": "add",
+      "id": "assistant.control-layout-check"
+    }
+  ]
+}

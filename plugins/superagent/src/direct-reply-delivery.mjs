@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { authorizeAssessment } from './assessment-policy.mjs';
 import { sendSourceDelivery, deliveryLease } from './source-delivery.mjs';
-import { channelSourceAllowed } from './channel-policy.mjs';
+import { channelSourceAllowed, sourceConnectionPolicy } from './channel-policy.mjs';
 import { isDeepStrictEqual } from 'node:util';
 
 /** Durable human-facing answers share channel transports, never invent Tasks. */
@@ -24,20 +24,20 @@ export function createDirectReplyDelivery({ database, readPolicy, getAdapter, si
       const routerReply = row.kind === 'router';
       const ownerReply = row.kind === 'owner';
       const target = ownerReply || routerReply ? row.source : trigger?.source;
-      const connection = policy.connections?.[target?.channel];
+      const { row: connection, config } = sourceConnectionPolicy(policy, target);
       const currentRouterReply = !routerReply || database.routerReplyCurrent(row);
       const permission = routerReply ? { allowed: currentRouterReply
-        && channelSourceAllowed(target.channel === 'feishu' ? policy.connection : connection?.config, target, connection) } : ownerReply ? { allowed: trigger?.actor.id === 'desktop-owner' && trigger.actor.kind === 'human'
+        && channelSourceAllowed(config, target, connection) } : ownerReply ? { allowed: trigger?.actor.id === 'desktop-owner' && trigger.actor.kind === 'human'
         && trigger.source.channel === 'desktop' && trigger.source.kind === 'channel-owner-reply' && trigger.content === row.text
         && isDeepStrictEqual(trigger.source.deliveryTarget, target)
-        && channelSourceAllowed(target.channel === 'feishu' ? policy.connection : connection?.config, target, connection) }
+        && channelSourceAllowed(config, target, connection) }
         : trigger && authorizeAssessment({ policy, candidate: { gate: row.gate }, trigger, decision: { outcome: row.kind } });
       if (!trigger || trigger.threadId !== row.threadId || !permission?.allowed) {
         database.finishDirectReply(row.id, { owner, suppressed: true,
           error: routerReply && row.gate.relatedSignals && !currentRouterReply ? 'router-result-batch-superseded' : '来源或授权已变更' });
         continue;
       }
-      const adapter = getAdapter(target.channel);
+      const adapter = getAdapter(target.channel, target.connectionId);
       if (!adapter?.send) {
         database.finishDirectReply(row.id, { owner, error: '来源交付服务不可用', retryMs: 30000 });
         continue;

@@ -1,0 +1,14 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T06:45:38.835Z",
+  "by": "codex",
+  "reason": "明确项目会话首发的模型校验范围",
+  "base": "841f37445f5e",
+  "result": "0415a79d816f",
+  "changes": [
+    {
+      "op": "add",
+      "id": "models.select.first-send-check"
+    }
+  ]
+}

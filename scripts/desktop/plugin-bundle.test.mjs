@@ -183,7 +183,7 @@ test('source-only releases never register shell-static browser peers as Host sha
   const { root, put } = fixture(t);
   put('plugin/package.json', { name: 'benchgo-plugin', version: '0.1.0', files: ['src', 'lib', 'cordis.patch.yml'],
     dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web', inject: ['@deepseek-ai/dsh-client-ui-slots'] } },
-    peerDependencies: { '@deepseek-ai/dsh-client-ui-primitives': '^0.2.2-rc.5', '@deepseek-ai/dsh-client-ui-slots': '^0.2.2-rc.5' } });
+    peerDependencies: { '@deepseek-ai/dsh-client-ui-primitives': '^0.3.0-rc.1', '@deepseek-ai/dsh-client-ui-slots': '^0.3.0-rc.1' } });
   put('plugin/assets/icon.svg', '<svg/>');
   for (const file of ['src/plugin.mjs', 'lib/modules/harness/src/plugin.mjs', 'lib/modules/superagent/src/plugin.mjs', 'lib/modules/harness/src/runtime.mjs', 'lib/modules/harness/src/mcp.mjs', 'lib/modules/superagent/src/service.mjs', 'lib/client.js', 'lib/link.mjs', 'lib/link-web/index.html', 'lib/relay/run-relay-server.cjs', 'lib/relay/ip-certificate.mjs', 'lib/relay/relay.example.json', 'lib/modules/media/src/plugin.mjs', 'lib/modules/interactive/src/prompt.mjs', 'lib/modules/efficiency/src/plugin.mjs', 'lib/modules/workbench/src/plugin.mjs', 'lib/modules/workbench/lib/ssh-host.mjs', 'cordis.patch.yml']) put(`plugin/${file}`, 'fixture');
   const staged = stagePluginBundle({ plugin: join(root, 'plugin'), output: join(root, 'seed') });
@@ -352,6 +352,42 @@ function enrollmentFixture(t) {
 }
 
 const enrollmentOptions = { skip: !existsSync(officialBoot) };
+
+test('only a new desktop profile defaults to browser use, persistent terminal and supported computer use', enrollmentOptions, async t => {
+  const terminal = '@deepseek-ai/dsh-experimental-terminal-bundle';
+  const computer = '@deepseek-ai/dsh-cua-bundle';
+  const readManifest = profile => JSON.parse(readFileSync(join(profile, 'package.json'), 'utf8'));
+  const fresh = enrollmentFixture(t);
+  await initializePluginProfile(fresh.options);
+  const { profile } = fresh.options;
+  const manifest = readManifest(profile);
+  assert.equal(manifest.dsh.profile.bundles.filter(name => name === terminal).length, 1);
+  assert.equal(manifest.dsh.profile.bundles.includes(computer), ['win32', 'darwin'].includes(process.platform));
+  const patchPath = join(profile, 'cordis.patch.yml');
+  const [browser] = JSON.parse(readFileSync(patchPath, 'utf8'));
+  assert.equal(browser.id, 'browser-use-playwright-mcp');
+  assert.equal(browser.disabled, false);
+
+  manifest.dsh.profile.bundles = manifest.dsh.profile.bundles.filter(name => name !== terminal && name !== computer);
+  writeFileSync(join(profile, 'package.json'), JSON.stringify(manifest));
+  const disabled = JSON.stringify([{ ...browser, disabled: true }]);
+  writeFileSync(patchPath, disabled);
+  await initializePluginProfile(fresh.options);
+  assert.deepEqual(readManifest(profile).dsh.profile.bundles, manifest.dsh.profile.bundles);
+  assert.equal(readFileSync(patchPath, 'utf8'), disabled);
+
+  seedFixture(fresh.put, 'seed', '0.1.1');
+  const upgraded = await initializePluginProfile(fresh.options);
+  assert(!readManifest(profile).dsh.profile.bundles.some(name => name === terminal || name === computer));
+  assert.equal(upgraded.version, '0.1.1');
+  assert.equal(readFileSync(patchPath, 'utf8'), disabled);
+
+  const existing = enrollmentFixture(t);
+  existing.put('profile/package.json', { private: true, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base'] } } });
+  await initializePluginProfile(existing.options);
+  assert(!readManifest(existing.options.profile).dsh.profile.bundles.some(name => name === terminal || name === computer));
+  assert(!existsSync(join(existing.options.profile, 'cordis.patch.yml')));
+});
 
 test('desktop first enables the shipped Office bundle on install or upgrade and preserves opt-out', enrollmentOptions, async t => {
   const bundle = '@deepseek-ai/dsh-office-frame-forwarding-bundle';

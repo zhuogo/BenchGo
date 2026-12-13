@@ -1,0 +1,51 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-08T13:40:57.533Z",
+  "by": "codex",
+  "reason": "复核 Windows 独立预览切页耗时及回归验收",
+  "base": "e47027a1d676",
+  "result": "87071c502563",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.base.sidebar.navigation-check",
+      "fields": [
+        "verification.checkedAt",
+        "verification.evidence",
+        "verification.note"
+      ],
+      "before": {
+        "id": "workbench.base.sidebar.navigation-check",
+        "type": "acceptance",
+        "title": "核对顶层导航选中、响应和侧栏边距",
+        "summary": "在 Windows 普通和窄窗验证活动栏、切页和侧栏边界。",
+        "parent": "workbench.base.sidebar",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "then": [
+            "仅当前顶层页面选中，扩展子页和快速切换保持一致，保留悬停与键盘焦点反馈。",
+            "记录三页首次及重复进入的反馈与内容可操作耗时。",
+            "搜索、分隔线、标题和含右侧动作的 Bot 行共用左右内边距，保留子级缩进和动作命中区。"
+          ],
+          "when": "切换扩展、定时服务、设备中心和工作台，或调整窗口宽度。"
+        },
+        "verification": {
+          "checkedAt": "2026-12-08T12:02:13.903Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "artifacts/dsh-a4/report.md"
+            },
+            {
+              "kind": "file",
+              "ref": "artifacts/dsh-a4/sidebar-comparison.png"
+            }
+          ],
+          "note": "Windows 隔离实例在 1140 和 650 CSS px 下验证。旧版定时服务切设备中心 8/8 双选，新版 8/8 仅当前项。反向、扩展子页、返回、快速连点、悬停和键盘焦点均通过。双设备样本中搜索左右 8/44 px 改为 6/6 px，与分隔线、标题和 Bot 行一致，右侧动作边缘命中且无滚动条占位。记录三页首次与重复测量，1140 px 设备中心及重复进入仍有延迟。",
+          "status": "passed"
+        }
+      }
+    }
+  ]
+}

@@ -40,7 +40,7 @@ async function fixture() {
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' }, plugins: [{ name: 'official-files-primitives-source', setup(build) {
       // Isolated checkouts may lack generated official lib/. Exercise the same
       // upstream components directly, without substituting or modifying them.
-      build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'files-primitives', namespace: 'official-source' }));
+      build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?$/ }, () => ({ path: 'files-primitives', namespace: 'official-source' }));
       build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `
         export { Tooltip } from './deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx';
         export { Modal } from './deepseek-harness/packages/client/ui-primitives/src/client/Modal.tsx';
@@ -50,6 +50,28 @@ async function fixture() {
     } }, sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font:13px/1.5 Arial,sans-serif}.ba-root{height:100dvh!important;min-width:0!important}.ba-studio-body{box-sizing:border-box;height:100%;max-width:1100px;margin:auto!important}[data-theme=dark]{--dsw-alias-bg-base:#19191b;--dsw-alias-label-primary:#ededee;--dsw-alias-label-secondary:#a3a3a8;--ba-muted:#a3a3a8;--ba-line:#ffffff24;--ba-hover:#ffffff0c;--ba-surface:#ffffff08;color-scheme:dark;background:#19191b;color:#ededee}</style></head><body><div id="root"></div><script>${bundle.outputFiles[0].text.replaceAll('</script', '<\\/script')}</script></body></html>`;
 }
+
+test('file search text clears the inset icon on desktop and mobile', { skip: !executablePath && 'Chromium/Edge is required' }, async () => {
+  const browser = await chromium.launch({ headless: true, executablePath });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(await fixture());
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const target of ['artifacts', 'system']) {
+        await page.evaluate(target => window.renderScenario(target, 'data'), target);
+        const name = target === 'artifacts' ? '筛选已加载文件' : '筛选当前目录文件';
+        const field = page.getByRole('searchbox', { name, exact: true });
+        const gap = await field.evaluate(input => {
+          const icon = input.parentElement.querySelector('.cmd-ui-icon');
+          const style = getComputedStyle(input);
+          return input.getBoundingClientRect().left + input.clientLeft + parseFloat(style.paddingLeft) - icon.getBoundingClientRect().right;
+        });
+        assert.ok(gap >= 6, `${name} at ${width}px has a ${gap}px gap`);
+      }
+    }
+  } finally { await browser.close(); }
+});
 
 test('file lists preserve filters, scroll and focus through previews, directory navigation and refresh failures', { skip: !executablePath && 'Chromium/Edge is required' }, async () => {
   const browser = await chromium.launch({ headless: true, executablePath });

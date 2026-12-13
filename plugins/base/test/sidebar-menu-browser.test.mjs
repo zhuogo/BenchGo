@@ -36,28 +36,29 @@ test('conversation menu follows its actual trigger across scrolling, layout chan
     window.scenario('data');
     createRoot(document.getElementById('root')).render(<><style>{tokens}{themeBase}{surfaces}{hostCss}</style><aside className="cmd-shell-sidebar" style={{display:'flex',flexDirection:'column',width:280,height:'100vh'}}><Projects host={host} open={()=>{}} newSession={()=>{}} renderSlot={()=>null}/></aside><main>工作台内容</main></>);
   ` }, bundle: true, write: false, outdir: join(root, 'artifacts/unused-sidebar-menu'), format: 'iife', jsx: 'automatic',
-    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')) },
+    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')),
+      '@deepseek-ai/dsh-util-workspace-path': join(root, 'deepseek-harness/packages/util/workspace-path/src/index.ts') },
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' },
     plugins: [{ name: 'sidebar-fixture', setup(build) {
-      build.onLoad({ filter: /benchgo[\\/]client[\\/]index\.jsx$/ }, async ({ path }) => {
+      build.onLoad({ filter: /[\\/]plugins[\\/]base[\\/]client[\\/]index\.jsx$/ }, async ({ path }) => {
         // Mount the real sidebar without loading unrelated application entry points.
-        const keep = ['shared/client/ui/index', 'shared/client/ui/tooltip', 'sidebar-state.mjs', 'resource-navigation.jsx', 'resource-state.mjs', "from 'react'", 'icons.json', 'dsh-client-ui-primitives', 'iconsax.jsx', 'modules.mjs', 'session-info.mjs'];
+        const keep = ['workbench-sidebar.jsx', 'workbench-destination.mjs', 'workbench-rail-tooltip.jsx', 'shared/client/ui/index', 'shared/client/ui/tooltip', 'shared/client/ui/confirmation', 'sidebar-state.mjs', 'resource-navigation.jsx', 'resource-state.mjs', 'session-device-picker.jsx', "from 'react'", 'icons.json', 'dsh-client-ui-primitives', 'iconsax.jsx', 'modules.mjs', 'session-info.mjs', 'session-status.mjs', 'perf-trace.mjs'];
         const source = (await readFile(path, 'utf8')).split('\n').filter(line => !line.startsWith('import ') || keep.some(value => line.includes(value))).join('\n');
-        return { loader: 'jsx', resolveDir: dirname(path), contents: source + '\nexport {Projects}; export function setFixtureState(value){update(value);}' };
+        return { loader: 'jsx', resolveDir: dirname(path), contents: source + '\nconst ASSISTANT_PANEL = "benchgo-assistant"; export {Projects}; export function setFixtureState(value){update(value);}' };
       });
-      build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
+      build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
       build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `
         export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx';
         export {Modal} from './deepseek-harness/packages/client/ui-primitives/src/client/Modal.tsx';
         export {Menu} from './deepseek-harness/packages/client/ui-primitives/src/client/Menu.tsx';
-        export {FishLogo} from './deepseek-harness/packages/client/ui-primitives/src/client/FishLogo.tsx';
+        export {FishLogo, FISH_LOGO_PATH, FISH_LOGO_VIEWBOX} from './deepseek-harness/packages/client/ui-primitives/src/client/FishLogo.tsx';
         export {LinkIconMedium} from './deepseek-harness/packages/client/ui-primitives/src/client/LinkIcon.tsx';
         export * from './deepseek-harness/packages/client/ui-primitives/src/client/icons/index.tsx';
       ` }));
     } }, sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const browser = await chromium.launch({ headless: true, executablePath });
-  const screenshots = join(root, 'artifacts/sidebar-menu-fix');
+  const screenshots = process.env.BENCHGO_SIDEBAR_SCREENSHOTS || join(root, 'artifacts/sidebar-menu-fix');
   await mkdir(screenshots, { recursive: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 }, reducedMotion: 'reduce' });
@@ -68,7 +69,7 @@ test('conversation menu follows its actual trigger across scrolling, layout chan
     await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith('.js')).text });
     const trigger = index => page.getByRole('button', { name: '对话操作：测试对话 ' + index, exact: true });
     const menu = page.locator('.cmd-actions-popover');
-    await trigger(0).waitFor();
+    await trigger(0).waitFor().catch(error => { throw new Error(errors.join(' | ') || error.message, { cause: error }); });
     assert.equal(await page.locator('.cmd-session').count(),40,'ordinary branches stay visible while both subagent rows are hidden');
     assert.equal(await page.getByText(/隐藏子代理/).count(),0);
     const aligned = async index => {
@@ -81,7 +82,7 @@ test('conversation menu follows its actual trigger across scrolling, layout chan
     };
     await trigger(8).click(); await aligned(8);
     const beforeScroll = await menu.boundingBox();
-    await page.locator('.cmd-sidebar-content').evaluate(element => { element.scrollTop += 80; });
+    await page.locator('.cmd-sidebar-section-body:has(.cmd-session)').evaluate(element => { element.scrollTop += 80; });
     await aligned(8);
     const afterScroll = await menu.boundingBox();
     assert.ok(Math.abs(beforeScroll.y - afterScroll.y - 80) < 1, 'scrolling moves both trigger and menu');
@@ -96,8 +97,7 @@ test('conversation menu follows its actual trigger across scrolling, layout chan
     assert.equal(await trigger(5).getAttribute('aria-expanded'), 'false');
     assert.equal(await trigger(6).getAttribute('aria-expanded'), 'true');
     await page.keyboard.press('Escape');
-    await page.getByRole('button',{name:'搜索对话',exact:true}).click();
-    const search=page.getByRole('textbox',{name:'搜索对话内容',exact:true});
+    const search=page.getByRole('textbox',{name:'搜索 BOT、项目和对话',exact:true});
     await search.fill('隐藏子代理');
     await page.waitForFunction(()=>!document.querySelector('.cmd-session-row'));
     await search.fill('测试对话 0');
@@ -117,21 +117,24 @@ test('conversation menu follows its actual trigger across scrolling, layout chan
     await page.evaluate(()=>document.body.removeAttribute('data-ds-dark-theme'));
     await page.setViewportSize({ width: 1200, height: 900 });
     await page.keyboard.press('Escape');
-    await page.locator('.cmd-sidebar-content').evaluate(element=>{
+    await page.locator('.cmd-sidebar-section-body:has(.cmd-session)').evaluate(element=>{
       const row=element.querySelector('button[aria-label="对话操作：测试对话 18"]');
       element.scrollTop+=row.getBoundingClientRect().bottom-element.getBoundingClientRect().bottom+20;
     });
-    await trigger(18).click();
+    await trigger(38).click();
     await page.waitForFunction(()=>{
-      const a=document.querySelector('button[aria-label="对话操作：测试对话 18"]').getBoundingClientRect(),b=document.querySelector('.cmd-actions-popover')?.getBoundingClientRect();
-      return b&&Math.abs(b.left-a.right-4)<1&&Math.abs(b.bottom-a.bottom)<1&&b.top>=12;
+      const a=document.querySelector('button[aria-label="对话操作：测试对话 38"]').getBoundingClientRect(),b=document.querySelector('.cmd-actions-popover')?.getBoundingClientRect();
+      return b&&Math.abs(b.left-a.right-4)<1&&(Math.abs(b.top-a.top)<1||Math.abs(b.bottom-a.bottom)<1)&&b.top>=12&&b.bottom<=innerHeight-12;
+    }).catch(async error => {
+      const boxes = await page.evaluate(() => ['.cmd-sidebar-recent .cmd-sidebar-section-body', 'button[aria-label="对话操作：测试对话 38"]', '.cmd-actions-popover'].map(selector => document.querySelector(selector)?.getBoundingClientRect().toJSON()));
+      throw new Error(JSON.stringify(boxes), { cause: error });
     });
     await page.screenshot({ path: join(screenshots, 'conversation-bottom-row.png') });
     await page.keyboard.press('Escape');
     await trigger(5).click(); await aligned(5);
-    await page.locator('#cmd-recent-section').evaluate(element => element.setAttribute('inert', ''));
+    await page.locator('.cmd-sidebar-section-body:has(.cmd-session)').evaluate(element => element.setAttribute('inert', ''));
     await menu.waitFor({ state: 'detached' });
-    await page.locator('#cmd-recent-section').evaluate(element => element.removeAttribute('inert'));
+    await page.locator('.cmd-sidebar-section-body:has(.cmd-session)').evaluate(element => element.removeAttribute('inert'));
     for (const mode of ['loading', 'error', 'empty']) {
       await page.evaluate(mode => window.scenario(mode), mode);
       await page.waitForFunction(() => !document.querySelector('.cmd-session-row'));

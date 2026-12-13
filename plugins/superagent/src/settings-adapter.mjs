@@ -4,15 +4,15 @@ import { ASSISTANT_BLOCKED_PATHS, ASSISTANT_CONFIG_SCHEMA, LEARNING_CONFIG_SCHEM
 export function createAssistantSettingsAdapter(store, { applyConfig } = {}) {
   const read = async namespace => {
     if (namespace === 'superagent') return store.configurationSnapshot();
-    if (namespace === 'superagent-learning') return store.memory.learningSettingsSnapshot();
-    throw new Error('未知总助手设置');
+    if (namespace === 'superagent-learning') return store.groupProfile.learningSettings();
+    throw new Error('未知协作设置');
   };
   return {
     id: 'superagent',
     async schema() { return [
-      { namespace: 'superagent', title: '总助手', schema: structuredClone(ASSISTANT_CONFIG_SCHEMA), risk: 'ordinary', impact: '后续路由/模型请求读取新配置；已分派 Worker 保留冻结模型及原授权', sensitivePaths: [], applies: applyConfig ? 'live' : 'reload', pathPolicies: [
+      { namespace: 'superagent', title: '协作', schema: structuredClone(ASSISTANT_CONFIG_SCHEMA), risk: 'ordinary', impact: '后续路由/模型请求读取新配置；已分派 Worker 保留冻结模型及原授权', sensitivePaths: [], applies: applyConfig ? 'live' : 'reload', pathPolicies: [
         ...ASSISTANT_BLOCKED_PATHS.map(path => ({ path, risk: 'blocked', impact: '形象含本地素材、预览与历史，须通过现有宠物预览和应用入口修改' })),
-        { path: ['capabilities'], risk: 'confirm', impact: '改变总助手主动能力范围' },
+        { path: ['capabilities'], risk: 'confirm', impact: '改变协作主动能力范围' },
       ] },
       { namespace: 'superagent-learning', title: '长期记忆学习规则', description: 'USER.md“不要学习”正文的排除项始终生效，通用设置只修改其结构化规则。', schema: structuredClone(LEARNING_CONFIG_SCHEMA), risk: 'confirm', impact: '即时影响后续学习与隐私过滤；不会恢复遗忘内容', sensitivePaths: [], applies: 'live' },
     ]; },
@@ -37,9 +37,9 @@ export function createAssistantSettingsAdapter(store, { applyConfig } = {}) {
       let application = { state: 'applied' };
       if (namespace === 'superagent') {
         if (applyConfig) { const result = await applyConfig({ ops, expected, signal }); application = result?.application ?? application; }
-        else { await store.updateConfig({}, { settingsOps: ops, expected, signal }); application = { state: 'reload-required', reason: '当前未接入总助手运行时配置应用接缝' }; }
-      } else if (namespace === 'superagent-learning') await store.memory.configureLearning({}, { ops, expected, signal });
-      else throw new Error('未知总助手设置');
+        else { await store.updateConfig({}, { settingsOps: ops, expected, signal }); application = { state: 'reload-required', reason: '配置保存后需重新加载协作服务' }; }
+      } else if (namespace === 'superagent-learning') await store.groupProfile.configureLearning({}, { ops, expected, signal });
+      else throw new Error('未知协作设置');
       return { ...await read(namespace), application };
     },
     subscribe(listener) {

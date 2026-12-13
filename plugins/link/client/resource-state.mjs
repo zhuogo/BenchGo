@@ -66,7 +66,29 @@ export async function deviceRequest(action, args = {}, signal) {
   const paired = globalThis.__DSH_LINK_RESOURCES__ === true || globalThis.__DSH_LINK_GROUP_RESOURCES__ === true;
   const url = paired ? new URL('api/group-resources', document.baseURI) : new URL('/api/commander-devices', location.origin);
   const response = await fetch(url, { method:'POST', credentials:'same-origin', headers:{'content-type':'application/json'}, body:JSON.stringify({action,...args,parentOrigin:location.origin}), signal });
-  const value = await readJsonResponse(response,url);
+  const value = await readJsonResponse(response,url).catch(error => {
+    if (error.serverCode) error.code = error.serverCode;
+    throw error;
+  });
   if(value.error)throw Object.assign(Error(typeof value.error==='string'?value.error:value.error.message || '设备资源读取失败'),{code:value.error?.code||value.code,status:value.status});
   return value;
+}
+
+export async function readExecutionResource(execution, { before, signal } = {}) {
+  const { deviceId, hostId, authorizationId, ownerHostId, taskId, executionId, runId, sessionId, nativeWorker, groupHostGeneration } = execution;
+  const groupWorker = groupHostGeneration !== undefined;
+  const binding = groupWorker ? { groupHostGeneration, runId } : { deviceId, authorizationId, ownerHostId, executionId };
+  const value = await deviceRequest('executionSession', { ...binding, hostId, taskId,
+    sessionId, native: nativeWorker === true, ...(before === undefined ? {} : { before }) }, signal);
+  if (value.hostId !== hostId || value.sessionId !== sessionId || !Array.isArray(value.messages)
+    || groupWorker && (value.taskId !== taskId || value.runId !== runId)) throw new Error('执行设备返回了不匹配的会话记录');
+  return value;
+}
+
+export async function callGroupResource(device, command, signal) {
+  const result = await deviceRequest('groupResource', { deviceId: device.id, expectedHostId: device.hostId,
+    expectedAuthorizationId: device.authorizationId, command }, signal);
+  if (result.hostId !== device.hostId || result.authorizationId !== device.authorizationId)
+    throw new Error('资源返回的设备身份或授权已变化');
+  return result.value;
 }

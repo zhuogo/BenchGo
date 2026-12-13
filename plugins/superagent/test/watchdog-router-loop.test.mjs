@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -14,7 +15,7 @@ const requireHarness = createRequire(new URL('../../../deepseek-harness/packages
 const load = name => import(pathToFileURL(requireHarness.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
 const { default: LlmRuntime, LlmAdapter } = await load('@deepseek-ai/dsh-llm');
-const modules = await Promise.all(['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(load));
+const modules = await Promise.all(['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(load));
 const loadPackage = (directory, name) => import(pathToFileURL(createRequire(new URL(`../../../deepseek-harness/packages/${directory}/package.json`, import.meta.url)).resolve(name)).href);
 const { default: Compaction } = await loadPackage('compaction/compaction-basic', '@deepseek-ai/dsh-compaction-basic');
 const { default: TokenMeter } = await loadPackage('llm/token-meter', '@deepseek-ai/dsh-token-meter');
@@ -28,7 +29,8 @@ async function fixture(t, script) {
   const directory = await mkdtemp(join(tmpdir(), 'benchgo-watchdog-router-')), store = await createAssistantStore({ dataDirectory: directory });
   await store.updateConfig({ models: [{ providerId: 'test', modelId: 'router' }] });
   const ctx = new Context(); await ctx.plugin(LlmRuntime);
-  for (let i = 0; i < modules.length; i++) await ctx.plugin(modules[i].default, i === modules.length - 1 ? { agents: [] } : i === 2 ? { personaPrefix: 'Agent {{model}}' } : undefined);
+  await ctx.plugin(SessionDataProvider);
+  for (let i = 0; i < modules.length; i++) await ctx.plugin(modules[i].default, i === 2 ? { personaPrefix: 'Agent {{model}}' } : undefined);
   await ctx.plugin(TokenMeter); await ctx.plugin(NativeToolRegistry); await installRoleHost(ctx);
   ctx.provide('sessionQuery', { listSessions: async () => ctx.sessions.list().map(session => ({ header: session.header })),
     readSession: async id => ({ events: ctx.sessions.get(id).snapshotEvents() }) });

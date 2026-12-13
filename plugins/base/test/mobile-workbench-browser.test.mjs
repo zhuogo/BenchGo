@@ -37,7 +37,7 @@ test('mobile shell keeps one reachable drawer and restores taps and scrolling ac
         const [activePanelId, selectPanel] = useState(null);
         const mobileNavigation = useSyncExternalStore(subscribeMobileLayout, mobileLayoutSnapshot);
         const usePanelInfo = select => select({activePanelId});
-        const renderSlot = (name, props) => {
+        const renderSlot = (name, props, { entryKey } = {}) => {
           if (name === 'shell.overlay') return <MobileWorkbench ctx={ctx}/>;
           if (name === 'sidebar') return <SidebarRoot {...props} usePanels={nothing} useEntryPins={nothing} useEntryActions={()=>false}
             useRemoteAccess={()=>true} useShortcuts={nothing} usePanelInfo={usePanelInfo} t={t} toggleSidebar={layout.actions.toggleSidebar}
@@ -46,24 +46,25 @@ test('mobile shell keeps one reachable drawer and restores taps and scrolling ac
                 <button className="dsh-device-launcher">连接</button><button className="dsh-device-launcher-target">设备中心</button>
                 <div className="dsh-device-switch"><button>切换设备</button></div><button>新聊天</button>
               </nav>
-              <div className="cmd-sidebar-content"><button className="ba-card" onClick={()=>selectPanel('assistant')}>SuperAgent</button>
+              <div className="cmd-sidebar-content"><button className="ba-card" onClick={()=>selectPanel('benchgo-assistant')}>SuperAgent</button>
               <button className="cmd-session" onClick={()=>selectPanel(null)}>普通对话</button></div></section>}/>;
           if (name === 'main') return <div className="fixture-main">
-            {!activePanelId && <ConversationHeader useSession={absent} useConversation={absent} renderSlot={()=> <Leading/>}/>}
-            <section key={activePanelId ?? 'chat'} data-conversation-scroll=""><h1>{activePanelId ? 'SuperAgent 聊天' : '普通对话聊天'}</h1>
+            {entryKey === 'conversation' && <ConversationHeader useSession={absent} useConversation={absent} renderSlot={()=> <Leading/>}/>}
+            <section key={entryKey} data-conversation-scroll=""><h1>{entryKey === 'benchgo-assistant' ? 'SuperAgent 聊天' : '普通对话聊天'}</h1>
               <button onClick={event=>{event.currentTarget.textContent='已点按'}}>点按正文</button>
               {Array.from({length:50},(_,i)=><p key={i}>消息 {i+1}</p>)}</section></div>;
           return null;
         };
         return <><style>{tokens}{theme}{styles}</style><AppFrame mobileNavigation={mobileNavigation} useStore={useStore} useSessions={select=>select({byId:{}})}
-          usePanelInfo={usePanelInfo} useFoldedLandscape={()=>false} actions={layout.actions} renderSlot={renderSlot} t={t}/></>;
+          usePanelInfo={usePanelInfo} useSidebarOccupied={select=>select(true)} useFoldedLandscape={()=>false} actions={layout.actions} renderSlot={renderSlot} t={t}/></>;
       }
       createRoot(document.getElementById('root')).render(<Fixture/>);
     ` },
     bundle: true, write: false, format: 'iife', outdir: join(root, 'artifacts/unused-mobile-workbench'), jsx: 'automatic',
     alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')),
       '@deepseek-ai/dsh-client-store': join(root, 'deepseek-harness/packages/client/store/src/index.ts'),
-      '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
+      '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
+      '@deepseek-ai/dsh-client-ui-primitives/client': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' },
     plugins: [shellUi()],

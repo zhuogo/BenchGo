@@ -39,15 +39,15 @@
   .cmd-shell-sidebar [class*="logoRow"] { display: none; }
   .cmd-shell-sidebar [class*="topStrip"] { display: none !important; }
   .cmd-shell-sidebar [class*="railMark"] { display: none !important; }
-  .cmd-shell-sidebar .cmd-sidebar-nav :is(.dsh-device-launcher, .dsh-device-launcher-target, .dsh-device-switch) {
+  html:not([data-windows-titlebar]) .cmd-shell-sidebar .cmd-sidebar-devices,
+  html:not([data-windows-titlebar]) .cmd-shell-sidebar .cmd-sidebar-nav :is(.dsh-device-launcher, .dsh-device-launcher-target, .dsh-device-switch) {
     display: none;
   }
   .cmd-shell-sidebar .cmd-session, .cmd-shell-sidebar [class*="panelRow"],
   .cmd-shell-sidebar .cmd-settings { min-height: 44px; }
-  .cmd-shell-sidebar .cmd-settings-row > button { min-height: 44px; }
   .cmd-shell-frame:has(.cmd-projects),
   .cmd-shell-sidebar:has(.cmd-projects),
-  .cmd-shell-sidebar:has(.cmd-projects) * { animation: none !important; transition: none !important; }
+  .cmd-shell-sidebar:has(.cmd-projects) *:not(:is(.cmd-sidebar-section, .cmd-sidebar-section-body, .cmd-sidebar-section-toggle > .cmd-ui-icon)) { animation: none !important; transition: none !important; }
   .cmd-mobile-workbench:not([hidden]) { display: contents; }
   .cmd-mobile-navigation {
     display: flex; align-items: center; gap: 2px; flex: none;
@@ -64,6 +64,15 @@
     padding-inline: max(6px, env(safe-area-inset-left, 0px));
     background: var(--dsw-alias-bg-base); pointer-events: auto;
   }
+  html[data-windows-titlebar] .cmd-shell-frame[data-plus-shell] {
+    --cmd-mobile-bar-height: var(--dsh-windows-titlebar-height);
+    --dsh-frame-chrome-top: var(--cmd-mobile-bar-height);
+    padding-top: var(--cmd-mobile-bar-height);
+  }
+  html[data-windows-titlebar][data-fullscreen] .cmd-shell-frame[data-plus-shell] { --cmd-mobile-bar-height: 0px; }
+  html[data-windows-titlebar] .cmd-shell-frame[data-plus-shell] > [data-plus-sidebar] { inset-block-start: 0; inset-inline-start: 0; }
+  html[data-windows-titlebar] .cmd-shell-frame[data-plus-shell] > .cmd-workbench-rail { z-index: 30; }
+  html[data-windows-titlebar] .cmd-mobile-navigation { display: none; }
   .cmd-mobile-navigation > button,
   .cmd-mobile-device > button {
     display: inline-flex; align-items: center; justify-content: center; flex: none;

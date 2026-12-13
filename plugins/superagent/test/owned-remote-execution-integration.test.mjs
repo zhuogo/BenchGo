@@ -242,6 +242,7 @@ test('official peer progress reaches the owner timeline and catches up after a d
   } });
   instance.append('turn/start', { turn: 1 });
   await instance.step();
+  await instance.requestModel();
   const cursor = runtime.executionFacts.currentCursor();
   report('进展：核对原始执行记录');
   await app.tick();

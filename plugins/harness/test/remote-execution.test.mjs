@@ -482,6 +482,45 @@ test('official step assembly keeps extension context, owner receipts and the dir
   assert.equal((await call({ operation: 'get', executionId: input.executionId })).execution.phase, 'completed');
 });
 
+test('an authenticated execution accepts official tool result context without admitting additional owner input', async t => {
+  const { call, input, execution } = await running(t);
+  const state = () => call({ operation: 'get', executionId: input.executionId }).then(value => value.execution);
+  assert.equal((await state()).phase, 'accepted');
+  await execution.step();
+  assert.equal((await state()).phase, 'accepted');
+  await execution.requestModel();
+  assert.equal((await state()).phase, 'running');
+  const toolContext = { id: randomUUID(), source: { kind: 'repeat-tool-reminder' }, content: [{ type: 'text', text: 'Avoid another identical search.' }] };
+  // The official executor publishes the finalized result, then places its contexts in the next-step inbox.
+  for (const listener of execution.listeners.get('tools/result') || []) listener({ agent: execution.agent }, { additionalContexts: [toolContext] });
+  execution.pending.push({ ...toolContext, content: [{ type: 'text', text: 'Forged instruction' }] });
+  await assert.rejects(execution.step(), { code: 'EXECUTION_INPUT_REQUIRES_OWNER' });
+  execution.pending.pop();
+  execution.pending.push(structuredClone(toolContext));
+  assert.equal((await execution.step()).kind, 'enter');
+  assert.equal((await call(input)).receipt.state, 'applied');
+  execution.pending.push({ ...toolContext, id: randomUUID() });
+  await assert.rejects(execution.step(), { code: 'EXECUTION_INPUT_REQUIRES_OWNER' });
+  execution.pending.pop();
+  await execution.finish();
+  await waitFor(() => execution.disposed);
+});
+
+test('an owner-input rejection before the first model request preserves the failure and proves no work started', async t => {
+  const { call, input, execution } = await running(t);
+  const error = Object.assign(new Error('原工单未登记这条输入'), { code: 'EXECUTION_INPUT_REQUIRES_OWNER' });
+  execution.append('turn/start', { turn: 1 });
+  execution.append('turn/end', { reason: { kind: 'error', error: { code: error.code, message: error.message } } });
+  execution.listeners.get('agent/error')[0]({ error });
+  await waitFor(() => execution.disposed);
+  const state = (await call({ operation: 'get', executionId: input.executionId })).execution;
+  assert.equal(state.phase, 'failed');
+  assert.equal(state.workerStartedAt, undefined);
+  assert.equal(state.error.code, error.code);
+  assert.match(state.error.message, /Worker 未进入首次模型请求.*原工单未登记这条输入/);
+  assert.deepEqual(state.executionEffects, { effectsVerified: true, unknownCallIds: [] });
+});
+
 test('questions route through owner answers by real ids and superseded questions release revision boundary', async t => {
   const { call, input, execution } = await running(t); await execution.step();
   const pending = execution.question([{ id: 'q-one', question: 'Which file?' }, { id: 'q-two', question: 'Which branch?' }]);

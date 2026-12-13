@@ -62,16 +62,26 @@ async function install() {
         await run('tar', ['-xzf', archive, '-C', incoming, '--no-same-owner', '--no-same-permissions']);
         const helper = await import(pathToFileURL(join(incoming, 'node_modules/benchgo-plugin/shared/plugin-install.mjs')).href);
         const profile = join(base, 'home/profiles/web');
+        const dataDir = installed?.dataDir ?? join(base, 'data');
         if (!(await present(join(profile, 'package.json')))) {
           const boot = await import(pathToFileURL(join(runtime, 'node_modules/@deepseek-ai/dsh-app-boot/lib/index.js')).href);
           const { PROFILE_TEMPLATES } = await import(pathToFileURL(join(runtime, 'node_modules/@deepseek-ai/dsh-official-bundles/lib/index.js')).href);
-          boot.initProfile(profile, PROFILE_TEMPLATES.web.bundles);
+          const defaults = helper.firstInstallTools(PROFILE_TEMPLATES.web.bundles);
+          const patchPath = join(profile, 'cordis.patch.yml');
+          await mkdir(profile, { recursive: true, mode: 0o700 });
+          if (!(await present(patchPath))) {
+            await writeFile(patchPath, `${JSON.stringify([
+              { id: 'commander', config: { dataDir } },
+              { id: 'commander-link', config: { directory: join(dataDir, 'link') } },
+              { id: 'session-telemetry-otel', disabled: true },
+              defaults.patch,
+            ], null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+          }
+          boot.initProfile(profile, defaults.bundles);
         }
         const release = await helper.prepareRelease({ directory: incoming, root: join(profile, '.benchgo/releases'), version: manifest.pluginVersion, runtime });
-        const dataDir = installed?.dataDir ?? join(base, 'data');
         let previousVersion;
         const webPort = installed?.webPort ?? await freePort(), port = installed?.port ?? await initializeServerLink(join(dataDir, 'link'));
-        if (!installed) await atomic(join(profile, 'cordis.patch.yml'), ['- id: commander', '  config:', '    dataDir: ' + JSON.stringify(dataDir), '- id: commander-link', '  config:', '    directory: ' + JSON.stringify(join(dataDir, 'link')), '- id: session-telemetry-otel', '  disabled: true', ''].join('\n'));
         if (installed) {
           previousVersion = (await helper.getInstallState(profile)).version ?? installed.pluginVersion;
           const active = await authorize(installed, false);

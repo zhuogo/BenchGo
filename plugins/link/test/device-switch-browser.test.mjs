@@ -33,7 +33,7 @@ async function alternateSidebarEntrypoints(page) {
 
 async function fixtureAssets() {
   const result = await build({ stdin: { resolveDir: root, loader: 'jsx', contents: `
-    import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+    import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {createPortal} from 'react-dom';
     import {SidebarRoot} from './deepseek-harness/packages/client/ui-sidebar/src/client/SidebarRoot.tsx';
     import {SettingsRoot} from './deepseek-harness/packages/client/ui-settings-general/src/client/SettingsRoot.tsx';
     import {ClientAccessState} from './deepseek-harness/packages/api/remote-access/src/client/state.ts';
@@ -53,6 +53,7 @@ async function fixtureAssets() {
     const rpc=transport&&createWebConnectionRpc(transport.fetch,transport.openStream);
     const access=new ClientAccessState(embedded?undefined:{type:'baseline',owner:true});
     const settingsAccess=access.global('settings/describe');
+    const DocumentPortal=({children})=>createPortal(children,document.body);
     if(rpc)void(async()=>{
       const lifetime=new AbortController();
       window.addEventListener('pagehide',()=>lifetime.abort(),{once:true});
@@ -67,13 +68,13 @@ async function fixtureAssets() {
       const save=async()=>{await rpc?.call('/api','settings/update',{args:{namespace:'fixture',patch:{name:value}}});setSaved(true);};
       const openSettings=()=>{setOpen(true);void read();};
       if(!allowed)return null;
-      return <SettingsRoot wide={wide} reconnect={()=>{}} useConnectionState={select=>select('connected')}
+      return <SettingsRoot wide={wide} useDocumentPortal={()=>React.Fragment} reconnect={()=>{}} useConnectionState={select=>select('connected')}
         useSections={select=>select([{id:'general',label:'通用'}])} useOnboardingSteps={select=>select([])}
         useSessions={select=>select({phase:'loading',byId:{}})} useDesktopUpdate={select=>select({})}
-        openDesktopUpdate={()=>{}} useStore={select=>select({open})} useShortcuts={()=>undefined}
+        openDesktopUpdate={()=>{}} useStore={select=>select({open})} useShortcuts={()=>undefined} useDocumentPortal={()=>DocumentPortal}
         actions={{open:openSettings,openSection:openSettings,close:()=>setOpen(false),select:()=>{}}}
         t={key=>key==='trigger'?'设置':key}
-        renderSlot={(name,props,options)=>name==='settings.trigger'?<UIIcon name='settings' size={16}/>:name==='settings.close'?'关闭':name==='settings.header'?'设置':options?.fallback}
+        renderSlot={(name,props,options)=>name==='settings.launcher'?<button className="cmd-settings" onClick={openSettings}>设置</button>:name==='settings.trigger'?<UIIcon name='settings' size={16}/>:name==='settings.close'?'关闭':name==='settings.header'?'设置':options?.fallback}
         renderFactorySlot={()=> <section><input aria-label='工作台名称' value={value} onChange={event=>setValue(event.target.value)}/><button type='button' onClick={()=>void save()}>保存</button>{saved&&<p role='status'>已保存</p>}</section>}/>;
     }
     function App(){const [collapsed,setCollapsed]=useState(false),[drawer,setDrawer]=useState(false),[active,setActive]=useState(null);
@@ -84,13 +85,14 @@ async function fixtureAssets() {
         usePanels={select=>select(panels)} useEntryPins={select=>select([])} useEntryActions={select=>select(false)} useRemoteAccess={()=>true}
         useShortcuts={select=>select([])} usePanelInfo={select=>select({activePanelId:active})} t={key=>key}
         renderFactorySlot={()=> <UIIcon name='plugins' size={16}/>} renderSlot={(name,props={})=>name==='sidebar.workspaces'?
-          <section className={'cmd-projects '+(props.wide?'':'cmd-narrow')}><nav className='cmd-sidebar-nav' aria-label='快捷工具栏'>
-            <button type='button' aria-label='设备中心'><UIIcon name='link' size={16}/></button><button type='button' className='cmd-new-chat' aria-label='创建新聊天'><UIIcon name='edit' size={16}/></button><button type='button' className='cmd-search-toggle' aria-label='搜索对话'><UIIcon name='search' size={16}/></button><DeviceSwitch/>
-          </nav>{props.panelNavigation}{props.wide&&<div className='cmd-sidebar-content'><section className='cmd-section-title'><button type='button' className='cmd-section-toggle'>项目</button></section><div className='cmd-project-name'><button type='button'><UIIcon name='folder' size={16}/>BenchGo</button></div><section className='cmd-section-title'><button type='button' className='cmd-section-toggle'>最近</button></section>{Array.from({length:12},(_,i)=><div className='cmd-session-row' key={i}><button type='button' className='cmd-session'><UIIcon name='chat' size={16}/><span>项目讨论与执行进展 {i+1}</span></button></div>)}</div>}</section>:
+          <section className={'cmd-projects cmd-sidebar-layout '+(props.wide?'':'cmd-narrow')}><div className='cmd-sidebar-rail'><div className='cmd-sidebar-navigation'>{props.panelNavigation}</div><nav className='cmd-sidebar-nav cmd-sidebar-devices' aria-label='设备'>
+            <button type='button' aria-label='设备中心'><UIIcon name='link' size={16}/></button><DeviceSwitch/>
+          </nav></div>{props.wide&&<div className='cmd-sidebar-decks'><header className='cmd-sidebar-header'><button type='button' className='cmd-search-toggle' aria-label='搜索对话'><UIIcon name='search' size={16}/>搜索对话</button><button type='button' className='cmd-new-chat' aria-label='创建新聊天'><UIIcon name='edit' size={16}/></button></header><div className='cmd-sidebar-deck'><div className='cmd-sidebar-content'><section className='cmd-section-title'><button type='button' className='cmd-section-toggle'>项目</button></section><div className='cmd-project-name'><button type='button'><UIIcon name='folder' size={16}/>BenchGo</button></div><section className='cmd-section-title'><button type='button' className='cmd-section-toggle'>最近</button></section>{Array.from({length:12},(_,i)=><div className='cmd-session-row' key={i}><button type='button' className='cmd-session'><UIIcon name='chat' size={16}/><span>项目讨论与执行进展 {i+1}</span></button></div>)}</div></div></div>}</section>:
           name==='sidebar.settings'?<HostSettings wide={props.wide}/>:null}/></aside><main className={frameCss.centerCol} inert={drawer?'':undefined}><p>BenchGo 工作台</p><h1>把想法，推进成结果。</h1><p>选择设备，继续你的工作。</p><textarea aria-label='尚未发送的消息' defaultValue='保留本机草稿'/><button type='button' aria-label='正文操作'>继续工作</button></main></div></>;
     }createRoot(document.getElementById('root')).render(<App/>);
   ` }, bundle: true, write: false, outdir: join(root, 'artifacts/unused-device-switch'), format: 'iife', jsx: 'automatic', target: 'es2022',
-    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), ...await officialUiEntries() },
+    alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')), ...await officialUiEntries(),
+      '@deepseek-ai/dsh-client-ui-primitives/client': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'plugins/link/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
     plugins: [shellUi()], loader: { '.css': 'text', '.svg': 'text', ...officialUiLoaders }, logLevel: 'silent',
     define: { 'process.env.NODE_ENV': '"production"', 'process.env.DSH_CLIENT_VERSION': 'undefined', 'process.env.DSH_CLIENT_COMMIT_HASH': 'undefined', 'process.env.DSH_CLIENT_GIT_DIRTY': 'undefined' } });
@@ -219,7 +221,7 @@ test('sidebar device selector renders real menus, preserves drafts and remains r
         await capture('menu-entry-' + motion + '-middle-frame');
         await page.evaluate(() => { for (const animation of window.deviceMenuAnimations) animation.finish(); });
       };
-      const open = async next => { mode = next; await page.goto(origin + '/?theme=' + theme + '&scenario=' + (++serial)); await page.getByRole('button', { name: '搜索对话', exact: true }).waitFor(); };
+      const open = async next => { mode = next; await page.goto(origin + '/?theme=' + theme + '&scenario=' + (++serial)); await page.getByRole('button', { name: '搜索对话', exact: true }).waitFor().catch(error => { throw new Error(errors.join(' | ') || error.message, { cause: error }); }); };
       await open('empty'); assert.equal(await trigger.count(), 0); await capture('empty');
       await open('single'); assert.equal(await trigger.count(), 0);
       await open('unknown'); await trigger.click();
@@ -242,12 +244,11 @@ test('sidebar device selector renders real menus, preserves drafts and remains r
         await trigger.waitFor();
         const geometry = await trigger.evaluate(element => {
           const r = element.getBoundingClientRect(), nav = element.closest('.cmd-sidebar-nav').getBoundingClientRect(), panels = document.querySelector('.cmd-sidebar-panels').getBoundingClientRect(), search = document.querySelector('[aria-label="搜索对话"]').getBoundingClientRect();
-          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, navRight: nav.right, panelTop: panels.top, searchRight: search.right, searchBottom: search.bottom, clipped: [...element.querySelectorAll('span')].some(span => span.scrollWidth > span.clientWidth + 1) };
+          return { left: r.left, right: r.right, top: r.top, navRight: nav.right, panelBottom: panels.bottom, searchLeft: search.left, glyphVisible: !!element.querySelector('.cmd-ui-icon')?.getBoundingClientRect().width };
         });
         assert(geometry.left >= 0 && geometry.right <= 301, JSON.stringify(geometry));
-        assert(geometry.panelTop >= geometry.bottom, 'selector must remain above panel navigation');
-        if (!collapsed) { assert(geometry.left >= geometry.searchRight, 'selector must follow quick actions'); assert(geometry.clipped, 'long current device names must ellipsize'); }
-        else assert(geometry.top >= geometry.searchBottom - 1, 'collapsed selector must follow search');
+        assert(geometry.panelBottom <= geometry.top, 'the device selector follows official panel navigation');
+        assert(geometry.navRight <= geometry.searchLeft && geometry.glyphVisible, 'the device icon stays in the rail');
         await inspectMenuEntry('normal'); await menu.waitFor();
         assert.equal(await menu.getByRole('menuitem').count(), devices.length);
         const box = await menu.boundingBox();

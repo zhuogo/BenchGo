@@ -1,0 +1,89 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-05T05:42:38.633Z",
+  "by": "codex",
+  "reason": "回写 BOT 行高实现及浏览器验收结果，标记旁聊切换为提议",
+  "base": "67911e3c0ffb",
+  "result": "e97203249d26",
+  "changes": [
+    {
+      "op": "update",
+      "id": "assistant.peer-bots.conversation-picker",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "assistant.peer-bots.conversation-picker",
+        "type": "screen",
+        "title": "BOT 的对话切换",
+        "summary": "提议在当前 BOT 的聊天顶部打开它的主聊与旁聊列表。",
+        "parent": "assistant.peer-bots",
+        "status": "proposed",
+        "origin": "ai",
+        "body": {
+          "elements": [
+            "协作侧栏作为角色列表，点 BOT 默认进主聊。",
+            "聊天顶部显示当前对话标题，并打开当前 BOT 的对话列表。桌面用靠近入口的面板，手机从底部打开。",
+            "主聊固定在首位；下方是旁聊列表和新建入口，归档在列表底部。",
+            "用现有头像做角色切换反馈，切入时短暂淡入与位移，旁聊显示真实运行或待回复状态。尊重减少动态效果。"
+          ],
+          "purpose": "让用户能找到每位 BOT 的旁聊，并回到原会话继续。",
+          "states": [
+            "无旁聊、已有旁聊、归档、运行与等待状态。"
+          ]
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.peer-bots.sidebar",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "assistant.peer-bots.sidebar",
+        "type": "screen",
+        "title": "BOT 侧栏行高",
+        "summary": "协作侧栏给每位 BOT 留出足够的行高与头像空间。",
+        "parent": "assistant.peer-bots",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "elements": [
+            "BOT 列表、角色头像和同行的更多菜单。"
+          ],
+          "purpose": "让 BOT 列表更易扫读和点击。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-05 用户指出侧栏 BOT 列表行高太窄。"
+          }
+        ]
+      }
+    },
+    {
+      "op": "update",
+      "id": "assistant.peer-bots.sidebar-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "assistant.peer-bots.sidebar-check",
+        "type": "acceptance",
+        "title": "BOT 列表行高和操作",
+        "summary": "在窄侧栏检查 BOT 行、头像和菜单。",
+        "parent": "assistant.peer-bots.sidebar",
+        "status": "accepted",
+        "origin": "ai",
+        "body": {
+          "then": [
+            "BOT 行至少 48px，头像 32px，更多按钮垂直居中。",
+            "悬停、右键和触屏可按原方式操作；长名称仍能截断。"
+          ],
+          "when": "在 208px 宽侧栏打开 BOT 列表。"
+        }
+      }
+    }
+  ]
+}

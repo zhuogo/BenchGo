@@ -32,7 +32,8 @@ function mountSidebar({ windows, collapsed = false }) {
   runInNewContext(code, { module, exports: module.exports, document: dom.window.document, window: dom.window, Event: dom.window.Event, process, require(id) {
     if (id === './SidebarRoot.module.css') return { __esModule: true, default: new Proxy({}, { get: (_, name) => 'SidebarRoot_' + String(name) }) };
     if (id === 'react-dom') return rendererRequire(id);
-    if (id === '@deepseek-ai/dsh-client-ui-primitives') return {
+    if (id.endsWith('workbench-rail-tooltip.jsx')) return { WorkbenchRailTooltip: ({ children }) => children };
+    if (id === '@deepseek-ai/dsh-client-ui-primitives' || id === '@deepseek-ai/dsh-client-ui-primitives/client') return {
       Tooltip: ({ children }) => children,
       isDarwinDesktop: () => false,
       FishLogo: () => null,
@@ -134,6 +135,6 @@ test('official Windows zero-width geometry and fixed caption positioning remain 
   const frame = await readFile(new URL('../../../deepseek-harness/packages/client/ui-layout/src/client/AppFrame.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../../../deepseek-harness/packages/client/ui-sidebar/src/client/SidebarRoot.module.css', import.meta.url), 'utf8');
   assert.match(frame, /const windowsTitlebar = document.documentElement.hasAttribute\('data-windows-titlebar'\)/);
-  assert.match(frame, /const collapsedWidth = drawer \|\| darwin \|\| windowsTitlebar \? 0 : SIDEBAR_COLLAPSED/);
+  assert.match(frame, /const collapsedWidth = !sidebarOccupied \|\| drawer \|\| darwin \|\| windowsTitlebar \? 0 : SIDEBAR_COLLAPSED/);
   assert.match(css, /:global\(\[data-windows-titlebar\]\) \.toggle\s*\{\s*position: fixed;/);
 });

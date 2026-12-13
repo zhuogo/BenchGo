@@ -1,0 +1,50 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-08T11:07:23.056Z",
+  "by": "codex",
+  "reason": "记录 Harness alpha.4 与 Windows 工作台导航侧栏实现",
+  "base": "4bb8c740e7f1",
+  "result": "edeeb591d4fc",
+  "changes": [
+    {
+      "op": "update",
+      "id": "release.upstream-alpha4",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "release.upstream-alpha4",
+        "type": "rule",
+        "title": "同步官方 Harness alpha.4 发布标签",
+        "summary": "同步官方标签、Git pin 和打包依赖，适配 BenchGo 会话与客户端。",
+        "parent": "release",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "从官方发布标签 dsh-v0.2.3-alpha.4 同步，保持上游源码原样。Windows 开发预览使用独立目录和 profile，保留现有进程、数据和 dsh 协议注册。",
+          "when": "本轮更新 DeepSeek Harness。"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "id": "workbench.base.sidebar.current-destination"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "release.upstream-alpha4.check",
+        "to": "release.upstream-alpha4",
+        "type": "verifies"
+      }
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.base.sidebar.navigation-check",
+        "to": "workbench.base.sidebar.current-destination",
+        "type": "verifies"
+      }
+    }
+  ]
+}

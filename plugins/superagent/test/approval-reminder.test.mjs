@@ -1,3 +1,4 @@
+import { SessionDataProvider, enterSession } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -23,7 +24,7 @@ const hook = registerHooks({ resolve(specifier, context, next) {
 const { default: ApprovalService } = await import('../../../deepseek-harness/packages/interaction/user-approval/src/index.ts');
 const load = name => import(pathToFileURL(requireBenchgo.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
-const { default: SessionStore } = await load('@deepseek-ai/dsh-session');
+const { default: SessionStore } = await load('@deepseek-ai/dsh-session-store');
 const { default: SessionProjectionRegistry } = await load('@deepseek-ai/dsh-session-projection');
 hook.deregister();
 
@@ -84,9 +85,10 @@ test('expression rechecks the exact ask; decided, unreadable and stopped notices
 
 test('real official approval service supplies asked before waiting and decided suppresses the same reminder', async t => {
   const ctx = new Context();
+  await ctx.plugin(SessionDataProvider);
   t.after(() => ctx.fiber.dispose());
   await ctx.plugin(SessionStore); await ctx.plugin(SessionProjectionRegistry); await ctx.plugin(ApprovalService, { policy: 'ask' });
-  const f = fixture(), session = ctx.sessions.create();
+  const f = fixture(), session = enterSession(ctx);
   f.run.sessionId = String(session.id);
   const exact = { ...identity, sessionId: String(session.id) };
   session.append('turn/start', { turn: 1 });

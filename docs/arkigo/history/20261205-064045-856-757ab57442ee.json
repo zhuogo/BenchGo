@@ -1,0 +1,14 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-05T06:40:45.856Z",
+  "by": "Codex",
+  "reason": "记录用户确认的官网首屏主标题和副标题",
+  "base": "f3b1b7b52785",
+  "result": "757ab57442ee",
+  "changes": [
+    {
+      "op": "add",
+      "id": "release.website-home"
+    }
+  ]
+}

@@ -7,6 +7,8 @@ import { createModuleSource } from '../client/modules.mjs';
 import * as helpers from '../client/sidebar-state.mjs';
 import { sessionStatusSource } from '../client/session-status.mjs';
 import * as resourceHelpers from '../../link/client/resource-state.mjs';
+import { perfTrace } from '../../shared/client/perf-trace.mjs';
+import * as destinations from '../client/workbench-destination.mjs';
 const resourceNavigation={useResourceNavigation:()=>({scope:{mode:'current',deviceIds:[]},showLocal:true,remote:[],selected:[],devices:[],activeId:'local'}),remoteRecentRows:()=>[],installResourceReceiver:()=>()=>{}};
 
 const require = createRequire(import.meta.url);
@@ -21,13 +23,19 @@ function render(activeSessionId, options = {}) {
     useState: initial => { const index = cursor++; if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial; return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value; }]; },
     useRef: initial => refs[refCursor++] ||= { current: initial }, useEffect: effect => effects.push(effect),
     useMemo: calculate => calculate(),
+    useId: () => 'sidebar-id',
     useSyncExternalStore: (_subscribe, snapshot) => snapshot(),
   };
   const module = { exports: {} }, moduleSource = createModuleSource();
   moduleSource.update({base: true, harness: true, superagent: true, link: true, ...options.modules});
   const mocks = {
     '../../shared/client/ui/confirmation.jsx': { useConfirmation: () => [() => assert.fail('unexpected confirmation'), null] },
+    '../../shared/client/segmented-control.jsx': { SegmentedControl: 'SegmentedControl' },
+    '../../superagent/client/index.jsx': { AssistantSidebarEntry: 'AssistantSidebarEntry', PANEL: 'benchgo-assistant' },
+    '../../shared/client/perf-trace.mjs': { perfTrace },
     './session-status.mjs': { sessionStatusSource },
+    './workbench-destination.mjs': destinations,
+    './workbench-sidebar.jsx': { WorkbenchRail: 'WorkbenchRail', WorkbenchSections: 'WorkbenchSections', SidebarSection: 'SidebarSection', matchesSidebarSearch: () => true },
   };
   runInNewContext(code, { module, exports: module.exports, crypto: globalThis.crypto, localStorage: { getItem: () => null }, document: { addEventListener: (name, handler) => events.set(name, handler), removeEventListener() {} }, window: { matchMedia: () => ({ matches: true }), __DSH_LINK_WORKBENCH__: options.linkWorkbench }, require: id => mocks[id] ?? (id.endsWith('resource-navigation.jsx') ? { ...resourceNavigation, ...(options.navigation ? { useResourceNavigation: () => options.navigation } : {}) } : id.endsWith('resource-navigation-store.mjs') ? { installResourceOpener: () => () => {} } : id.endsWith('resource-creation.jsx') ? { ResourceCreationDialog: 'ResourceCreationDialog' } : id.endsWith('resource-state.mjs') ? resourceHelpers : id.endsWith('modules.mjs') ? { moduleSource } : id === 'react' ? react : id.endsWith('sidebar-state.mjs') ? helpers : id.includes('superagent/client') ? { AssistantSidebarEntry: 'AssistantSidebarEntry' } : id.includes('device-launcher') ? { DeviceLauncher: 'DeviceLauncher' } : id.includes('device-switch') ? { DeviceSwitch: 'DeviceSwitch' } : {}) });
   const sessions = ['first', 'second', 'third'];
@@ -58,7 +66,7 @@ function render(activeSessionId, options = {}) {
     if (!node || typeof node !== 'object') return [];
     let resolved = node;
     while (resolved?.type?.name === 'ProjectHeader' || options.resolveIcons && ['SessionIcon', 'Activity', 'Icon'].includes(resolved?.type?.name)) resolved = resolved.type(resolved.props);
-    return resolved ? [resolved, ...resolved.children.flatMap(walk)] : [];
+    return resolved ? [resolved, ...resolved.children.flatMap(walk), ...walk(resolved.props.action), ...walk(resolved.props.status)] : [];
   };
   const rerender = () => { cursor = 0; refCursor = 0; return walk(module.exports.Projects(props)); };
   options.onRerender?.(rerender);
@@ -76,7 +84,7 @@ test('Recent and New Chat open a blank session directly for every display scope'
   for (const scope of ['all', 'current', 'selected']) {
     const navigation = { ...base, scope: { mode: scope }, selected: scope === 'selected' ? [remote] : base.selected };
     for (const entry of ['添加项目目录', '最近新聊天', '创建新聊天']) {
-      const calls = [], nodes = render(undefined, { navigation, click: entry, newSession: id => calls.push(id) });
+      const calls = [], nodes = render(undefined, { navigation, click: entry, wide: entry !== '创建新聊天', newSession: id => calls.push(id) });
       const dialogs = nodes.filter(node => node.type === 'ResourceCreationDialog');
       if (entry === '添加项目目录') {
         assert.equal(dialogs.length, 1);
@@ -90,15 +98,16 @@ test('Recent and New Chat open a blank session directly for every display scope'
   }
   const calls = [];
   for (const entry of ['最近新聊天', '创建新聊天']) {
-    const nodes = render(undefined, { navigation: { ...base, scope: { mode: 'current' }, devices: [local], selected: [local] }, click: entry, newSession: id => calls.push(id) });
+    const nodes = render(undefined, { navigation: { ...base, scope: { mode: 'current' }, devices: [local], selected: [local] }, click: entry, wide: entry !== '创建新聊天', newSession: id => calls.push(id) });
     assert.equal(nodes.some(node => node.type === 'ResourceCreationDialog'), false);
   }
   assert.equal(calls.length, 2, 'a single current device retains one-click creation');
 });
 
 test('remote creation dispatches the exact device and project without creating a local substitute', async () => {
-  const local = { id: 'local', name: '本机' }, remote = { id: 'opaque:remote/id', name: '远端' }, calls = [];
-  const navigation = { enabled: true, scope: { mode: 'all' }, showLocal: true, remote: [], selected: [local, remote], devices: [local, remote], activeId: local.id };
+  const local = { id: 'local', name: '本机' }, remote = { id: 'opaque:remote/id', name: '远端' }, calls = [], refreshed = [];
+  const navigation = { enabled: true, scope: { mode: 'all' }, showLocal: true, remote: [], selected: [local, remote],
+    devices: [local, remote], activeId: local.id, refreshProjects: device => refreshed.push(device) };
   let rerender;
   const nodes = render(undefined, { navigation, click: '添加项目目录', newSession: id => calls.push(id), onRerender: value => { rerender = value; } });
   const dialog = nodes.find(node => node.type === 'ResourceCreationDialog');
@@ -109,6 +118,7 @@ test('remote creation dispatches the exact device and project without creating a
   assert.equal(stage.props.target.resource.intent, 'newSession');
   assert.equal(rerender().some(node => node.type === 'ResourceCreationDialog'), false);
   assert.deepEqual(calls, []);
+  assert.deepEqual(refreshed, [remote]);
 });
 
 test('collapsed sidebar removes the project and conversation content region', () => {
@@ -119,7 +129,7 @@ test('collapsed sidebar removes the project and conversation content region', ()
 });
 
 test('collapsing after use keeps the conversation list mounted but hidden, and expanding shows the same list', () => {
-  const content = nodes => nodes.find(node => node.props.className === 'cmd-sidebar-content');
+  const content = nodes => nodes.find(node => node.props.className?.split(' ').includes('cmd-sidebar-content'));
   const rows = nodes => nodes.filter(node => node.props.className?.split(' ').includes('cmd-session')).length;
   const collapsed = render(undefined, { thenWide: false });
   assert.equal(content(collapsed).props.hidden, true, 'the rail hides the list from layout, focus and assistive technology');
@@ -128,18 +138,39 @@ test('collapsing after use keeps the conversation list mounted but hidden, and e
   const expanded = render(undefined, { wide: false, thenWide: true });
   assert.equal(content(expanded).props.hidden, false);
   assert.equal(rows(expanded), 3);
-  assert(readFileSync(new URL('../client/style.css', import.meta.url), 'utf8').includes('.cmd-sidebar-content[hidden] { display: none; }'));
+  assert(readFileSync(new URL('../client/style.css', import.meta.url), 'utf8').includes('.cmd-sidebar-decks[hidden] { display: none; }'));
 });
 
-test('official panel navigation follows quick actions in expanded and collapsed DOM order', () => {
+test('collaboration switches between mounted navigation lists while retaining the current workbench', () => {
+  let rerender;
+  const initial = render('first', { onRerender: renderCurrent => { rerender = renderCurrent; } });
+  const tabs = nodes => nodes.find(node => node.type === 'SegmentedControl');
+  const workbench = nodes => nodes.find(node => node.props.id === 'cmd-sidebar-workbench');
+  const collaboration = nodes => nodes.find(node => node.props.id === 'cmd-sidebar-collaboration');
+  const botList = nodes => nodes.find(node => node.type === 'AssistantSidebarEntry');
+  assert.equal(tabs(initial).props.value, 'workbench');
+  assert.equal(botList(initial).props.active, false);
+  tabs(initial).props.onChange('collaboration');
+  const switched = rerender();
+  assert.equal(tabs(switched).props.value, 'collaboration');
+  assert.equal(workbench(switched).props.inert, true);
+  assert.equal(collaboration(switched).props.inert, false);
+  assert.equal(botList(switched).props.active, true);
+  assert(switched.some(node => node.props.className?.includes('is-selected')));
+  tabs(switched).props.onChange('workbench');
+  const restored = rerender();
+  assert.equal(workbench(restored).props.inert, false);
+  assert.equal(collaboration(restored).props.inert, true);
+  assert(restored.some(node => node.props.className?.includes('is-selected')));
+});
+
+test('official panel navigation belongs to the workbench rail in both sidebar states', () => {
   const panelNavigation = { type: 'nav', props: { 'aria-label': '工具与自动化' }, children: [] };
   for (const wide of [true, false]) {
     const nodes = render(undefined, { wide, panelNavigation });
-    const quick = nodes.findIndex(node => node.props['aria-label'] === '搜索对话');
-    const panels = nodes.indexOf(panelNavigation);
-    assert(quick >= 0 && panels > quick);
-    const conversations = nodes.findIndex(node => node.props.className === 'cmd-sidebar-content');
-    assert(conversations < 0 || conversations > panels);
+    const rail = nodes.findIndex(node => node.type === 'WorkbenchRail' && node.props.panelNavigation === panelNavigation);
+    const conversations = nodes.findIndex(node => node.props.className?.split(' ').includes('cmd-sidebar-content'));
+    assert(rail >= 0 && (conversations < 0 || conversations > rail));
   }
 });
 
@@ -155,7 +186,7 @@ test('optional sidebar entries follow module availability while official chats r
   const disabled = render('first', { modules: { superagent: false, link: false, harness: false } });
   for (const type of ['AssistantSidebarEntry', 'DeviceLauncher', 'DeviceSwitch']) assert(!disabled.some(node => node.type === type));
   assert(disabled.some(node => node.props.className?.split(' ').includes('cmd-session')));
-  assert(disabled.some(node => node.props['aria-label'] === '创建新聊天'));
+  assert(disabled.some(node => node.type === 'SidebarSection' && node.props.section === 'recent'));
 });
 
 test('loaded sidebar has no selected row while no conversation is open', () => {
@@ -203,7 +234,7 @@ test('official workspaces render projects and conversations before Commander sta
   assert.deepEqual(calls,['fresh']);
 });
 
-test('Recent, global and project new-chat buttons create independent conversations without touching voice history', async () => {
+test('Recent and project new-chat buttons create independent conversations without touching voice history', async () => {
   const requests=[],opened=[],old={id:'voice-old',blank:true,title:'语音历史',events:[{type:'plugin:benchgo-plugin/voice-conversation',data:{kind:'call-start',callId:'old-call'}}]},projects=[{id:'recent',isDefault:true},{id:'fresh',title:'Fresh project'}];
   const host={workspaces:{},sessions:{create:async request=>{requests.push(request);return 'new-'+requests.length;}},uiWorkspace:{startSession:()=>assert.fail('must not reuse blank session'),openSession:id=>opened.push(id)}};
   const actions=[];
@@ -213,12 +244,12 @@ test('Recent, global and project new-chat buttons create independent conversatio
     sessionSnapshot:{ids:[old.id],byId:{[old.id]:old}},
     newSession:projectId=>actions.push(helpers.startSidebarSession(host,projects,projectId,'recent',async()=>({workspaceId:'recent'}))),
   });
-  for(const label of ['最近新聊天','创建新聊天','在 Fresh project 新聊天']){
+  for(const label of ['最近新聊天','在 Fresh project 新聊天']){
     nodes.find(node=>node.props['aria-label']===label).props.onClick({stopPropagation(){}});
     await actions.at(-1);
   }
-  assert.deepEqual(requests,[{workspaceId:'recent'},{workspaceId:'recent'},{workspaceId:'fresh'}]);
-  assert.deepEqual(opened,['new-1','new-2','new-3']);
+  assert.deepEqual(requests,[{workspaceId:'recent'},{workspaceId:'fresh'}]);
+  assert.deepEqual(opened,['new-1','new-2']);
   assert.equal(old.events[0].data.callId,'old-call');
 });
 
@@ -409,16 +440,14 @@ test('live official sessions light their workspace without adding a global toolb
     assert.equal(activity.length, expected ? 1 : 0);
     assert.equal(activity[0]?.props.status, expected);
     const toolbar = nodes.find(node => node.props['aria-label'] === '快捷工具栏');
-    const labels = toolbar.children.map(node => node.props?.['aria-label'] ?? node.props?.label);
-    assert.ok(labels.includes('新聊天') && labels.includes('搜索对话'), 'new chat and search remain');
     assert.equal(toolbar.children.some(node => node.props?.status !== undefined), false, 'workspace activity never reaches the toolbar');
   }
 });
 
 test('Recent shows activity for its default workspace', () => {
   const nodes = render(undefined, { statuses: new Map([['first', { pendingInteraction: true }]]) });
-  const label = nodes.find(node => node.props.className === 'cmd-section-label');
-  assert.equal(label.children.find(node => typeof node === 'object')?.props.status, 'waiting');
+  const recent = nodes.find(node => node.type === 'SidebarSection' && node.props.section === 'recent');
+  assert.equal(recent.props.status.props.status, 'waiting');
 });
 
 test('session list exposes unread completed, running and waiting icons without keeping workspace activity lit after completion', () => {
@@ -427,7 +456,7 @@ test('session list exposes unread completed, running and waiting icons without k
   assert.deepEqual(rows.map(row=>row.children.find(child=>typeof child==='object')?.props.status),['completed','running','waiting']);
   const completed=render(undefined);
   assert.equal(completed.some(node=>node.props.className==='cmd-project-activity'),false);
-  assert.equal(completed.find(node=>node.props.className==='cmd-section-label').children.filter(child=>typeof child==='object').length,0);
+  assert.equal(Boolean(completed.find(node=>node.type==='SidebarSection' && node.props.section==='recent').props.status),false);
 });
 
 test('reading a completed session restores its original tool icon', () => {

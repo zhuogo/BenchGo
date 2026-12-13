@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isAbsolute, relative, sep } from 'node:path';
 import { admittedWorkbenchRejection, contextFacade, ownerWebServer } from './boundary.mjs';
 import { openPreferences, SIDEBAR_NS } from './preferences.mjs';
 import { openSshTrust, probeFingerprint } from './ssh-trust.mjs';
@@ -19,7 +20,28 @@ export async function mountWorkbench(ctx, { directory, loadSidebar = () => impor
   const state = { sidebar: { available: false, status: 'loading' }, ssh: { available: false, status: 'loading' } };
   const challenges = new Map();
   const snapshot = () => ({ ...structuredClone(state), boundary: 'local-owner', trustedHosts: trust.list() });
-  ctx.provide('benchgoWorkbench', { snapshot, preferences });
+  let sidebar;
+  const projectGit = async (cwd, { repository, path, staged, action }) => {
+    if (!sidebar?.projectGitRoots) throw Object.assign(new Error('目标设备的项目 Git 暂不可用'), { status: 503, code: 'UNSUPPORTED' });
+    const inside = (root, target) => {
+      const child = relative(root, target);
+      return !isAbsolute(child) && child !== '..' && !child.startsWith('..' + sep);
+    };
+    const repositories = (await sidebar.projectGitRoots(cwd)).filter(root => inside(cwd, root));
+    const root = repository === undefined ? repositories[0] : repositories.find(candidate => candidate === repository);
+    if (!root && (repository !== undefined || action === 'gitDiff'))
+      throw Object.assign(new Error('仓库不在目标会话的工作目录里'), { status: 404, code: 'NOT_FOUND' });
+    if (!root) return { isRepo: false, entries: [], repositories };
+    if (action === 'gitStatus') return { ...await sidebar.projectGitStatus(cwd, root), repositories };
+    if (typeof path !== 'string' || !path || isAbsolute(path) || path.includes('\0') || !inside('', path))
+      throw Object.assign(new Error('Git 文件引用无效'), { status: 400, code: 'INVALID_FILE_REFERENCE' });
+    const diff = await sidebar.projectGitDiff(cwd, ':(literal)' + path, staged === true, root);
+    // The existing JSON carrier caps responses at one MiB, including escaped text.
+    if (Buffer.byteLength(JSON.stringify(diff)) > 900 * 1024)
+      throw Object.assign(new Error('该文件的 Git 差异超出连接的传输大小'), { status: 413, code: 'DIFF_TOO_LARGE' });
+    return { diff };
+  };
+  ctx.provide('benchgoWorkbench', { snapshot, preferences, projectGit });
   let disposed = false;
   ctx.effect(() => () => { disposed = true; challenges.clear(); return trust.close(); });
   ctx.inject(['connection', 'webServer', 'sessions'], child => { mountWorkbenchMedia(child); });
@@ -58,8 +80,12 @@ export async function mountWorkbench(ctx, { directory, loadSidebar = () => impor
         const faces = overrides(child);
         const facade = contextFacade(child, { webServer: ownerWebServer(child.webServer, child.connection, { projectOnly: key === 'sidebar' }), ...faces });
         await plugin.apply(facade, key === 'ssh' ? { enabled: true, announceToAgent: false } : {});
+        if (key === 'sidebar') sidebar = plugin;
         state[key] = { available: true, status: 'ready' };
-        child.effect(() => () => { state[key] = { available: false, status: 'loading' }; });
+        child.effect(() => () => {
+          if (key === 'sidebar' && sidebar === plugin) sidebar = undefined;
+          state[key] = { available: false, status: 'loading' };
+        });
       } catch (error) { state[key] = { available: false, status: 'error', error: key === 'sidebar' ? '文件工作台暂时不可用，请重试' : '远程运维暂时不可用，请重试' }; child.logger?.warn?.(`BenchGo ${key}: ${error.message}`); }
     });
   };
@@ -72,5 +98,5 @@ export async function mountWorkbench(ctx, { directory, loadSidebar = () => impor
   mount('ssh', loadSsh, ['connection', 'webServer', 'tools', 'systemPrompt'], child => ({
     tools: { ...child.tools, register: () => () => {} },
   }));
-  return { snapshot, preferences };
+  return { snapshot, preferences, projectGit };
 }

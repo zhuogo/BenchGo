@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -6,13 +7,13 @@ import { createAssistantEngine } from '../src/engine.mjs';
 import { projectReplyStream } from '../client/reply-stream.mjs';
 import { chatNotificationIdentities } from '../src/chat-publication.mjs';
 import { createAssistantOrchestrationStore } from '../src/orchestration-store.mjs';
-import { installRoleHost } from './role-host-fixture.mjs';
+import { installRoleHost, loadRolePackage } from './role-host-fixture.mjs';
 
 const requireHarness = createRequire(new URL('../../../deepseek-harness/packages/core/agent-loop/package.json', import.meta.url));
 const load = name => import(pathToFileURL(requireHarness.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
 const { default: LlmRuntime, LlmAdapter, BlockAssembler } = await load('@deepseek-ai/dsh-llm');
-const modules = await Promise.all(['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(load));
+const modules = await Promise.all(['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(load));
 const compactRequire = createRequire(new URL('../../../deepseek-harness/packages/compaction/compaction-basic/package.json', import.meta.url));
 const { default: Compaction } = await import(pathToFileURL(compactRequire.resolve('@deepseek-ai/dsh-compaction-basic')).href);
 const tokenRequire = createRequire(new URL('../../../deepseek-harness/packages/llm/token-meter/package.json', import.meta.url));
@@ -22,8 +23,10 @@ const latch = () => { let resolve; const promise = new Promise(done => { resolve
 for (const cancelled of [false, true]) test(`ordinary Router text uses live official frames before final persistence (cancelled=${cancelled})`, async t => {
   const ctx = new Context(), first = latch(), second = latch(), finish = latch(), observed = [];
   await ctx.plugin(LlmRuntime);
-  for (let index = 0; index < modules.length; index++) await ctx.plugin(modules[index].default, index === modules.length - 1 ? { agents: [] } : undefined);
+  await ctx.plugin(SessionDataProvider);
+  for (let index = 0; index < modules.length; index++) await ctx.plugin(modules[index].default);
   await ctx.plugin(TokenMeter);
+  await ctx.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   await installRoleHost(ctx);
   class Adapter extends LlmAdapter {
     async resolveModel(provider, id) { return { provider, id, name: id }; }

@@ -13,12 +13,17 @@ function useRole(directory, sessionId) {
 export function mountSessionRoleControls(ctx, api, onOpenOwned) {
   const connection = ctx.connection?.generation;
   let generation = connection?.getSnapshot()?.id;
-  const fingerprint = sessionId => {
+  const roleRevision = sessionId => {
     const row = ctx.sessions?.list.getSnapshot().byId[sessionId], values = row?.projectionValues;
     return JSON.stringify([row?.running, row?.blank, values?.agentPreset, values?.permissions, values?.modelSelection]);
   };
   const directory = createSessionRoleDirectory((sessionId, signal) => api('sessionRole', { sessionId }, signal), {
-    getRevision: fingerprint, connected: !connection || generation !== undefined,
+    getRevision: roleRevision,
+    getOwnershipRevision(sessionId) {
+      const row = ctx.sessions?.list.getSnapshot().byId[sessionId];
+      return row && JSON.stringify([row.origin, row.parentSessionId]);
+    },
+    connected: !connection || generation !== undefined,
   });
   const cleanup = [];
   const wrap = child => function RoleGuard(props) {
@@ -66,7 +71,7 @@ export function mountSessionRoleControls(ctx, api, onOpenOwned) {
     else content = <ResourceState kind={error ? 'error' : 'empty'} title="此会话由 SuperAgent 管理" description={error || '请在 SuperAgent 内查看消息与执行记录。'} actionLabel={opening ? '正在打开…' : '在 SuperAgent 中打开'} onAction={opening ? undefined : open} />;
     return <div ref={host} style={{ display: 'contents' }}>{content}</div>;
   })));
-  // Re-read only relevant session lifecycle/projection changes, never each tool/text frame.
+  // Server-confirmed independent sessions cannot become managed during a turn.
   if (ctx.sessions?.list) cleanup.push(ctx.sessions.list.subscribe(directory.refreshChanged));
   if (connection) {
     cleanup.push(connection.subscribe(() => {

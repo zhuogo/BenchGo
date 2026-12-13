@@ -75,6 +75,35 @@ test('confirmed independent sessions reopen immediately until their projection o
   stop(); directory.dispose();
 });
 
+test('ordinary turn updates keep the verified snapshot while ownership changes reject stale replies', async () => {
+  let revision = 0, ownership = 'root';
+  const reads = [];
+  const directory = createSessionRoleDirectory((sessionId, signal) => new Promise(resolve => reads.push({ signal, resolve })), {
+    getRevision: () => revision, getOwnershipRevision: () => ownership,
+  });
+  const source = roleSource(directory, 'one'), stop = source.subscribe(() => {});
+  await tick();
+  revision++; directory.refreshChanged();
+  assert.equal(reads[0].signal.aborted, false, 'activity does not restart the initial query');
+  reads[0].resolve({ role: null, cacheable: true }); await tick();
+  const verified = source.getSnapshot();
+  assert.equal(verified.phase, 'ready');
+  for (let change = 0; change < 3; change++) {
+    revision++; directory.refreshChanged(); await tick();
+    assert.equal(source.getSnapshot(), verified);
+  }
+  assert.equal(reads.length, 1);
+  source.refresh(); await tick();
+  ownership = 'subagent'; directory.refreshChanged(); await tick();
+  assert.equal(reads[1].signal.aborted, true);
+  assert.equal(source.getSnapshot().phase, 'loading');
+  reads[1].resolve({ role: null, cacheable: true }); await tick();
+  assert.equal(source.getSnapshot().phase, 'loading');
+  reads[2].resolve({ role: role('one') }); await tick();
+  assert.equal(source.getSnapshot().role.role, 'router');
+  stop(); directory.dispose();
+});
+
 test('repeated invalidations coalesce and unmount prevents the queued read', async () => {
   const reads = [];
   const directory = createSessionRoleDirectory(() => new Promise(resolve => reads.push(resolve)));

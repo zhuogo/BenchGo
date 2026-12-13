@@ -27,6 +27,7 @@ function load(code, context = null, activity = { rows: [], error: '', loading: f
   const react = { createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter(value => value != null && value !== false) }), useRef: () => ({ current: null }), useState: value => [value, () => {}], createContext: () => ({}), useContext: () => context };
   const module = { exports: {} };
   react.useEffect = () => {};
+  react.useLayoutEffect = effect => effect();
   react.useMemo = read => read();
   react.useSyncExternalStore = (subscribe, snapshot) => snapshot();
   runInNewContext(code, { module, exports: module.exports, document: { baseURI: 'https://bench.example/' }, require: id => {
@@ -57,6 +58,20 @@ test('main and side conversations reuse native main width layout and width contr
   assert.equal(content.props.variant, 'main');
   assert.equal(content.options.slots.widthControls, 'NativeWidthControls');
   assert.equal(typeof content.options.slots.views, 'function');
+});
+
+test('only fixed chats bind the per-session draft writer and flush the current draft', () => {
+  const calls = [];
+  const actions = { setDraft: value => calls.push(value) };
+  const props = {
+    actions, bindDraftPersistence: write => { assert.equal(write, actions.setDraft); calls.push('bind'); },
+    inputActions: { persistDraft: () => calls.push('persist') },
+    useSession: select => select({ blank: true }), useConversation: select => select({ activeTargets: new Set() }),
+    renderFactorySlot: () => null,
+  };
+  load(conversationCode, { api() {} }).OfficialConversation(props);
+  load(conversationCode).OfficialConversation(props);
+  assert.deepEqual(calls, ['bind', 'persist']);
 });
 
 test('execution conversations retain the official transcript and input factory without QuietChat replacement', () => {
@@ -114,14 +129,14 @@ test('real FixedChatView opens local files through the Sidebar using the latest 
   const open = nodes.find(node => node.type === 'QuietChat').props.onOpenFile;
   assert.equal(typeof open, 'function');
   await open('notes.txt', { line: 24 });
-  assert.equal(opened[0][0], 'dsh-resource://file/session/session%20id/first/notes.txt');
+  assert.equal(opened[0][0], 'dsh-resource://file/session/session%20id/E:/workspace/first/notes.txt');
   assert.equal(opened[0][1].params.line, 24);
   current = 'E:/workspace/second';
   await open('notes.txt');
-  assert.deepEqual(opened[1], ['dsh-resource://file/session/session%20id/second/notes.txt']);
+  assert.deepEqual(opened[1], ['dsh-resource://file/session/session%20id/E:/workspace/second/notes.txt']);
   cwd = 'F:/new-root'; current = undefined;
   await open('notes.txt');
-  assert.deepEqual(opened[2], ['dsh-resource://file/session/session%20id/notes.txt']);
+  assert.deepEqual(opened[2], ['dsh-resource://file/session/session%20id/F:/new-root/notes.txt']);
   await open('C:/outside/a b.txt', { line: 7 });
   assert.equal(opened[3][0], 'dsh-resource://file/session/session%20id/C:/outside/a%20b.txt');
   assert.equal(opened[3][1].params.line, 7);
@@ -171,7 +186,7 @@ test('FixedChatView resolves reply provenance with its actual thread and uses th
   assert.equal(f.opened.length, 0);
   f.state.directory = 'E:/workspace/current';
   release({ remote: false }); await pending;
-  assert.equal(f.opened[0][0], 'dsh-resource://file/session/router/current/notes.txt');
+  assert.equal(f.opened[0][0], 'dsh-resource://file/session/router/E:/workspace/current/notes.txt');
   assert.equal(f.opened[0][1].params.line, 12);
   await open('E:/verified/artifact.md');
   assert.equal(calls.length, 1, 'verified artifact paths without reply IDs avoid provenance requests');

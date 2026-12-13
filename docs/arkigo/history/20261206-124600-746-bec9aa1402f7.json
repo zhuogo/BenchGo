@@ -1,0 +1,118 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-06T12:46:00.746Z",
+  "by": "codex",
+  "reason": "落实 Windows 工作台侧栏、活动栏轮廓和设置页面反馈",
+  "base": "5b3125c4d854",
+  "result": "bec9aa1402f7",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.base.sidebar",
+      "fields": [
+        "body.constraint",
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "workbench.base.sidebar",
+        "type": "rule",
+        "title": "工作台侧栏与活动栏",
+        "summary": "以 BenchGo 标志提供统一的工作台入口，独立浏览 BOT、项目和最近对话。",
+        "parent": "workbench.base",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "BOT、项目和最近独立折叠与滚动。展开的项目置顶，标题与操作固定在项目列表上方。活动栏以图标切换功能，普通桌面窗口沿边缘上下拖动，全屏固定。",
+          "when": "用户打开 BenchGo 工作台"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-06 批准的 BenchGo 侧栏交互预览与实现任务"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-12-06T07:40:41.321Z",
+              "hash": "4320f69db7692d25b8df552f5fbb5347d6d94a13544bbeafc1773b4ec99fff2e",
+              "path": "plugins/base/client/workbench-sidebar.jsx",
+              "symbol": "WorkbenchRail"
+            },
+            {
+              "checkedAt": "2026-12-06T07:40:41.321Z",
+              "hash": "d95c18c3dca0368556e1c9a2472d63ba7d99c6e6c3136bfe823517aca341548f",
+              "path": "plugins/base/client/index.jsx",
+              "symbol": "Projects"
+            },
+            {
+              "checkedAt": "2026-12-06T07:40:41.321Z",
+              "hash": "6046038627d7e3faf18f065ca1fae88030c182c7c47c424d2b9ba27594cbe0bf",
+              "path": "plugins/superagent/client/index.jsx",
+              "symbol": "AssistantSidebarEntry"
+            },
+            {
+              "checkedAt": "2026-12-06T07:40:41.321Z",
+              "hash": "31a8059239aad1c99196d3d0e44dad830bcd735f234dc19a675bf07935d9a2e3",
+              "path": "scripts/desktop/prepare-workbench-rail.mjs",
+              "symbol": "attachWorkbenchRail"
+            }
+          ],
+          "note": "沿用工作台项目、会话、助手和设备服务。Windows 桌面活动栏由主窗口区域裁剪实现，最大化和全屏时恢复矩形窗口并固定活动栏。",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.base.sidebar.check",
+      "fields": [
+        "body.then",
+        "body.when",
+        "verification.checkedAt",
+        "verification.evidence",
+        "verification.note"
+      ],
+      "before": {
+        "id": "workbench.base.sidebar.check",
+        "type": "acceptance",
+        "title": "验证工作台侧栏与 Windows 活动栏",
+        "summary": "在真实工作台核对分区、会话、项目和原生窗口行为。",
+        "parent": "workbench.base.sidebar",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "given": [
+            "打开 BenchGo Windows 工作台并有可选的本地测试项目目录"
+          ],
+          "then": [
+            "普通窗口中图标不超出活动栏，鼠标和键盘可移动活动栏，全屏时固定",
+            "展开的项目分区置顶，滚动不移动项目标题，三个分区可独立折叠",
+            "资源范围、搜索、添加项目、主聊、旁聊和最近新建对话沿用真实工作台流程"
+          ],
+          "when": "切换窗口模式、操作活动栏和三个分区，并打开对话或添加项目。"
+        },
+        "verification": {
+          "checkedAt": "2026-12-06T07:37:35.077Z",
+          "evidence": [
+            {
+              "kind": "file",
+              "ref": "plugins/base/test/sidebar-icons-browser.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "plugins/base/test/sidebar-selection-ui.test.mjs"
+            },
+            {
+              "kind": "file",
+              "ref": "scripts/desktop/prepare-tray.test.mjs"
+            }
+          ],
+          "note": "使用隔离的 BenchGo Windows 桌面档案验证拖动、键盘和提示、全屏、最大化、窄窗口、分区独立折叠、项目标题固定、资源范围、搜索、添加本地项目、主聊、旁聊和最近新建空白对话。读取 HWND 区域确认空白边缘不在应用点击区域。未连接真实远程设备或配置模型。",
+          "status": "passed"
+        }
+      }
+    }
+  ]
+}

@@ -33,7 +33,10 @@ function ConnectionState({ icon = 'link', title, description, loading = false, c
   if (loading) return <Loading label={title} />;
   return <div className="ba-connection-placeholder" role="status" aria-busy={loading}><span className="ba-connection-placeholder-icon"><UIIcon name={icon} size={26} /></span><strong>{title}</strong><p>{description}</p>{children}</div>;
 }
-export function Connections({ api, onDirtyChange, active = true }) {
+export function Connections({ api, bot, onDirtyChange, active = true }) {
+  const call = (action, input, signal) => bot?.local === false
+    ? api('groupBotConnection', { botId: bot.id, hostId: bot.hostId, hostGeneration: bot.hostGeneration, connection: { ...input, action } }, signal)
+    : api(action, { ...input, ...(bot && { threadId: bot.threadId, botId: bot.id }) }, signal);
   const [confirm, confirmation] = useConfirmation();
   const formId = useId();
   const [catalog, setCatalog] = useState([]), [channel, setChannel] = useState('feishu');
@@ -57,7 +60,7 @@ export function Connections({ api, onDirtyChange, active = true }) {
   const requestApi = async (action, input = {}, signal = lifecycle.current.signal) => {
     const request = generation.current;
     signal.throwIfAborted();
-    const value = await api(action, input, signal);
+    const value = await call(action, input, signal);
     signal.throwIfAborted();
     if (!current(request)) throw Object.assign(new Error('请求已取消'), { name: 'AbortError' });
     return value;
@@ -82,7 +85,7 @@ export function Connections({ api, onDirtyChange, active = true }) {
   }, []);
   const cancelLogin = () => {
     const current = loginSession.current; loginSession.current = null; setLogin(null);
-    if (current) void api('connectionAction', { channel: current.channel, operation: 'cancelLogin', loginId: current.loginId }).catch(() => {});
+    if (current) void call('connectionAction', { channel: current.channel, operation: 'cancelLogin', loginId: current.loginId }).catch(() => {});
   };
   const loginAction = async operation => {
     retryAction.current = () => loginAction(operation);
@@ -90,7 +93,7 @@ export function Connections({ api, onDirtyChange, active = true }) {
     const request = generation.current;
     try {
       const value = await requestApi('connectionAction', { channel, operation, ...(loginSession.current ? { loginId: loginSession.current.loginId } : {}) });
-      if (request !== generation.current) { if (value.loginId) void api('connectionAction', { channel, operation: 'cancelLogin', loginId: value.loginId }).catch(() => {}); return; }
+      if (request !== generation.current) { if (value.loginId) void call('connectionAction', { channel, operation: 'cancelLogin', loginId: value.loginId }).catch(() => {}); return; }
       if (operation === 'startLogin') {
         loginSession.current = { channel, loginId: value.loginId };
         const image = await QRCode.toDataURL(value.qrContent, { width: 224, margin: 2 });
@@ -245,7 +248,7 @@ export function Connections({ api, onDirtyChange, active = true }) {
   ];
   return <section className="ba-group ba-connections" data-channel={channel}>{confirmation}<style>{css + feishuCss}</style>
     <header className="ba-studio-heading ba-connections-heading">
-      <div className="ba-studio-heading-main"><h1>多平台</h1><p>把助手接入常用平台，在熟悉的地方继续对话。</p></div>
+      <div className="ba-studio-heading-main"><h1>{bot ? `${bot.name} 的渠道` : '多平台'}</h1><p>{bot?.hostName || '把助手接入常用平台，在熟悉的地方继续对话。'}</p></div>
       <div className="ba-connections-actions">
         <div className="ba-row-actions">
           <Button variant={feishu ? 'outline' : 'ghost'} disabled={busy} onClick={reload}>重新加载</Button>

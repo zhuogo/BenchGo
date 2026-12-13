@@ -23,10 +23,12 @@ function harness({ configureError = false, credentialError = false, confirm = tr
   const react = { createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter(value => value !== false && value != null) }), useEffect(effect) { effects.push(effect); }, useRef: () => ({ current: 0 }), useState(initial) { const index = cursor++; if (!(index in state)) state[index] = initial; return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value; }]; } };
   const module = { exports: {} }, calls = [], visibilityListeners = new Set();
   const document = { visibilityState: 'visible', addEventListener: (_type, callback) => visibilityListeners.add(callback), removeEventListener: (_type, callback) => visibilityListeners.delete(callback) };
+  react.useId = () => 'connection-form';
   react.useRef = initial => { const index = refCursor++; return refs[index] ||= { current: initial }; };
   runInNewContext(code, { module, exports: module.exports, document, AbortController, AbortSignal, window: { confirm: () => confirm }, setTimeout: callback => { timers.add(callback); return callback; }, clearTimeout: callback => timers.delete(callback), require: path => path.endsWith('/ui/confirmation.jsx') ? { useConfirmation: () => [async () => confirm, null] } : path.endsWith('/ui/button.jsx') ? { Button: 'button' } : path.endsWith('/ui/collapsible.jsx') ? { Disclosure: 'Disclosure' } : path === 'react' ? react : path === 'qrcode' ? { toDataURL: async content => 'data:image/png;base64,' + content } : { SegmentedControl: 'Tabs', ChannelBrandIcon: 'Brand', CustomSelect: 'CustomSelect' } });
   const api = async (op, input) => {
     calls.push({ op, input });
+    if (op === 'groupBotConnection') { input = input.connection; op = input.action; }
     if (op === 'connectionAction') {
       if (action) return action(input);
       if (input.operation === 'startLogin') return { loginId: 'login-1', qrContent: 'qr-test', status: 'wait' };
@@ -39,7 +41,10 @@ function harness({ configureError = false, credentialError = false, confirm = tr
     if (op === 'connectionCatalog') { if (catalogError) throw new Error('状态服务暂不可用'); return { channels: state[0].map(item => ({ ...item, status: { enabled: true, authentication: 'verified', connection: { state: 'connected' } } })) }; }
     return {};
   };
-  return { state, calls, effects, timers, render: (props = {}) => { effects.length = 0; cursor = 0; refCursor = 0; return walk(module.exports.Connections({ api, ...props })); } };
+  return { state, calls, effects, timers,
+    get secrets() { return state[9]; }, get login() { return state[10]; },
+    get synced() { return state[19]; }, set synced(value) { state[19] = value; },
+    render: (props = {}) => { effects.length = 0; cursor = 0; refCursor = 0; return walk(module.exports.Connections({ api, ...props })); } };
 }
 test('status polling preserves drafts and ignores results after cleanup', async () => {
   const h = harness();
@@ -82,13 +87,13 @@ test('hidden connection view does not poll and a failed status refresh dims save
   const h = harness({ catalogError: true });
   h.state[4].authentication = 'verified';
   h.state[3].ownerIds = 'Unsaved:Owner';
-  h.state[18] = { telegram: { at: Date.now(), stale: false } };
+  h.synced = { telegram: { at: Date.now(), stale: false } };
   h.render(); const cleanup = h.effects.at(-1)();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.state[3].ownerIds, 'Unsaved:Owner');
   assert.equal(h.state[4].authentication, 'verified');
   assert.equal(h.render().find(node => node.type === 'Tabs').props.options[0].icon.props.available, false);
-  assert.equal(h.state[18].telegram.stale, true);
+  assert.equal(h.synced.telegram.stale, true);
   cleanup();
 });
 
@@ -99,6 +104,27 @@ test('channel saves only changed fields with opaque IDs and channel revision', a
   assert.deepEqual(JSON.parse(JSON.stringify(h.calls[0])), { op: 'connectionConfigure', input: { channel: 'telegram', patch: { ownerIds: ['Owner:Case/X', 'Owner:Y'] }, revision: 7 } });
   assert.equal(h.state[2].config.untouched, 'keep');
   assert.equal(h.state[2].config.tokenRef, 'safe-ref');
+});
+
+test('the communication settings editor keeps the selected BOT on reads and saves', async () => {
+  const h = harness(), bot = { id: 'bot-two', threadId: 'router-two', name: '第二个 BOT' };
+  h.render({ bot }).find(node => node.type === 'textarea').props.onChange({ target: { value: 'New:Owner' } });
+  await h.render({ bot }).find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
+  const poll = h.effects.at(-1)();
+  await new Promise(resolve => setImmediate(resolve));
+  poll();
+  assert.deepEqual(h.calls.map(row => row.op), ['connectionConfigure', 'connectionStatus', 'connectionCatalog']);
+  assert.ok(h.calls.every(({ input }) => input.threadId === bot.threadId && input.botId === bot.id));
+});
+
+test('remote BOT verification and configuration go to the owning host', async () => {
+  const h = harness(), bot = { id: 'bot-two', threadId: 'router-two', name: '远端 BOT', local: false, hostId: 'host-b', hostGeneration: 'generation-b' };
+  await h.render({ bot }).find(node => node.type === 'button' && node.children.includes('验证连接')).props.onClick();
+  h.render({ bot }).find(node => node.type === 'textarea').props.onChange({ target: { value: 'New:Owner' } });
+  await h.render({ bot }).find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(h.calls.map(({ input }) => input.connection.action), ['connectionVerify', 'connectionConfigure', 'connectionStatus']);
+  assert.ok(h.calls.every(({ op, input }) => op === 'groupBotConnection' && input.botId === bot.id
+    && input.hostId === bot.hostId && input.hostGeneration === bot.hostGeneration));
 });
 
 function feishuHarness(options) {
@@ -213,6 +239,7 @@ test('authenticated Feishu transport lights the brand before REST or message ver
 test('custom channel choices preserve opaque values and required validation before saving', async () => {
   const h = harness();
   h.state[0][0].fields.push({ key: 'mode', label: 'Mode', required: true, options: ['Opaque:Mode/X', { value: 'Opaque:Mode/Y', label: 'Y' }] });
+  h.state[3].ownerIds = 'New:Owner';
   await h.render().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
   assert.equal(h.calls.length, 0);
   assert.match(h.state[6], /Mode/);
@@ -226,7 +253,7 @@ test('credential entry clears plaintext and stores only returned reference in co
   const h = harness();
   h.render().find(node => node.type === 'input' && node.props.type === 'password').props.onChange({ target: { value: 'secret-value' } });
   await h.render().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
-  assert.equal(h.state[8].tokenRef, '');
+  assert.equal(h.secrets.tokenRef, '');
   assert.equal(h.state[3].tokenRef, 'channel-secret:opaque-id');
   assert.equal(h.calls[0].op, 'connectionCredential');
   assert.equal(h.calls[1].op, 'connectionConfigure');
@@ -238,10 +265,10 @@ test('cancel and channel switch clear credential plaintext', async () => {
   const enter = () => h.render().find(node => node.type === 'input' && node.props.type === 'password').props.onChange({ target: { value: 'secret-value' } });
   enter();
   h.render().find(node => node.type === 'button' && node.children.includes('取消输入')).props.onClick();
-  assert.equal(h.state[8].tokenRef, '');
+  assert.equal(h.secrets.tokenRef, '');
   enter();
   await h.render().find(node => node.type === 'Tabs').props.onChange('discord');
-  assert.equal(Object.keys(h.state[8]).length, 0);
+  assert.equal(Object.keys(h.secrets).length, 0);
 });
 test('QR login renders locally and merges only returned credential references into draft', async () => {
   const h = harness();
@@ -252,7 +279,7 @@ test('QR login renders locally and merges only returned credential references in
   assert.equal(h.state[3].accountId, 'Account:X');
   assert.equal(h.state[3].tokenRef, 'encrypted-ref');
   assert.equal(h.state[3].untouched, 'keep');
-  assert.equal(h.state[9], null);
+  assert.equal(h.login, null);
 });
 test('cancel QR login invokes cancellation and clears displayed QR', async () => {
   const h = harness(); h.state[0][0].capabilities = { qrLogin: true };
@@ -260,7 +287,7 @@ test('cancel QR login invokes cancellation and clears displayed QR', async () =>
   h.render().find(node => node.type === 'button' && node.children.includes('取消扫码')).props.onClick();
   assert.equal(h.calls.at(-1).input.operation, 'cancelLogin');
   assert.equal(h.calls.at(-1).input.loginId, 'login-1');
-  assert.equal(h.state[9], null);
+  assert.equal(h.login, null);
 });
 
 
@@ -271,6 +298,7 @@ test('credentials expose a single input and keep existing configuration when bla
   assert.equal(inputs[0].props.type, 'password');
   assert.equal(inputs[0].props.required, false);
   assert.equal(inputs[0].props.value, '');
+  h.state[3].ownerIds = 'New:Owner';
   await h.render().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
   assert.equal(h.calls.some(call => call.op === 'connectionCredential'), false);
   assert.equal(h.calls[0].input.patch.tokenRef, undefined);
@@ -280,7 +308,7 @@ test('credential failure retains input and prevents configuration save', async (
   const h = harness({ credentialError: true });
   h.render().find(node => node.type === 'input' && node.props.type === 'password').props.onChange({ target: { value: 'secret-value' } });
   await h.render().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
-  assert.equal(h.state[8].tokenRef, 'secret-value');
+  assert.equal(h.secrets.tokenRef, 'secret-value');
   assert.equal(h.state[3].tokenRef, 'safe-ref');
   assert.equal(h.state[6], 'credential failed');
   assert.equal(h.calls.length, 1);
@@ -291,7 +319,7 @@ test('configuration failure retries the saved reference without storing the secr
   h.render().find(node => node.type === 'input' && node.props.type === 'password').props.onChange({ target: { value: 'secret-value' } });
   const submit = () => h.render().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
   await submit();
-  assert.equal(h.state[8].tokenRef, '');
+  assert.equal(h.secrets.tokenRef, '');
   assert.equal(h.state[3].tokenRef, 'channel-secret:opaque-id');
   await submit();
   assert.equal(h.calls.filter(call => call.op === 'connectionCredential').length, 1);
@@ -302,6 +330,6 @@ test('clearing removes the reference explicitly and requires a replacement when 
   const h = harness();
   h.render().find(node => node.type === 'button' && node.children.includes('清除')).props.onClick();
   assert.equal(h.state[3].tokenRef, '');
-  assert.equal(h.state[8].tokenRef, '');
+  assert.equal(h.secrets.tokenRef, '');
   assert.equal(h.render().find(node => node.type === 'input' && node.props.type === 'password').props.required, true);
 });

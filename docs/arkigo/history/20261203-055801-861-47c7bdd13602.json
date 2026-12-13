@@ -1,0 +1,26 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T05:58:01.861Z",
+  "by": "codex",
+  "reason": "明确远端工作台切换深浅主题的保存和刷新行为",
+  "base": "d9110f2acb0e",
+  "result": "47c7bdd13602",
+  "changes": [
+    {
+      "op": "add",
+      "id": "link.connect.workbench-theme"
+    },
+    {
+      "op": "add",
+      "id": "link.connect.workbench-theme-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "link.connect.workbench-theme-check",
+        "to": "link.connect.workbench-theme",
+        "type": "verifies"
+      }
+    }
+  ]
+}

@@ -1,18 +1,19 @@
 import { channelMessageRecordOf, channelMessageRecordType } from './channel-session-record.mjs';
 import { chatPublicationRecordOf, hostReplyPublicationOf, isHostReplyRequest, isTaskResultReplyRequest, isUserStoppedTurn } from '../../base/shared/public-chat-record.mjs';
-import { appendPluginRecord } from '@deepseek-ai/dsh-session';
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store';
 import { mediaResultFile, NATIVE_MEDIA_RESULT } from '../../media/shared/generation-result.mjs';
 import { fallbackRequestIds, readModelFallbacks, modelFallbackType } from './model-fallback.mjs';
 import { questionBatch, questionAnswers, questionReplyText, readQuestionReply } from './question-reply.mjs';
 import { approvalChatBinding } from './approval-chat-binding.mjs';
 import { routerRecoveryRequests, routerRecoverySource } from './router-recovery.mjs';
+import { isBotConsultation } from './bots.mjs';
 
 export const chatPublicationType = 'plugin:benchgo-plugin/chat-publication';
 const fail = message => Object.assign(new Error(message), { code: 'CHAT_PUBLICATION_REJECTED' });
 const userEvent = (event, events) => event.type === 'user/message' && (event.data?.source?.kind === 'user' || readQuestionReply(event.data, events));
 // Retired execution prompts still delimit replies when replaying old transcripts.
 export const isLegacyExecutionInput = request => request?.source?.kind === 'benchgo-execution-input';
-const internalReply = request => isHostReplyRequest(request) || isLegacyExecutionInput(request);
+const internalReply = request => isHostReplyRequest(request) || isLegacyExecutionInput(request) || isBotConsultation(request);
 const conversationalReply = request => !internalReply(request) || isTaskResultReplyRequest(request);
 const replyEvent = (event, events) => userEvent(event, events) || event.type === 'user/message' && internalReply(event.data);
 const isRetryEvent = event => event.type === 'user/message' && event.data.source?.kind === 'retry' && event.data.content?.length === 0;
@@ -163,6 +164,16 @@ export function projectChatMessages(events, { approvalForRequest } = {}) {
       lastAssistant = undefined; publicParts = [];
     } else if (event.type === chatPublicationType && event.ignorable === true) {
       const row = event.data;
+      if (['bot-welcome', 'bot-consultation', 'bot-consultation-status'].includes(row?.kind)
+        && typeof row.requestId === 'string' && typeof row.text === 'string' && row.text.trim()
+        && (row.kind !== 'bot-consultation' || typeof row.author?.name === 'string')) {
+        if (published.has(row.requestId)) continue;
+        published.add(row.requestId);
+        const text = row.kind === 'bot-consultation' ? `来自 ${row.author.name.replace(/[\\`*_\[\]<>]/gu, '\\$&')}\n\n${row.text}` : row.text;
+        rows.push({ seq: event.seq, id: `reply:${row.requestId}`, requestId: row.requestId, role: 'assistant', kind: 'final',
+          text, content: [{ type: 'text', text }], time: event.time, ...(row.author ? { author: row.author, replyTo: row.replyTo } : {}) });
+        continue;
+      }
       if (internalReply(requests.get(row?.requestId)) && ['state', 'approval', 'recovery', 'watchdog'].includes(requests.get(row.requestId).source.replyKind)) {
         if (users.has(row.requestId) && !published.has(row.requestId) && chatPublicationRecordOf(event, requests.get(row.requestId))) {
           published.add(row.requestId);

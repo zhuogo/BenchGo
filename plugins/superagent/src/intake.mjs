@@ -39,7 +39,8 @@ export function ingestAssistantEvent(database, event, policy) {
   const input = {
     id: `trigger:${createHash('sha256').update(event.sourceKey).digest('hex')}`,
     dedupeKey: event.sourceKey,
-    thread: { id: event.threadId, source: { type: event.channel, id: event.threadId } },
+    thread: { id: event.threadId, source: { type: event.channel, id: event.threadId },
+      ...(event.source.connectionId && { metadata: { connectionId: event.source.connectionId, botId: event.source.botId } }) },
     source: { ...event.source, mentioned: event.mentioned === true },
     actor: { id: event.actor.id, kind: event.actor.kind },
     content: event.text,

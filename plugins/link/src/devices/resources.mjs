@@ -1,7 +1,8 @@
 import { deviceIdentity, selectRoute } from './routes.mjs';
 import { remoteAgent, remoteJson } from './remote.mjs';
 const kinds = new Set(['projects', 'sessions', 'recent', 'models', 'capabilities', 'tasks']);
-const actions = new Set(['state', 'models', 'create', 'history', 'send', 'cancel', 'respond', 'resources', 'execution', 'management', 'sessionAction', 'workspaceAction']);
+const scopedActions = ['executionSession', 'groupResource'];
+const actions = new Set(['state', 'models', 'create', 'history', 'send', 'cancel', 'respond', 'resources', 'execution', ...scopedActions, 'management', 'sessionAction', 'workspaceAction']);
 const fail = (message, code, status = 400) => Object.assign(new Error(message), { code, status });
 const networkErrors = new Set(['OFFLINE', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENETUNREACH', 'EHOSTUNREACH', 'ENOTFOUND', 'EAI_AGAIN', 'EPIPE', 'ERR_SOCKET_CLOSED', 'ERR_STREAM_PREMATURE_CLOSE', 'ROUTES_COOLDOWN']);
 /** Reachability is separate from authorization and resource/business failures. */
@@ -72,6 +73,8 @@ export function createDeviceResources({ registry, local, request = remoteJson, r
         if (expectedHostId !== saved.hostId || expectedAuthorizationId !== saved.authorizationId) throw fail('工作区所属设备的身份或授权已变化，请刷新后重试', 'IDENTITY_CHANGED', 409);
         return;
       }
+      if (scopedActions.includes(input.action) && saved && (expectedHostId !== saved.hostId || expectedAuthorizationId !== saved.authorizationId))
+        throw fail('资源设备身份或授权已变化，请重新打开资源', 'IDENTITY_CHANGED', 409);
       if (!['sessionAction', 'execution'].includes(input.action)) return;
       if (input.action === 'execution' && (!expectedHostId || !expectedAuthorizationId) && deviceId !== 'local') throw fail('执行操作需要冻结的目标身份和授权', 'INVALID_EXECUTION_IDENTITY');
       if ([expectedHostId, expectedAuthorizationId].some(value => value !== null && (typeof value !== 'string' || !value || value.length > 256))) throw fail('缺少会话所属设备的身份快照，请刷新设备目录', 'INVALID_SESSION_ACTION');
@@ -80,6 +83,7 @@ export function createDeviceResources({ registry, local, request = remoteJson, r
     if (deviceId === 'local') { assertExpected(null); return local(input, signal); }
     const saved = registry.get(deviceId);
     assertExpected(saved);
+    const requestTimeout = input.action === 'groupResource' && input.command?.action === 'clone' ? 5 * 60_000 + timeout : timeout;
     return connected(deviceId, saved, signal, async (target, options, connection) => {
       let outbound = input;
       if (input.action === 'execution' && input.operation === 'submit' && signSource) {
@@ -97,22 +101,22 @@ export function createDeviceResources({ registry, local, request = remoteJson, r
         }
         throw error;
       });
-      if (input.action === 'execution' && (value?.hostId !== saved.hostId || value?.authorizationId !== saved.authorizationId)) throw fail('执行回执的目标身份或授权不一致', 'IDENTITY_CHANGED', 403);
+      if (['execution', ...scopedActions].includes(input.action) && (value?.hostId !== saved.hostId || value?.authorizationId !== saved.authorizationId)) throw fail('资源回执的目标身份或授权不一致', 'IDENTITY_CHANGED', 403);
       if (workspaceWrite && (value?.hostId !== saved.hostId || value?.authorizationId !== saved.authorizationId)) throw fail('工作区回执的目标身份或授权不一致', 'IDENTITY_CHANGED', 403);
       if (saved.hostId && value?.hostId && saved.hostId !== value.hostId) throw fail('目标身份已变化，请重新配对', 'IDENTITY_CHANGED', 403);
       if (input.action === 'resources' && value?.available === false) throw fail('目标资源不可用', value.code || 'QUERY_FAILED');
       if (input.action === 'execution' && input.operation === 'catalog') connection.executionSourceProof = value?.executionSourceProof === 1;
       return value;
-    });
+    }, requestTimeout);
   };
-  const connected = async (deviceId, saved, signal, rpc) => {
+  const connected = async (deviceId, saved, signal, rpc, requestTimeout = timeout) => {
     let connection = connections.get(deviceId);
     if (!connection || connection.identity !== identity(saved)) {
       invalidate(deviceId);
       connection = { identity: identity(saved), controller: new AbortController(), observed: 0 };
       connections.set(deviceId, connection);
     }
-    const bounded = AbortSignal.any([...(signal ? [signal] : []), connection.controller.signal, AbortSignal.timeout(timeout)]), order = ++sequence;
+    const bounded = AbortSignal.any([...(signal ? [signal] : []), connection.controller.signal, AbortSignal.timeout(requestTimeout)]), order = ++sequence;
     let agent;
     try {
       // Share in-flight selection and briefly retain a verified route; never replay an RPC.
@@ -137,7 +141,7 @@ export function createDeviceResources({ registry, local, request = remoteJson, r
         connection.agent = remoteAgent(target, { maxSockets: 4, maxFreeSockets: 2 }); connection.routeKey = routeKey;
       }
       agent = connection.agent;
-      const value = await rpc(target, { signal: bounded, agent }, connection);
+      const value = await rpc(target, { signal: bounded, agent, timeout: requestTimeout }, connection);
       bounded.throwIfAborted(); current(deviceId, connection);
       observe(deviceId, connection, order, 'online');
       return value;

@@ -39,6 +39,12 @@ export function roleModels(primary, config = {}, role = 'router') {
   return orderedModels(primary, workers.length || harness !== 'official' ? workers : main);
 }
 
+export function botRouterModels(bot, config) {
+  const preferred = bot?.modelPreference?.model;
+  const configured = preferred && config.models.find(model => model.providerId === preferred.providerId && model.modelId === preferred.modelId);
+  return roleModels(configured || preferred, config, 'router');
+}
+
 /** Share capability routing without changing each caller's tool permissions. */
 export function auxiliaryRoute(primary, config = {}, capability, routePolicy = 'router-fallback') {
   if (!['router-fallback', 'auxiliary-only'].includes(routePolicy)) throw new Error('Unknown auxiliary route policy');

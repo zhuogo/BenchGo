@@ -103,7 +103,12 @@ async function fixture() {
         effect(setup){effects.push(setup());},
         sessions:{binding:()=>undefined,list:{getSnapshot:()=>({projectionsBySession:{},byId:{project:{cwd:workspace}}})}},
         slots:{inject(_name,setup){setup();},register(options,Component){slots.set(options.name,{Component,props:options.inject()});}},
-        contextMenus:{register(item){providers.push(item);},notify(message){window.fileNotice=message;},open({kind,value}){gateway(providers.find(item=>item.target===kind).resolve(value));}},
+        contextMenus:{register(item){providers.push(item);},notify(message){window.fileNotice=message;},open({kind,value}){gateway(providers.find(item=>item.target===kind).resolve(value));},
+          resolve(target){return {
+            source:{getSnapshot:()=>[{id:'reference.file/addToChat',disabled:window.disableReference}]},
+            select(id){window.selectedReference={id,target};},
+            dispose(){window.referenceDisposed=true;},
+          };}},
       };
       mountProjectFileActions(ctx);
       window.releaseFileActions=()=>{for(const effect of effects.reverse())if(typeof effect==='function')effect();};
@@ -113,7 +118,10 @@ async function fixture() {
         refresh=()=>fetch('fixture-entries').then(result=>result.json()).then(setEntries);
         useEffect(()=>{refresh();},[]);
         const overlay=slots.get('shell.overlay'), toolbar=slots.get('sidebar.right.tab.files.actions');
-        return <main data-sidebar-right-session="project"><section data-files-page>
+        return <main data-sidebar-right-session="project">
+          <div data-conversation-session="project"><div data-composer-input contentEditable="true"/></div>
+          <div data-conversation-session="other"><div data-composer-input contentEditable="true"/></div>
+          <section data-files-page>
           <toolbar.Component {...toolbar.props} absolutePath={workspace} sessionId="project"/>
           <button data-files-reload onClick={refresh}>刷新</button>
           <aside data-files-navigator="pane" data-files-root={workspace}>
@@ -280,6 +288,38 @@ test('remote rightbar actions and native file drag work through the project file
   await row('改名.txt').waitFor();
   const transfer = await page.evaluateHandle(() => new DataTransfer());
   assert.equal(await row('改名.txt').getAttribute('draggable'), 'true');
+  const input = page.locator('[data-conversation-session="project"] [data-composer-input]');
+  const other = page.locator('[data-conversation-session="other"] [data-composer-input]');
+  const start = () => row('改名.txt').dispatchEvent('dragstart', { dataTransfer: transfer });
+  await start();
+  await other.dispatchEvent('drop', { dataTransfer: transfer });
+  assert.equal(await page.evaluate(() => window.selectedReference), undefined);
+  await start();
+  await input.evaluate(node => node.setAttribute('inert', ''));
+  await input.dispatchEvent('drop', { dataTransfer: transfer });
+  await input.evaluate(node => node.removeAttribute('inert'));
+  assert.equal(await page.evaluate(() => window.selectedReference), undefined);
+  await start();
+  const tree = page.locator('[data-files-navigator]');
+  await tree.evaluate(node => { node.dataset.filesRoot += '/elsewhere'; });
+  await input.dispatchEvent('drop', { dataTransfer: transfer });
+  await tree.evaluate((node, root) => { node.dataset.filesRoot = root; }, workspace);
+  assert.equal(await page.evaluate(() => window.selectedReference), undefined);
+  await start();
+  await page.evaluate(() => { window.disableReference = true; });
+  await input.dispatchEvent('drop', { dataTransfer: transfer });
+  assert.equal(await page.evaluate(() => window.selectedReference), undefined);
+  assert.equal(await page.evaluate(() => window.referenceDisposed), true);
+  await page.evaluate(() => { window.disableReference = false; });
+  await start();
+  await input.dispatchEvent('dragover', { dataTransfer: transfer });
+  assert.equal(await input.getAttribute('data-benchgo-drop-target'), '');
+  await input.dispatchEvent('drop', { dataTransfer: transfer });
+  assert.equal(await input.getAttribute('data-benchgo-drop-target'), null);
+  assert.deepEqual(await page.evaluate(() => window.selectedReference), {
+    id: 'reference.file/addToChat', target: { kind: 'file', value: { sessionId: 'project', path: workspace + '/改名.txt' } },
+  });
+  assert.equal(await readFile(join(directory, '改名.txt'), 'utf8'), '原有内容');
   await row('改名.txt').dispatchEvent('dragstart', { dataTransfer: transfer });
   await row('文件夹').dispatchEvent('dragover', { dataTransfer: transfer });
   assert.equal(await row('文件夹').locator('..').getAttribute('data-benchgo-drop-target'), '');

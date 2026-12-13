@@ -6,10 +6,16 @@ import { assertSameOrigin } from '../shared/http.mjs';
 import { readJson } from '../shared/http.mjs';
 import { MachineUsageImporter } from './usage-import.mjs';
 import { usageTimeline } from './usage-timeline.mjs';
+import { compareUsageTimes, groupUsage } from './usage-group.mjs';
 import { assistantStreamFirstTokenTime } from '@deepseek-ai/dsh-llm';
 
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 const sum = values => values.length && values.every(value => value !== null) ? values.reduce((a, b) => a + b, 0) : null;
+const validatePage = ({ page = 1, pageSize = 50 }) => {
+  if (!Number.isSafeInteger(page) || page < 1 || ![25, 50, 100].includes(pageSize)) throw Error('无效的分页参数');
+};
+const sharedFields = ['time', 'tool', 'model', 'inputTokens', 'outputTokens', 'totalTokens', 'cacheReadTokens', 'status', 'source'];
+const turnKey = (sessionId, turnId) => JSON.stringify([sessionId, turnId]);
 export function normalizeUsage(usage = {}, convention = 'disjoint') {
   const input = count(usage.inputTokens ?? usage.input_tokens ?? usage.input);
   const outputTokens = count(usage.outputTokens ?? usage.output_tokens ?? usage.output);
@@ -23,11 +29,27 @@ export function normalizeUsage(usage = {}, convention = 'disjoint') {
 }
 
 export class UsageLedger {
-  constructor(directory) { this.path = join(directory, 'usage.json'); this.rows = new Map(); this.writes = Promise.resolve(); this.error = null; this.queryCache = new Map(); }
+  constructor(directory) { this.path = join(directory, 'usage.json'); this.rows = new Map(); this.turns = new Map(); this.writes = Promise.resolve(); this.error = null; this.queryCache = new Map(); }
   async open() {
     try { const data = JSON.parse(await readFile(this.path, 'utf8')); if (data.version !== 1 || !Array.isArray(data.rows)) throw Error('Unsupported usage ledger'); for (const row of data.rows) this.rows.set(row.id, row); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
+    for (const row of this.rows.values()) this.indexTurn(row);
     return this;
+  }
+  indexTurn(row, removing = false) {
+    if (row.sessionId == null || row.turnId == null) return;
+    const key = turnKey(row.sessionId, row.turnId);
+    let ids = this.turns.get(key);
+    if (removing) {
+      ids?.delete(row.id);
+      if (ids?.size === 0) this.turns.delete(key);
+    } else {
+      if (!ids) this.turns.set(key, ids = new Set());
+      ids.add(row.id);
+    }
+  }
+  rowsForTurn(sessionId, turnId) {
+    return Array.from(this.turns.get(turnKey(sessionId, turnId)) ?? [], id => this.rows.get(id));
   }
   put(row) {
     // Strict allowlist: never persist prompts, completions, arbitrary event payloads or credentials.
@@ -39,10 +61,16 @@ export class UsageLedger {
       for (const key of Object.keys(safe)) if (safe[key] === null && prior[key] !== null) safe[key] = prior[key];
     }
     if (JSON.stringify(prior) === JSON.stringify(safe)) return;
+    if (prior?.sessionId !== safe.sessionId || prior?.turnId !== safe.turnId) {
+      if (prior) this.indexTurn(prior, true);
+      this.indexTurn(safe);
+    }
     this.rows.set(safe.id, safe); this.dirty = true; this.queryCache.clear();
   }
   delete(id) {
+    const row = this.rows.get(id);
     if (!this.rows.delete(id)) return;
+    this.indexTurn(row, true);
     this.dirty = true; this.queryCache.clear();
   }
   flush() {
@@ -65,7 +93,7 @@ export class UsageLedger {
     return this.flushing;
   }
   query({ start, end, page = 1, pageSize = 50, timeZone = 'UTC' } = {}) {
-    if (!Number.isSafeInteger(page) || page < 1 || ![25, 50, 100].includes(pageSize)) throw Error('无效的分页参数');
+    validatePage({ page, pageSize });
     const from = Date.parse(start), to = Date.parse(end);
     if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) throw Error('请选择有效起止日期');
     const managed = this.managed?.() ?? new Map();
@@ -79,7 +107,7 @@ export class UsageLedger {
     const cached = this.queryCache.get(cacheKey);
     const respond = result => {
       const pageCount = Math.max(1, Math.ceil(result.rows.length / pageSize)), currentPage = Math.min(page, pageCount);
-      return { start, end, timeline: result.timeline, page: currentPage, pageSize, pageCount, summary: result.summary, groups: result.groups, records: result.rows.slice((currentPage - 1) * pageSize, currentPage * pageSize), recordCount: result.rows.length, error: this.error, coverage: { ...(this.importer?.coverage ?? { state: 'idle', sources: [] }), ...(this.scanPending ? { state: 'scanning' } : {}), historyState: this.historyState ?? 'idle', excludedDuplicates: result.excludedDuplicates, deduplication: '完整导入的原生会话以本机历史为准；未完整导入的已管理会话保留实时记录，不叠加历史；未匹配会话按原生调用标识独立统计' } };
+      return { start, end, snapshot: result.snapshot, timeline: result.timeline, page: currentPage, pageSize, pageCount, summary: result.summary, groups: result.groups, records: result.rows.slice((currentPage - 1) * pageSize, currentPage * pageSize), recordCount: result.rows.length, error: this.error, coverage: { ...(this.importer?.coverage ?? { state: 'idle', sources: [] }), ...(this.scanPending ? { state: 'scanning' } : {}), historyState: this.historyState ?? 'idle', excludedDuplicates: result.excludedDuplicates, deduplication: '完整导入的原生会话以本机历史为准；未完整导入的已管理会话保留实时记录，不叠加历史；未匹配会话按原生调用标识独立统计' } };
     };
     if (cached) { this.queryCache.delete(cacheKey); this.queryCache.set(cacheKey, cached); return respond(cached); }
     let excludedDuplicates = 0;
@@ -90,7 +118,7 @@ export class UsageLedger {
       const duplicate = row.source === 'machine' ? managedKeys.has(nativeKey) && !preferred.has(nativeKey) : nativeKey && preferred.has(nativeKey);
       if (duplicate) { excludedDuplicates++; return false; }
       const time = Date.parse(row.time); return time >= from && time < to;
-    }).sort((a, b) => b.time.localeCompare(a.time));
+    }).sort(compareUsageTimes);
     const groups = new Map();
     for (const row of rows) { const key = JSON.stringify([row.tool, row.model]); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(row); }
     const summarize = group => {
@@ -101,14 +129,16 @@ export class UsageLedger {
       const cacheMeasured = group.map(row => ({ cache: count(row.cacheReadTokens), prompt: count(row.totalTokens) !== null && count(row.outputTokens) !== null && row.totalTokens >= row.outputTokens ? row.totalTokens - row.outputTokens : sum([count(row.inputTokens), count(row.cacheReadTokens), count(row.cacheWriteTokens)]) })).filter(row => row.cache !== null && row.prompt !== null);
       const prompt = sum(cacheMeasured.map(row => row.prompt)), cache = sum(cacheMeasured.map(row => row.cache));
       const timed = group.filter(row => row.durationMs > 0 && row.outputTokens !== null);
+      const timedOutputTokens = sum(timed.map(row => row.speedOutputTokens ?? row.outputTokens)), durationMs = sum(timed.map(row => row.durationMs));
       const context = group.filter(row => row.contextTokens !== null).sort((a, b) => b.contextTokens - a.contextTokens)[0];
       return { calls: group.length, inputTokens, outputTokens: total('outputTokens'), totalTokens: total('totalTokens'), cacheReadTokens, cacheWriteTokens,
         cacheHitRate: prompt > 0 && cache !== null ? cache / prompt : null, contextTokens: context?.contextTokens ?? null,
         incompleteCalls: group.filter(row => ['inputTokens', 'outputTokens', 'totalTokens', 'cacheReadTokens'].some(field => count(row[field]) === null)).length,
-        contextWindow: context?.contextWindow ?? null, tokensPerSecond: timed.length ? timed.reduce((n, row) => n + (row.speedOutputTokens ?? row.outputTokens), 0) / timed.reduce((n, row) => n + row.durationMs / 1000, 0) : null, measuredCalls: group.filter(row => row.totalTokens !== null).length };
+        contextWindow: context?.contextWindow ?? null, tokensPerSecond: durationMs > 0 ? timedOutputTokens * 1000 / durationMs : null,
+        cacheHitTokens: cache, cachePromptTokens: prompt, timedOutputTokens, durationMs, measuredCalls: group.filter(row => row.totalTokens !== null).length };
     };
     const timeline = usageTimeline(rows, { start, end, timeZone });
-    const result = { rows, timeline, summary: summarize(rows), groups: [...groups.values()].map(group => ({ tool: group[0].tool, model: group[0].model, ...summarize(group) })), excludedDuplicates };
+    const result = { snapshot: randomUUID(), rows, timeline, summary: summarize(rows), groups: [...groups.values()].map(group => ({ tool: group[0].tool, model: group[0].model, ...summarize(group) })), excludedDuplicates };
     this.queryCache.set(cacheKey, result);
     if (this.queryCache.size > 6) this.queryCache.delete(this.queryCache.keys().next().value);
     return respond(result);
@@ -153,13 +183,14 @@ export async function mountUsage(ctx, commander, options = {}) {
       const message = event.data.message; ledger.put({ id: 'native:' + key + ':' + (message.id ?? event.seq), tool: session.provider, model: message.model ?? session.model ?? null, time: event.time, sessionId: session.id, turnId: event.turnId, status: session.status, durationMs: null, ...normalizeUsage(message.usage) });
     }
     if (event.type === 'turn.completed') {
-      const turnRows = [...ledger.rows.values()].filter(row => row.sessionId === session.id && row.turnId === event.turnId);
+      const turnRows = ledger.rowsForTurn(session.id, event.turnId);
       for (const row of turnRows) ledger.put({ ...row, status: event.data.status, durationMs: null, speedOutputTokens: null });
-      if (![...ledger.rows.values()].some(row => row.sessionId === session.id && row.turnId === event.turnId)) ledger.put({ id: 'native:' + key + ':turn', tool: session.provider, model: session.model, time: event.time, sessionId: session.id, turnId: event.turnId, status: event.data.status });
+      if (!turnRows.length) ledger.put({ id: 'native:' + key + ':turn', tool: session.provider, model: session.model, time: event.time, sessionId: session.id, turnId: event.turnId, status: event.data.status });
     }
   };
   const attachNative = (child, source) => {
     for (const session of source.sessions.values()) for (const event of session.events) native(source, event);
+    scheduleFlush();
     const listener = event => { native(source, event); if (['usage', 'message', 'turn.completed'].includes(event.type)) scheduleFlush(); };
     source.on('event', listener);
     child.effect(() => () => source.off('event', listener));
@@ -221,21 +252,36 @@ export async function mountUsage(ctx, commander, options = {}) {
       if (historySource === source) ledger.historyState = 'complete';
     })().catch(error => { if (historySource === source) { ledger.error = error.message; ledger.historyState = 'error'; } });
   };
+  const read = input => {
+    // Validate before triggering scans. The interval cache is reused for the response.
+    ledger.query(input);
+    void readHistory();
+    if (!initialScan || input.refresh === true && !ledger.scanPending) {
+      clearTimeout(scanTimer); scanTimer = null; scanRounds = 0;
+      initialScan = scanMachine();
+    }
+    return ledger.query(input);
+  };
+  const readDevice = input => {
+    const { records, coverage, error, ...data } = read(input);
+    return { ...data, error: Boolean(error), coverage: { state: coverage.state, historyState: coverage.historyState },
+      records: records.map(row => Object.fromEntries(sharedFields.map(field => [field, row[field]]))) };
+  };
+  const query = (input, scope, signal) => {
+    validatePage(input);
+    return scope ? groupUsage(input, readDevice, scope, signal).then(result => ({ ...result, error: ledger.error })) : read(input);
+  };
+  ctx.provide?.('benchgoUsage', { query, readDevice });
   ctx.effect(() => ctx.connection.fetch.register({ path: '/api/commander/usage', methods: ['POST'], requestBody: 'buffered', async fetch(request) {
     try {
-      assertSameOrigin(request); const input = await readJson(request);
-      // Validate before starting auxiliary IO; query's interval cache also makes
-      // this first read reusable after coverage changes below.
-      ledger.query(input);
-      void readHistory();
-      if (!initialScan || input.refresh === true && !ledger.scanPending) {
-        clearTimeout(scanTimer); scanTimer = null; scanRounds = 0;
-        initialScan = scanMachine();
-      }
-      return Response.json(ledger.query(input), { headers: { 'cache-control': 'no-store' } });
+      assertSameOrigin(request);
+      const input = await readJson(request);
+      const value = await query(input, ctx.get?.('benchgoLink')?.usageScope?.(), request.signal);
+      return Response.json(value, { headers: { 'cache-control': 'no-store' } });
     }
     catch (error) { return Response.json({ error: error.message }, { status: 400 }); }
   } }));
   ctx.effect(() => async () => { stopped = true; clearTimeout(scanTimer); clearTimeout(flushTimer); await backfill; await ledger.importer.close(); await ledger.flush(); });
-  await ledger.flush(); return ledger;
+  scheduleFlush();
+  return ledger;
 }

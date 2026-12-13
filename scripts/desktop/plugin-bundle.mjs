@@ -8,14 +8,13 @@ const localPayloadPolicy = fileURLToPath(new URL('./payload-policy.mjs', import.
 const payloadPolicy = existsSync(localPayloadPolicy) ? localPayloadPolicy : join(process.resourcesPath ?? '', 'benchgo', 'payload-policy.mjs');
 const { assertEmbeddedServerSeed, assertSidebarPayload, inspectPluginPayload, omitClaudeNative, packedPluginFiles, SERVER_PAYLOAD_FILES } = await import(pathToFileURL(payloadPolicy).href);
 const localShared = fileURLToPath(new URL('./shared', import.meta.url));
+const checkoutShared = resolve(import.meta.dirname, '../../plugins/base/shared');
 const packagedShared = typeof process.resourcesPath === 'string' ? join(process.resourcesPath, 'benchgo', 'shared') : undefined;
-const helperRoot = existsSync(join(localShared, 'plugin-install.mjs'))
-  ? localShared
-  : packagedShared && existsSync(join(packagedShared, 'plugin-install.mjs'))
-    ? packagedShared
-    : resolve(import.meta.dirname, '../../plugins/base/shared');
+const helperRoot = [localShared, checkoutShared, packagedShared]
+  .find(path => path && existsSync(join(path, 'plugin-install.mjs'))) ?? checkoutShared;
 const importShared = name => import(pathToFileURL(join(helperRoot, name)).href);
-const { activateRelease, getInstallState, prepareRelease, releaseBundleName } = await importShared('plugin-install.mjs');
+const { activateRelease, assertReleaseVersion, firstInstallTools, getInstallState, prepareRelease, prunePluginReleases, releaseBundleName } = await importShared('plugin-install.mjs');
+export { prunePluginReleases };
 const { compareVersions } = await importShared('update-feed.mjs');
 
 const PLUS = 'benchgo-plugin';
@@ -36,7 +35,15 @@ function findPackage(name, from) {
 
 // Schemastery is a pure validator using Symbol.for('schemastery') across copies,
 // not a Cordis service. Vendors retain their compatible schema library.
-function sharedPackage(name) { return name.startsWith('@deepseek-ai/') && !['@deepseek-ai/schemastery', '@deepseek-ai/cosmokit'].includes(name); }
+const externalBrowserPackages = new Set([
+  '@deepseek-ai/dsh-browser-use',
+  '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp',
+  '@deepseek-ai/dsh-experimental-browser-use-runtime',
+]);
+export function sharedPackage(name) {
+  return name.startsWith('@deepseek-ai/') && !externalBrowserPackages.has(name)
+    && !['@deepseek-ai/schemastery', '@deepseek-ai/cosmokit'].includes(name);
+}
 
 /** Resolve source builds against the pinned official CLI dependency graph. */
 export function officialSourcePackages(cli = resolve(import.meta.dirname, '../../deepseek-harness/apps/cli')) {
@@ -87,7 +94,7 @@ export function assertBrowserPlatformPeer(name, spec, metadata, { officialRoot =
 }
 
 /** Copy published plugin files and required JS dependencies without duplicating Cordis or official services. */
-export function stagePluginBundle({ runtime, output, plugin = resolve(import.meta.dirname, '../../plugins/base'), platform = process.platform, arch = process.arch, serverResources = 'full', includeServerResources = true }) {
+export function stagePluginBundle({ runtime, output, plugin = resolve(import.meta.dirname, '../../plugins/base'), platform = process.platform, arch = process.arch, serverResources = 'full', includeServerResources = true, standalone = false }) {
   runtime = runtime ? resolve(runtime) : null; plugin = resolve(plugin);
   const manifest = readJson(join(plugin, 'package.json'));
   if (!['benchgo', 'benchgo-plugin'].includes(manifest.name) || !manifest.dsh?.bundle?.patch) throw new Error('Plus bundle: expected the BenchGo bundle package');
@@ -100,12 +107,12 @@ export function stagePluginBundle({ runtime, output, plugin = resolve(import.met
   if (existsSync(composition)) throw new Error(`Plus bundle: composition already exists: ${composition}`);
   if (existsSync(destination)) throw new Error(`Plus bundle: destination already exists: ${destination}`);
   // npm supplies the package's own files allowlist; never ship the source workspace or private config.
-  const files = packedPluginFiles(plugin);
+  const files = packedPluginFiles(plugin).filter(path => !standalone || !path.startsWith('lib/server/'));
   for (const required of ['src/plugin.mjs', 'lib/modules/harness/src/plugin.mjs', 'lib/modules/superagent/src/plugin.mjs', 'lib/modules/harness/src/runtime.mjs', 'lib/modules/harness/src/mcp.mjs', 'lib/modules/superagent/src/service.mjs', 'lib/client.js', 'lib/link.mjs', 'lib/link-web/index.html', 'lib/relay/run-relay-server.cjs', 'lib/relay/ip-certificate.mjs', 'lib/relay/relay.example.json', 'lib/modules/media/src/plugin.mjs', 'lib/modules/interactive/src/prompt.mjs', 'lib/modules/efficiency/src/plugin.mjs', 'lib/modules/workbench/src/plugin.mjs', 'lib/modules/workbench/lib/ssh-host.mjs', 'cordis.patch.yml']) {
     if (!files.includes(required) || !existsSync(join(plugin, required))) throw new Error(`Plus bundle: missing built file ${required}; run build:plus first`);
   }
   assertSidebarPayload(plugin);
-  const serverPayload = assertEmbeddedServerSeed({ plugin, files, delivery: serverResources, required: includeServerResources });
+  const serverPayload = standalone ? null : assertEmbeddedServerSeed({ plugin, files, delivery: serverResources, required: includeServerResources });
   const shared = new Map();
   const copied = new Set();
   const omitted = new Set();
@@ -243,9 +250,11 @@ export async function initializePluginProfile({ runtime, resources, profile, see
   if (existsSync(join(runtime, 'node_modules', 'benchgo-plugin', 'package.json'))) throw new Error('BenchGo: 此应用仍内置锁定插件，请安装新版桌面应用以迁移');
   seed = resolve(seed ?? join(resources, 'benchgo', 'seed'));
   const seedMetadata = readJson(join(seed, 'release.json'));
-  const boot = await import(pathToFileURL(join(runtime, 'node_modules/@deepseek-ai/dsh-app-boot/lib/index.js')).href);
-  const home = await import(pathToFileURL(join(runtime, 'node_modules/@deepseek-ai/dsh-home-paths/lib/index.js')).href);
-  const dshHome = home.resolveDshHome();
+  let dshHome;
+  if (registerInstallation || profile === undefined) {
+    const home = await import(pathToFileURL(join(runtime, 'node_modules/@deepseek-ai/dsh-home-paths/lib/index.js')).href);
+    dshHome = home.resolveDshHome();
+  }
   profile = resolve(profile ?? join(dshHome, 'profiles', 'desktop'));
   if (registerInstallation) {
     const { assertDesktopEnrollmentAvailable, registerDesktopWorkbench } = await import('./workbench-desktop.mjs');
@@ -283,13 +292,21 @@ export async function initializePluginProfile({ runtime, resources, profile, see
     const enrolled = existsSync(marker);
     const now = await getInstallState(profile);
     if (now.managed && compareVersions(now.version, seedMetadata.version) >= 0) {
-      const refreshed = await prepareRelease({ directory: seed, root: now.root, version: now.version, runtime });
-      const state = await activateRelease({ profile, runtime, release: refreshed, appVersion, migrateLegacy: true, enableOfficePreview });
+      const version = assertReleaseVersion(now.version), directory = join(resolve(now.root), version);
+      const installed = existsSync(directory);
+      const release = installed ? { version, directory } : await prepareRelease({ directory: seed, root: now.root, version, runtime });
+      const state = await activateRelease({ profile, runtime, release, appVersion, migrateLegacy: true, enableOfficePreview, refreshShared: installed });
       return { profile, runtime, enrolled: false, reason: 'already-enrolled', ...state };
     }
     if (!existsSync(manifestPath)) {
-      const { PROFILE_TEMPLATES } = await import(pathToFileURL(join(runtime, 'node_modules/@deepseek-ai/dsh-official-bundles/lib/index.js')).href);
-      boot.initProfile(profile, PROFILE_TEMPLATES.web.bundles);
+      const [boot, { PROFILE_TEMPLATES }] = await Promise.all([
+        import(pathToFileURL(join(runtime, 'node_modules/@deepseek-ai/dsh-app-boot/lib/index.js')).href),
+        import(pathToFileURL(join(runtime, 'node_modules/@deepseek-ai/dsh-official-bundles/lib/index.js')).href),
+      ]);
+      const defaults = firstInstallTools(PROFILE_TEMPLATES.web.bundles, { desktop: true });
+      const patchPath = join(profile, 'cordis.patch.yml');
+      if (!existsSync(patchPath)) writeFileSync(patchPath, `${JSON.stringify([defaults.patch], null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+      boot.initProfile(profile, defaults.bundles);
     }
     const manifest = readJson(manifestPath);
     const bundles = manifest.dsh?.profile?.bundles;

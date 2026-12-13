@@ -162,6 +162,33 @@ function hostDecision(data) {
 export function mountUpdatesStyle(ctx) {
   const style = document.createElement('style'); style.textContent = css; document.head.append(style);
   ctx.effect(() => () => style.remove());
+  ctx.slots?.inject('plugins.detail.section', () => ctx.slots.register({
+    name: 'plugins.detail.section', id: 'benchgo-harness-updates',
+  }, ({ subject }) => subject.kind === 'bundle' && subject.pkg.name === 'benchgo-harness'
+    ? <HarnessPluginCheck version={subject.pkg.version} /> : null));
+}
+
+function HarnessPluginCheck({ version }) {
+  const [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
+  async function check() {
+    setBusy(true);
+    try {
+      const url = new URL(updatePath, document.baseURI);
+      const result = await readJsonResponse(await fetch(url, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'check' }), signal: AbortSignal.timeout(30000),
+      }), url);
+      const plugin = result.release?.plugin;
+      setNotice(plugin?.available ? '可更新到 v' + plugin.version : '已是最新版本');
+    } catch { setNotice('无法确认更新，请稍后重试或打开插件管理器。'); }
+    finally { setBusy(false); }
+  }
+  return <section className="cmd-update-plugin" aria-label="BenchGo 插件更新">
+    <div className="cmd-update-card-heading"><h3>BenchGo 独立插件 v{version}</h3>
+      <button type="button" className="cmd-update-button cmd-update-check" disabled={busy} onClick={check}>{busy ? '检查中…' : '检查插件更新'}</button></div>
+    <p role="status">{notice}</p>
+    <p className="cmd-update-warning">请完全退出 Harness 后，使用 BenchGo 插件管理器更新或回退。应用更新由 DeepSeek 管理。</p>
+  </section>;
 }
 
 function DeviceDownloads({ active }) {
@@ -225,7 +252,8 @@ export function UpdateLauncher({ host, wide = true }) {
   // Only the Desktop-owned local document can update this machine. A bridge
   // carried into a remote page must never be used to update a different host.
   const localDesktop = globalThis.location?.protocol === 'dsh-app:' && globalThis.location?.hostname === 'app';
-  const desktopUpdates = localDesktop ? globalThis.dshDesktop?.updates : null;
+  const standalone = data?.installation === 'standalone';
+  const desktopUpdates = localDesktop && !standalone ? globalThis.dshDesktop?.updates : null;
   const canOpenAppUpdates = typeof desktopUpdates?.open === 'function';
   const canAutoUpdate = data?.installation !== 'server' && typeof desktopUpdates?.apply === 'function' && typeof desktopUpdates?.restart === 'function';
   const [updatingAll, setUpdatingAll] = useState(false), [restarting, setRestarting] = useState(false);
@@ -270,7 +298,7 @@ export function UpdateLauncher({ host, wide = true }) {
   }, []);
   useEffect(() => {
     mounted.current = true;
-    void (async () => { const current = await run('status'); if (mounted.current && current && !current.restartRequired && !activePhases.has(current.phase)) await run('check'); })();
+    void (async () => { const current = await run('status'); if (mounted.current && current && current.installation !== 'standalone' && !current.restartRequired && !activePhases.has(current.phase)) await run('check'); })();
     const show = () => setOpen(true); document.addEventListener('commander:updates', show);
     return () => { mounted.current = false; for (const controller of controllers.current) controller.abort(); flight.current = null; document.removeEventListener('commander:updates', show); };
   }, [run]);
@@ -466,10 +494,11 @@ export function UpdateLauncher({ host, wide = true }) {
             ? <UpdateProgress native phase={nativeState.phase} progress={nativeState} observedAt={nativeState.observedAt} /> : null)}
         {!nativeFailureInDetails && nativeFailure}
         {(error || (!unpublished && data?.error)) && <div className="cmd-update-error" role="alert"><span>{error || data.error}</span>{serverRestart !== 'failed' && (retryInstall ? <HoldToUpdate key={`retry:${holdKey}`} label="长按 2 秒重试" disabled={!open || working || !!data?.busy && !data?.hostHealth} onComplete={retry} /> : <button type="button" className="cmd-update-text-button" disabled={!!pending || (working && retryAction.current.action !== 'status')} onClick={() => void retry()}>重试</button>)}</div>}
+        {standalone ? <p className="cmd-update-warning">独立插件 v{data.current.plugin}{pluginAvailable && ' → v' + plugin.version} · 请完全退出 Harness 后使用 BenchGo 插件管理器更新。应用更新由 DeepSeek 管理。</p> :
         <section className="cmd-update-source" aria-labelledby={`${id}-source`}>
           <div className="cmd-update-source-row"><label htmlFor={`${id}-source-select`} id={`${id}-source`}><LinkIconMedium kind="url" href="https://github.com" size={16} />更新来源</label><Select id={`${id}-source-select`} value={source} disabled={working || restart} onChange={event => { const value = event.target.value; setSource(value); setError(''); if (value !== 'custom') void configure(value); }}>{Object.entries(sourceNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></div>
           {source === 'custom' && <form className="cmd-update-custom" onSubmit={event => { event.preventDefault(); void configure('custom', event.currentTarget.elements.namedItem('mirrorUrl').value); }}><input name="mirrorUrl" type="url" required aria-label="自定义 HTTPS 镜像地址" placeholder="https://mirror.example.com/" value={mirrorUrl} disabled={working || restart} onChange={event => setMirrorUrl(event.target.value)} /><button type="submit" className="cmd-update-button" disabled={working || restart}>保存</button></form>}
-        </section>
+        </section>}
         </section>
         <DeviceDownloads active={open} />
       </div>

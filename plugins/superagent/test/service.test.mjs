@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire, registerHooks } from 'node:module';
@@ -16,12 +17,12 @@ const requireHarness = createRequire(new URL('../../../deepseek-harness/packages
 const load = name => import(pathToFileURL(requireHarness.resolve(name)).href);
 const compactionRequire = createRequire(new URL('../../../deepseek-harness/packages/compaction/compaction-basic/package.json', import.meta.url));
 const compactionUrl = pathToFileURL(compactionRequire.resolve('@deepseek-ai/dsh-compaction-basic')).href;
-const sessionUrl = pathToFileURL(requireHarness.resolve('@deepseek-ai/dsh-session')).href;
+const sessionUrl = pathToFileURL(requireHarness.resolve('@deepseek-ai/dsh-session-store')).href;
 const gatewayRequire = createRequire(new URL('../../../deepseek-harness/packages/api/gateway/package.json', import.meta.url));
 const gatewayPackages = new Map(['@deepseek-ai/cordis', '@deepseek-ai/dsh-typert-protocol', 'zod']
   .map(name => [name, pathToFileURL(gatewayRequire.resolve(name)).href]));
 const hook = registerHooks({ resolve(specifier, context, next) {
-  const url = specifier === '@deepseek-ai/dsh-compaction-basic' ? compactionUrl : specifier === '@deepseek-ai/dsh-session' ? sessionUrl : gatewayPackages.get(specifier);
+  const url = specifier === '@deepseek-ai/dsh-compaction-basic' ? compactionUrl : specifier === '@deepseek-ai/dsh-session-store' ? sessionUrl : gatewayPackages.get(specifier);
   return url ? { url, shortCircuit: true } : next(specifier, context);
 } });
 const { mountAssistant } = await import('../src/service.mjs');
@@ -30,7 +31,7 @@ const { readAssessmentPolicy } = await import('../src/assessment-policy.mjs');
 const { commitWorkerResult } = await import('../src/result-commit.mjs');
 const { Context } = await load('@deepseek-ai/cordis');
 const { default: LlmRuntime, LlmAdapter } = await load('@deepseek-ai/dsh-llm');
-const modules = await Promise.all(['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(load));
+const modules = await Promise.all(['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(load));
 const { default: TypertRegistry } = await import(pathToFileURL(gatewayRequire.resolve('@deepseek-ai/dsh-typert-registry')).href);
 const SessionPersistence = await load('@deepseek-ai/dsh-session-persistence-jsonl');
 const queryRequire = createRequire(new URL('../../../deepseek-harness/packages/session-query/session-query-sqlite/package.json', import.meta.url));
@@ -45,11 +46,12 @@ test('mounted assistant HTTP routes execute real Harness and register scoped too
   };
   t.after(() => { globalThis.fetch = originalFetch; });
   const directory = await mkdtemp(join(tmpdir(), 'assistant-mount-')), projectRoot = await mkdtemp(join(tmpdir(), 'assistant-project-')), ctx = new Context(), routes = new Map();
+  await ctx.plugin(SessionDataProvider);
   const settingsManagement = createSettingsManagement({ directory });
   ctx.provide('benchgoSettings', settingsManagement);
   t.after(async () => { await ctx.fiber.dispose(); await settingsManagement.close(); hook.deregister(); await rm(directory, { recursive: true, force: true }); await rm(projectRoot, { recursive: true, force: true }); });
   await ctx.plugin(LlmRuntime);
-  for (let i = 0; i < modules.length; i++) await ctx.plugin(modules[i].default, i === modules.length - 1 ? { agents: [] } : undefined);
+  for (let i = 0; i < modules.length; i++) await ctx.plugin(modules[i].default);
   await ctx.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   await ctx.plugin(TypertRegistry);
   await installRoleHost(ctx);
@@ -223,6 +225,20 @@ test('mounted assistant HTTP routes execute real Harness and register scoped too
   const connectionStatus = await (await call({ action: 'connectionStatus' })).json();
   assert.equal(connectionStatus.authentication, 'unverified');
   assert.equal(connectionStatus.configured, false);
+  const channelBot = { id: '10000000-0000-4000-8000-000000000001', threadId: '10000000-0000-4000-8000-000000000002', createdAt: new Date().toISOString() };
+  await app.store.bots.create(channelBot, '通讯 BOT');
+  const botChannel = { threadId: channelBot.threadId, channel: 'feishu' };
+  const botConnection = await (await call({ action: 'connections', ...botChannel })).json();
+  assert.equal(botConnection.revision, 0);
+  assert.equal(botConnection.connectionId, `${channelBot.id}:feishu`);
+  assert.equal((await call({ action: 'connectionConfigure', ...botChannel, revision: 0, patch: { appId: 'separate-app' } })).status, 200);
+  const botNamespace = { ...connectionRef, namespace: `superagent-connections:${channelBot.id}:feishu` };
+  assert.equal((await settingsManagement.read(botNamespace)).value.appId, 'separate-app');
+  assert.equal((await settingsManagement.read(connectionRef)).value.appId, 'opaque-feishu-app');
+  const botCatalog = await (await call({ action: 'connectionCatalog', threadId: channelBot.threadId })).json();
+  assert.equal(botCatalog.channels.some(row => row.id === 'api'), false);
+  assert.equal(botCatalog.channels.find(row => row.id === 'feishu').status.callback.path.endsWith('/' + channelBot.id), true);
+  assert.equal((await call({ action: 'connections', botId: 'unknown', ...botChannel })).status, 404);
   assert.notEqual((await call({ action: 'connectionVerify' })).status, 200);
   assert.notEqual((await call({ action: 'connectionConfigure', revision: connectionInitial.revision, patch: { enabled: true } })).status, 200);
   assert.equal((await call({ action: 'connectionConfigure', revision: 1, patch: { appSecretRef: 'test-feishu-secret' } })).status, 200);
@@ -348,11 +364,11 @@ test('mounted assistant HTTP routes execute real Harness and register scoped too
   renamedResultTask = await renameResultTask('核对交付说明', renamedResultTask.taskMeta.version);
   const coldWorkerHeader = (await ctx.sessionPersistence.stat(resultRun.sessionId)).header;
   for (let attempt = 0; attempt < 100
-    && ctx.sessionProjectionCache.cachedSnapshot(coldWorkerHeader)?.values.title !== renamedResultTask.taskMeta.title; attempt++)
+    && ctx.sessionProjections.getProjectionsFromCache(coldWorkerHeader, ['title'])?.values.title !== renamedResultTask.taskMeta.title; attempt++)
     await new Promise(resolve => setTimeout(resolve, 10));
   const coldWorkerLog = await ctx.sessionQuery.readSession(resultRun.sessionId);
   assert.equal(coldWorkerLog.events.findLast(event => event.type === 'session/title').data.title, renamedResultTask.taskMeta.title);
-  assert.equal(ctx.sessionProjectionCache.cachedSnapshot(coldWorkerHeader).values.title, renamedResultTask.taskMeta.title,
+  assert.equal(ctx.sessionProjections.getProjectionsFromCache(coldWorkerHeader, ['title']).values.title, renamedResultTask.taskMeta.title,
     'a cold rename rebuilds the official listing cache after the title is persisted');
   resultWorker = await ctx.agents.resume({ resumeSessionId: resultRun.sessionId });
   const manualWorkerTitle = ctx.sessionTitle.rename(resultWorker.agent.session, renamedResultTask.taskMeta.title);

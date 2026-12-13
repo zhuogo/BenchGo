@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve, relative, isAbsolute, sep } from 'node:path';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
 import { Agent, createServer as createHttpsServer } from 'node:https';
@@ -18,6 +18,7 @@ import { loadIdentity } from '../src/transport/tls.mjs';
 import { createRelayHost } from '../src/transport/relay-host.mjs';
 import { createRelayServer } from '../src/transport/relay-server.mjs';
 import { mountWeb } from '../../base/src/web.mjs';
+import { mountUsage } from '../../base/src/usage.mjs';
 import { createGroupProviders } from '../../base/src/group-providers.mjs';
 import { createModelProviders } from '../../base/src/model-providers.mjs';
 import { createRouterGoAccount } from '../../base/src/routergo-account.mjs';
@@ -26,6 +27,7 @@ import { VoiceConfig } from '../../media/src/config.mjs';
 import { createMediaGeneration } from '../../media/src/generation.mjs';
 import { createGroupMedia } from '../../media/src/group-settings.mjs';
 import { mountIntegrationApi } from '../../superagent/src/integration-api.mjs';
+import { createGroupTaskDirectory, readGroupTasks } from '../../superagent/src/group-task-directory.mjs';
 
 async function freePort() {
   const reservation = createServer();
@@ -34,7 +36,6 @@ async function freePort() {
   await new Promise(resolve => reservation.close(resolve));
   return port;
 }
-
 async function host(t, name, projects, assistant, stored = {}, serviceContext = {}) {
   const root = await mkdtemp(join(tmpdir(), 'benchgo-cross-device-')), directory = join(root, 'link');
   await mkdir(directory);
@@ -151,6 +152,130 @@ async function joinGroup(creator, peers) {
   }
 }
 
+test('group tasks keep their original host and preserve the last summary when it goes offline', async t => {
+  if (!connectionAddresses().length) { t.skip('No non-loopback interface available'); return; }
+  const saved = Array.from({ length: 101 }, (_, index) => ({
+    id: 'task-' + index, title: 'Search ' + index, status: 'waiting', target: 'private instruction',
+  }));
+  const controls = [];
+  const a = await host(t, 'Mac', [], null, { host: '::' });
+  const b = await host(t, 'Windows', [], {
+    readGroupTasks: input => readGroupTasks({
+      database: { listTasks: ({ offset, limit }) => saved.slice(offset, offset + limit) },
+      taskManagement: { project: (_kind, rows) => rows },
+      readTask: id => saved.find(row => row.id === id),
+      readConversation: task => ({ taskId: task.id, events: [{ text: task.target }] }),
+    }, input),
+    controlGroupTask: command => { controls.push(command); return { queued: true }; },
+  }, { host: '::' });
+  const c = await host(t, 'Independent', [], null);
+  const invitation = await b.link.admin({ action: 'pairing', mode: 'lan' });
+  const pending = await c.deviceApi({ action: 'pair', uri: invitation.uri });
+  await b.link.admin({ action: 'confirm', id: b.link.status().pending[0].id });
+  const paired = await c.deviceApi({ action: 'pairStatus', requestId: pending.requestId });
+  const connection = JSON.parse(await readFile(join(c.directory, 'outgoing', 'connections.json'), 'utf8')).devices.find(row => row.id === paired.device.id);
+  await assert.rejects(remoteJson(connection, '/link/api/rpc', { action: 'deviceGroup', operation: 'tasks', query: {} }), { status: 422 });
+  await joinGroup(a, [b]);
+  const directory = createGroupTaskDirectory();
+  const first = await directory.list(a.link.taskScope());
+  const [windows] = first.hosts;
+  assert.equal(windows.id, b.link.status().hostId);
+  assert.equal(windows.tasks.length, saved.length);
+  assert.equal(windows.tasks[0].target, undefined);
+  const { task } = await directory.detail(a.link.taskScope(), { hostId: windows.id, taskId: saved[0].id });
+  assert.deepEqual(task, saved[0]);
+  assert.deepEqual(await directory.conversation(a.link.taskScope(), { hostId: windows.id, taskId: task.id }),
+    { taskId: task.id, events: [{ text: task.target }] });
+  const pause = { taskId: task.id, command: 'pause' };
+  await assert.rejects(remoteJson(connection, '/link/api/rpc', { action: 'deviceGroup', operation: 'taskControl', command: pause }), { status: 422 });
+  assert.deepEqual(await a.link.controlGroupTask(windows.id, pause), { queued: true });
+  const change = { taskId: task.id, command: 'change', change: {
+    operation: 'revise', expectedInstructionRevision: 1, target: 'Read the src directory', reason: 'Narrow the search', requestId: 'revision-1',
+  } };
+  assert.deepEqual(await a.link.controlGroupTask(windows.id, change), { queued: true });
+  assert.deepEqual(controls, [pause, change]);
+  await b.link.close();
+  const offline = (await directory.list(a.link.taskScope())).hosts[0];
+  assert.equal(typeof offline.error.message, 'string');
+  assert.equal(offline.observedAt, windows.observedAt);
+  assert.deepEqual(offline.tasks, windows.tasks);
+  await a.deviceApi({ action: 'groupRemove', deviceId: windows.id });
+  assert.deepEqual(await directory.list(a.link.taskScope()), { hosts: [] });
+});
+
+test('usage merges group members with global pagination and keeps independent pairings local', async t => {
+  if (!connectionAddresses().length) { t.skip('No non-loopback interface available'); return; }
+  async function setup(name, rows = []) {
+    const services = new Map();
+    const peer = await host(t, name, [], null, { host: '::' }, { get: key => services.get(key) });
+    services.set('benchgoLink', peer.link);
+    peer.ctx.connection.createPeer = () => ({ dispose() {} });
+    const cleanup = [];
+    const usage = await mountUsage({
+      ...peer.ctx, on() {}, inject() {}, provide: (key, value) => services.set(key, value),
+      effect(fn) { cleanup.push(fn()); },
+    }, undefined, { directory: peer.directory, enabled: false });
+    t.after(async () => { for (const dispose of cleanup.reverse()) await dispose?.(); });
+    for (const row of rows) usage.put(row);
+    await usage.flush();
+    return { ...peer, services };
+  }
+  const start = '2026-11-10T00:00:00Z', end = '2026-11-11T00:00:00Z';
+  const startTime = Date.parse(start);
+  const row = (index, offset, metrics) => ({ id: 'run-' + index, time: new Date(startTime + (offset + index) * 1000).toISOString(),
+    tool: 'codex', model: 'fixture-model', ...metrics, sessionId: 'private-session-id' });
+  const a = await setup('桌面', Array.from({ length: 125 }, (_, i) => row(i, 3600, { totalTokens: 20, cacheReadTokens: 4, outputTokens: 10, durationMs: 500 })));
+  const b = await setup('服务器', Array.from({ length: 10 }, (_, i) => row(i, 0, { totalTokens: 100, cacheReadTokens: 40, outputTokens: 20, durationMs: 2000 })));
+  const c = await host(t, '独立配对', [], null);
+  await joinGroup(a, [b]);
+  const invitation = await b.link.admin({ action: 'pairing', mode: 'lan' });
+  const pending = await c.deviceApi({ action: 'pair', uri: invitation.uri });
+  await b.link.admin({ action: 'confirm', id: b.link.status().pending[0].id });
+  const paired = await c.deviceApi({ action: 'pairStatus', requestId: pending.requestId });
+  assert.equal(paired.status, 'approved');
+  const connection = JSON.parse(await readFile(join(c.directory, 'outgoing', 'connections.json'), 'utf8')).devices.find(row => row.id === paired.device.id);
+  await assert.rejects(remoteJson(connection, '/link/api/rpc', { action: 'deviceGroup', operation: 'usage', query: { start, end } }), { status: 422 });
+
+  const body = { start, end, page: 3, pageSize: 50 };
+  const query = async (peer, input = body) => {
+    const path = '/api/commander/usage';
+    const response = await peer.routes.findLast(route => route.path === path).fetch(new Request('http://127.0.0.1' + path, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
+    }));
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const merged = await query(a);
+  assert.deepEqual(merged.devices.map(row => row.name).sort(), ['服务器', '桌面']);
+  assert.equal(merged.summary.totalTokens, 3500);
+  assert.equal(merged.groups[0].totalTokens, 3500);
+  assert.equal(merged.summary.cacheHitRate, 900 / 2050);
+  assert.equal(merged.summary.tokensPerSecond, 1450 / 82.5);
+  assert.equal(merged.recordCount, 135);
+  assert.equal(merged.pageCount, 3);
+  assert.equal(merged.records.length, 35);
+  assert.deepEqual(merged.records.map(row => row.totalTokens), [...Array(25).fill(20), ...Array(10).fill(100)]);
+  assert.deepEqual(merged.timeline.buckets.slice(0, 2).map(bucket => bucket.totalTokens), [1000, 2500]);
+  assert.doesNotMatch(JSON.stringify(merged), /private-session-id/);
+
+  const { headers } = await remoteJson(connection, '/link/api/workbench', {});
+  const cookie = headers['set-cookie'][0].split(';')[0];
+  const own = (await remoteJson(connection, '/link/workbench/api/commander/usage', body, { cookie })).value;
+  assert.equal(own.summary.totalTokens, 1000);
+  assert.equal(own.devices, undefined);
+  const group = await openDeviceGroup(a.directory, await loadIdentity(a.directory));
+  const groupConnection = { ...connection, token: group.token(b.link.status().hostId) };
+  const groupLogin = await remoteJson(groupConnection, '/link/api/workbench', {});
+  const groupCookie = groupLogin.headers['set-cookie'][0].split(';')[0];
+  const viewed = (await remoteJson(groupConnection, '/link/workbench/api/commander/usage', body, { cookie: groupCookie })).value;
+  assert.equal(viewed.summary.totalTokens, 3500);
+  b.services.delete('benchgoUsage');
+  const partial = await query(a);
+  assert.equal(partial.partial, true);
+  assert.equal(partial.summary.totalTokens, 2500);
+  assert.equal(partial.devices.length, 2);
+});
+
 async function waitForGroup(condition) {
   const deadline = Date.now() + 15_000;
   do {
@@ -228,14 +353,7 @@ test('one mobile approval syncs every saved host asset and grants revocable acce
   assert.deepEqual(reviewed.pending, []);
   assert.equal((await remoteJson(sponsor, '/link/api/pair/status', anotherPhone)).value.status, 'rejected');
   const computer = directory.assets.find(row => row.name === 'A');
-  const lease = await sponsorRpc({ operation: 'asset', command: 'workspace', assetId: computer.id });
-  assert.match(lease.cookie, /HttpOnly.+Max-Age=120/);
-  assert.equal(lease.hostId, target.link.status().hostId);
-  const leaseCookie = lease.cookie.split(';')[0];
-  const open = () => remoteJson(lease, '/link/workbench/device-center/api/devices', { action: 'list' }, { cookie: leaseCookie });
-  await assert.rejects(open(), { status: 403 });
-  const { token: personalToken } = saved.devices[0];
-  assert.ok(!JSON.stringify(lease).includes(personalToken));
+  await assert.rejects(sponsorRpc({ operation: 'asset', command: 'workspace', assetId: computer.id }), { status: 403 });
   const ssh = directory.assets.find(row => row.name === 'B');
   assert.deepEqual(await sponsorRpc({ operation: 'asset', command: 'serverTerminal', assetId: ssh.id }), { id: 'pty-1' });
   await sponsorRpc({ operation: 'asset', command: 'serverTerminalWrite', assetId: ssh.id, id: 'pty-1', data: 'test' });
@@ -252,7 +370,6 @@ test('one mobile approval syncs every saved host asset and grants revocable acce
   await windows.deviceApi({ action: 'groupRemove', deviceId: mobileId });
   assert.deepEqual(terminalCalls, [['open', 'B'], ['write', 'B', 'test'], ['close', 'B']]);
   await assert.rejects(sponsorRpc({ operation: 'directory' }), { status: 401 });
-  await assert.rejects(open(), { status: 401 });
   assert.deepEqual(await rpc(sponsor, tokenFor(approved.hostId, true), { operation: 'clientDirectory' }), { groupId: directory.groupId, revoked: true });
   await assert.rejects(admit(proof), { status: 403 });
   await windows.link.close();
@@ -1082,7 +1199,7 @@ test('session resources share one project snapshot and remain readable over TLS 
         { sessionId: 'unregistered', updatedAt: 100 },
         { sessionId: 'worker', updatedAt: 15 },
       ] };
-      assert.equal(call.method, 'modelCatalog');
+      assert.equal(call.method, 'catalog');
       if (!catalogAvailable) throw new Error('Catalog unavailable');
       return { groups: [{ id: 'provider', name: 'Provider', models: [{ id: 'model', name: 'Model' }] }] };
     },
@@ -1118,7 +1235,7 @@ test('session resources share one project snapshot and remain readable over TLS 
   calls.length = 0; projectReads = 0;
   const models = await a.link.resources({ deviceId: device.id, kind: 'models' });
   assert.deepEqual(models.devices[0].items.map(row => row.model), ['model']);
-  assert.deepEqual(calls, ['modelCatalog']);
+  assert.deepEqual(calls, ['catalog']);
   assert.equal(projectReads, 0);
   const state = await a.link.callDevice({ deviceId: device.id, input: { action: 'state' } });
   assert.deepEqual(state.projects.map(row => row.id), ['default', 'other']);
@@ -1247,6 +1364,7 @@ test('paired workbench device center uses the target session without granting ac
   for (const action of ['list', 'hostStatus', 'hostPairing', 'hostRelayPoolConfigure', 'sshProbe']) {
     assert.equal((await call({ action })).status, 403);
   }
+  assert.equal((await fetch(new URL('device-center/workbench/web-assets/voice-ABCDEFGH.js', base))).status, 403);
   const page = await fetch(base).then(response => response.text());
   assert.ok(page.includes('globalThis.__DSH_LINK_RESOURCES__=true'));
   assert.ok(!page.includes('globalThis.__DSH_LINK_GROUP_RESOURCES__=true'));
@@ -1277,12 +1395,140 @@ test('group workbench lists and saves the target host resource scope without exp
   if (!connectionAddresses().length) { t.skip('No non-loopback interface available'); return; }
   const a = await host(t, 'A', [], null, { host: '::' });
   const b = await host(t, 'B', [{ id: 'b-project', title: 'B project', sessionIds: [] }], null, { host: '::' });
-  const c = await host(t, 'C', [{ id: 'c-project', title: 'C project', sessionIds: [] }], null, { host: '::' });
+  const editableSessionId = 'ordinary-session';
+  const localWorkerId = 'local-worker-session';
+  const sessionIds = ['official-session', editableSessionId, 'private-session', localWorkerId];
+  const c = await host(t, 'C', [{ id: 'c-project', title: 'C project', sessionIds }], null, { host: '::' });
+  c.ctx.workspaceRegistry.get = id => c.ctx.workspaceRegistry.list().find(project => project.id === id);
   const isolated = await host(t, 'Private');
   b.ctx.connection.createPeer = () => ({ dispose() {} });
   const privateDevice = await pair(b, isolated);
   await joinGroup(a, [b, c]);
   const aId = a.link.status().hostId, bId = b.link.status().hostId, cId = c.link.status().hostId;
+  const reference = { action: 'executionSession', deviceId: 'issuer-only-ssh-registration', hostId: cId, authorizationId: aId,
+    ownerHostId: 'source-business-host', taskId: 'source-task', executionId: 'target-execution', sessionId: 'same-session', native: true };
+  const officialReference = { ...reference, executionId: 'official-execution', sessionId: 'official-session', native: false };
+  const localTask = { id: 'local-task', title: 'C local task', status: 'running',
+    executionSession: { available: true, taskId: 'local-task', runId: 'local-run', sessionId: officialReference.sessionId } };
+  const localNativeTask = { id: 'native-task', status: 'running',
+    executionSession: { available: true, taskId: 'native-task', runId: 'native-run', sessionId: 'native-local', nativeWorker: true } };
+  const nativeSession = { id: reference.sessionId, ownerSessionId: `commander-execution:${reference.executionId}`,
+    provider: 'codex', status: 'idle', executionId: reference.executionId, pendingApprovals: [] };
+  const localNativeSession = { ...nativeSession, id: localNativeTask.executionSession.sessionId,
+    ownerSessionId: 'commander-execution:native-run', executionId: 'native-run' };
+  const localTasks = [localTask, localNativeTask];
+  const openedTerminals = new Set();
+  const terminalInputs = [];
+  const services = {
+    terminalController: {},
+    benchgoWorkbench: { projectGit(cwd, { action, repository, path }) {
+      assert.equal(cwd, workspace);
+      if (action === 'gitStatus') return { isRepo: true, root: workspace, entries: [{ path: 'report.txt', xy: '.M' }] };
+      assert.equal(repository, workspace);
+      assert.equal(path, 'report.txt');
+      return { diff: '+目标设备上的 Git 差异' };
+    } },
+    assistant: {
+      sidebarPrivateSessionIds: () => ['private-session'],
+      readSessionRole: async id => id === localWorkerId ? { sessionId: id, role: 'worker' } : null,
+      readGroupTasks: ({ taskId }) => ({ task: localTasks.find(task => task.id === taskId) }),
+      matchesLocalExecutionSession: input => localTasks.some(({ executionSession }) => ['taskId', 'runId', 'sessionId'].every(key => input[key] === executionSession[key])
+        && input.native === (executionSession.nativeWorker === true)),
+    },
+    benchgoExecution: {
+      matchesSession: input => [reference, officialReference].some(row => ['authorizationId', 'ownerHostId', 'taskId', 'executionId', 'sessionId', 'native'].every(key => input[key] === row[key])),
+      ownerOfSession: id => [reference, officialReference].find(row => row.sessionId === id),
+    },
+    commander: {
+      list: () => [nativeSession],
+      snapshot: id => [nativeSession, localNativeSession].find(session => session.id === id),
+      executionSession: id => id === 'native-run' ? localNativeSession : undefined,
+      get: id => {
+        assert([nativeSession.id, localNativeSession.id].includes(id));
+        return { events: [{ type: 'text.delta', turnId: 'turn', seq: 1, data: { text: id === nativeSession.id ? 'C only' : 'native C only' } }] };
+      },
+    },
+  };
+  c.ctx.get = key => services[key];
+  const workspace = join(c.directory, '..', 'workspace');
+  const reportPath = join(workspace, 'report.txt');
+  await mkdir(workspace);
+  await writeFile(reportPath, '\uFEFFbefore\r\nline two\r\n');
+  const versionOf = data => createHash('sha256').update(data).digest('hex');
+  c.ctx.fs = {
+    resolve: async (path, options) => resolve(options.cwd ?? workspace, path),
+    processPath: path => path,
+    processPathFromHostPath: path => path,
+    contains(root, path) { const child = relative(root, path); return child !== '..' && !child.startsWith('..' + sep) && !isAbsolute(child); },
+    async writeBytes(path, data, intent, signal, policy) {
+      assert.equal(path, reportPath);
+      assert.deepEqual(policy, { mode: 'workspace-write', workspaceRoot: workspace, sessionId: editableSessionId });
+      signal.throwIfAborted();
+      if (versionOf(await readFile(path)) !== intent.version) throw Object.assign(new Error('stale'), { code: 'FS_STALE_VERSION' });
+      await writeFile(path, data);
+      return { version: versionOf(data) };
+    },
+  };
+  c.ctx.workspaceFiles = {
+    async scopeOf(sessionId) {
+      assert([editableSessionId, officialReference.sessionId, localWorkerId].includes(sessionId));
+      return { sessionId, workspaceRoot: workspace };
+    },
+    async list(scope, absolutePath) {
+      assert.equal(scope.sessionId, officialReference.sessionId);
+      assert.equal(absolutePath, workspace);
+      return { path: '', entries: [{ name: 'report.txt', type: 'file' }], truncated: false };
+    },
+    async read(scope, absolutePath, { offset }) {
+      assert.equal(scope.sessionId, officialReference.sessionId);
+      assert.equal(absolutePath, join(workspace, 'report.txt'));
+      return { absolutePath, text: `C file line ${offset}`, lines: 1, eof: true };
+    },
+    async readBytes(scope, absolutePath, { range }) {
+      assert.equal(scope.sessionId, editableSessionId);
+      assert.equal(absolutePath, reportPath);
+      const bytes = await readFile(absolutePath);
+      return { absolutePath, data: bytes.subarray(range.offset, range.length), eof: bytes.length <= range.length, version: versionOf(bytes) };
+    },
+  };
+  c.ctx.connection.createPeer = ({ interactions }) => { assert(['none', 'answer'].includes(interactions)); return { dispose() {} }; };
+  c.ctx.typertGateway = {
+    wireStream: { async *open(_endpoint, _payload, _input, _peer, signal) {
+      yield { type: 'ready', clientId: 'client' };
+      if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+    } },
+    invoke: async ({ namespace, method, args }) => {
+      if (namespace === 'terminal') {
+        assert.equal(args.agentId, editableSessionId);
+        if (method === 'create') {
+          openedTerminals.add(args.request.id);
+          return { title: 'PowerShell', cwd: workspace };
+        }
+        assert.equal(method, 'close');
+        openedTerminals.delete(args.id);
+        return;
+      }
+      assert.equal(method, 'list');
+      return { items: sessionIds.map(sessionId => ({ sessionId })) };
+    },
+    async *stream({ method, args, uplink }) {
+      if (method === 'attach') {
+        assert.equal(args.agentId, editableSessionId);
+        assert.ok(openedTerminals.has(args.id));
+        yield { type: 'snapshot', screen: 'target prompt> ', info: { state: 'running' } };
+        for await (const command of uplink) {
+          terminalInputs.push(command);
+          if (command.type === 'write') yield { type: 'output', data: '\r\n' + workspace };
+          yield { type: 'ack', sequence: command.sequence };
+        }
+        return;
+      }
+      assert.equal(method, 'follow');
+      assert([officialReference.sessionId, localWorkerId].includes(args.request.address.sessionId));
+      yield { type: 'snapshot', cursor: 1, records: [{ event: { type: 'assistant/message', seq: 1, surfaceOp: 'append',
+        data: { message: { content: [{ type: 'text', text: 'official C only' }] } } } }] };
+    },
+  };
   await waitForGroup(async () => (await b.link.devices()).devices.some(row => row.hostId === cId));
   const aGroup = await openDeviceGroup(a.directory, await loadIdentity(a.directory));
   const target = { ...aGroup.member(bId).routes[0], token: aGroup.token(bId) };
@@ -1297,6 +1543,110 @@ test('group workbench lists and saves the target host resource scope without exp
   const list = await call({ action: 'devices' });
   assert.equal(list.status, 200);
   assert.deepEqual(list.value.devices.map(row => row.name).sort(), ['A', 'B', 'C']);
+  const oldNavigation = await call({ action: 'select', deviceId: cId });
+  assert.equal(oldNavigation.value.code, 'GROUP_RESOURCE_REQUIRED');
+  const cDevice = list.value.devices.find(row => row.hostId === cId);
+  const scoped = { action: 'groupResource', deviceId: cDevice.id, expectedHostId: cDevice.hostId, expectedAuthorizationId: cDevice.authorizationId };
+  const project = await call({ ...scoped, command: { action: 'projectDetails', projectId: 'c-project' } });
+  assert.equal(project.status, 200, project.value.error);
+  assert.equal(project.value.value.title, 'C project');
+  assert.equal((await call({ ...scoped, expectedAuthorizationId: aId, command: { action: 'projectDetails', projectId: 'c-project' } })).value.code, 'IDENTITY_CHANGED');
+  const execution = await call(reference);
+  assert.equal(execution.status, 200, execution.value.error);
+  assert.equal(execution.value.hostId, cId);
+  assert.equal(execution.value.sessionId, reference.sessionId);
+  assert.deepEqual(execution.value.messages.map(message => message.text), ['C only']);
+  const officialExecution = await call(officialReference);
+  assert.equal(officialExecution.status, 200, officialExecution.value.error);
+  assert.deepEqual(officialExecution.value.messages.map(message => message.text), ['official C only']);
+  assert.equal((await call({ ...reference, executionId: 'unrelated' })).value.code, 'EXECUTION_SESSION_UNAVAILABLE');
+  assert.equal((await call({ ...reference, hostId: bId })).value.code, 'EXECUTION_SESSION_UNAVAILABLE');
+  assert.equal((await call({ ...reference, hostId: 'unknown-host' })).value.code, 'IDENTITY_CHANGED');
+  assert.equal((await call({ ...reference, authorizationId: 'unknown-authorization' })).value.code, 'IDENTITY_CHANGED');
+  const local = c.routes.findLast(row => row.path === '/api/commander-devices');
+  const localRead = await local.fetch(new Request('http://127.0.0.1' + local.path, { method: 'POST', body: JSON.stringify(reference) }));
+  assert.equal(localRead.status, 200);
+  const localHistory = await localRead.json();
+  assert.deepEqual(localHistory.messages.map(message => message.text), ['C only']);
+  assert.equal(localHistory.interactions, undefined);
+  const scopedHistory = await call({ ...scoped, command: { action: 'history', id: officialReference.sessionId } });
+  assert.equal(scopedHistory.value.value.readOnly, true);
+  assert.equal(scopedHistory.value.value.interactions, undefined);
+  assert.equal((await call({ ...scoped, command: { action: 'send', id: officialReference.sessionId, text: 'unauthorized input' } })).value.code, 'EXECUTION_INPUT_REQUIRES_OWNER');
+  const file = await call({ ...officialReference, file: { path: 'report.txt', offset: 12 } });
+  assert.equal(file.status, 200, file.value.error);
+  assert.deepEqual(file.value.file, { text: 'C file line 12', lines: 1, eof: true, offset: 12 });
+  assert.equal((await call({ ...officialReference, file: { path: '../private.txt' } })).value.code, 'FILE_OUTSIDE_WORKSPACE');
+  const fileList = await call({ ...scoped, command: { action: 'files', id: officialReference.sessionId } });
+  assert.deepEqual(fileList.value.value.entries, [{ name: 'report.txt', type: 'file' }]);
+  assert.equal((await call({ ...scoped, command: { action: 'files', id: 'same-id-on-another-host' } })).value.code, 'NOT_FOUND');
+  const editCommand = { id: editableSessionId, path: 'report.txt' };
+  const edit = command => call({ ...scoped, command: { ...editCommand, ...command } });
+  const opened = await edit({ action: 'openFileText' });
+  assert.equal(opened.status, 200, opened.value.error);
+  assert.equal(opened.value.value.text, 'before\nline two\n');
+  assert.equal(opened.value.value.path, reportPath);
+  const save = { action: 'saveFileText', path: reportPath, version: opened.value.value.version, text: '已修改\nline two\n' };
+  const saved = await edit(save);
+  assert.equal(saved.status, 200, saved.value.error);
+  assert.equal(await readFile(reportPath, 'utf8'), '\uFEFF已修改\r\nline two\r\n');
+  assert.deepEqual((await edit(save)).value, saved.value, 'retry after a lost response returns the committed version');
+  assert.equal((await edit({ ...save, text: 'stale content' })).value.code, 'FILE_VERSION_CONFLICT');
+  assert.equal((await edit({ ...save, id: officialReference.sessionId })).value.code, 'EXECUTION_INPUT_REQUIRES_OWNER');
+  const localWorkerHistory = await edit({ action: 'history', id: localWorkerId });
+  assert.equal(localWorkerHistory.status, 200, localWorkerHistory.value.error);
+  assert.equal(localWorkerHistory.value.value.readOnly, true);
+  for (const command of [save, { action: 'terminalOpen' }, { action: 'send', text: 'unauthorized input' }]) {
+    const refused = await edit({ ...command, id: localWorkerId });
+    assert.equal(refused.status, 403, command.action);
+    assert.equal(refused.value.code, 'EXECUTION_INPUT_REQUIRES_OWNER', command.action);
+  }
+  assert.equal((await edit({ ...save, id: 'private-session' })).value.code, 'NOT_FOUND');
+  assert.equal((await edit({ ...save, path: '../private.txt' })).value.code, 'FILE_OUTSIDE_WORKSPACE');
+  assert.equal(await readFile(reportPath, 'utf8'), '\uFEFF已修改\r\nline two\r\n');
+  assert.deepEqual((await edit({ action: 'gitStatus' })).value.value.entries, [{ path: 'report.txt', xy: '.M' }]);
+  assert.equal((await edit({ action: 'gitDiff', repository: workspace })).value.value.diff, '+目标设备上的 Git 差异');
+  assert.equal((await edit({ action: 'gitStatus', id: officialReference.sessionId })).value.code, 'EXECUTION_INPUT_REQUIRES_OWNER');
+  const terminal = await edit({ action: 'terminalOpen' });
+  assert.equal(terminal.status, 200, terminal.value.error);
+  const { id: terminalId, title } = terminal.value.value;
+  assert.equal(title, `PowerShell · ${workspace}`);
+  assert.equal((await edit({ action: 'terminalOpen', id: 'private-session' })).value.code, 'NOT_FOUND');
+  assert.equal((await edit({ action: 'terminalOpen', id: officialReference.sessionId })).value.code, 'EXECUTION_INPUT_REQUIRES_OWNER');
+  assert.equal((await edit({ action: 'terminalRead', id: officialReference.sessionId, terminalId, offset: 0 })).value.code, 'TERMINAL_NOT_FOUND');
+  const firstRead = await edit({ action: 'terminalRead', terminalId, offset: 0 });
+  assert.equal(firstRead.value.value.output, 'target prompt> ');
+  assert.equal((await edit({ action: 'terminalResize', terminalId, cols: 110, rows: 30 })).status, 200);
+  assert.equal((await edit({ action: 'terminalWrite', terminalId, data: 'pwd\r' })).status, 200);
+  assert.deepEqual(terminalInputs, [{ type: 'resize', cols: 110, rows: 30, sequence: 1 }, { type: 'write', data: 'pwd\r', typed: true, sequence: 2 }]);
+  assert.equal((await edit({ action: 'terminalRead', terminalId, offset: firstRead.value.value.offset })).value.value.output, '\r\n' + workspace);
+  assert.equal((await edit({ action: 'terminalClose', terminalId })).status, 200);
+  assert.equal(openedTerminals.size, 0);
+  const taskDirectory = createGroupTaskDirectory();
+  const groupWorker = async taskId => {
+    const { task } = await taskDirectory.detail(b.link.taskScope(), { hostId: cId, taskId });
+    const { executionSession: session } = task;
+    assert.equal(session.remote, true);
+    assert.equal(session.promptable, false);
+    assert.equal(session.deviceName, 'C');
+    return { action: 'executionSession', hostId: session.hostId, groupHostGeneration: session.groupHostGeneration,
+      taskId, runId: session.runId, sessionId: session.sessionId, native: session.nativeWorker === true };
+  };
+  const groupOfficial = await groupWorker(localTask.id);
+  const groupNative = await groupWorker(localNativeTask.id);
+  for (const [input, output] of [[groupOfficial, 'official C only'], [groupNative, 'native C only']]) {
+    const result = await call(input);
+    assert.equal(result.status, 200, result.value.error);
+    assert.equal(result.value.runId, input.runId);
+    assert.equal(result.value.taskId, input.taskId);
+    assert.equal(result.value.interactions, undefined);
+    assert.deepEqual(result.value.messages.map(message => message.text), [output]);
+  }
+  assert.equal((await call({ ...groupOfficial, runId: 'different-run' })).value.code, 'EXECUTION_SESSION_UNAVAILABLE');
+  assert.equal((await call({ ...groupOfficial, taskId: 'different-task' })).value.code, 'EXECUTION_SESSION_UNAVAILABLE');
+  assert.equal((await call({ ...groupNative, native: false })).value.code, 'EXECUTION_SESSION_UNAVAILABLE');
+  assert.equal((await call({ ...groupOfficial, groupHostGeneration: 'old-generation' })).value.code, 'IDENTITY_CHANGED');
+  await assert.rejects(b.link.callDevice({ deviceId: cId, input: { action: 'send', id: 'native:' + reference.sessionId } }), { code: 'EXECUTION_INPUT_REQUIRES_OWNER' });
   const center = input => call(input, 'device-center/api/devices');
   const directory = await center({ action: 'list' });
   assert.equal(directory.value.capabilities.hostAdmin, true);
@@ -1328,6 +1678,10 @@ test('group workbench lists and saves the target host resource scope without exp
   };
   assert.deepEqual((await independentCall({ action: 'devices' })).value.devices.map(row => row.name), ['B']);
   assert.equal((await independentCall({ action: 'resources', deviceId: cId, kind: 'projects', includeGroup: true })).status, 403);
+  assert.equal((await independentCall(reference)).status, 403);
+  assert.equal((await independentCall(groupOfficial)).status, 403);
+  await assert.rejects(remoteJson(independentTarget, '/link/api/rpc', { ...groupNative, hostId: bId,
+    groupHostGeneration: aGroup.member(bId).generation }), { status: 403 });
   assert.deepEqual((await call({ action: 'resourceScope' })).value.scope, { mode: 'current', deviceIds: [] });
   const scope = { mode: 'selected', deviceIds: ['local', cId] };
   assert.deepEqual((await call({ action: 'setResourceScope', scope })).value.scope, scope);
@@ -1342,6 +1696,15 @@ test('group workbench lists and saves the target host resource scope without exp
   assert.equal((await call({ action: 'resources', deviceId: privateDevice.id, kind: 'projects' })).status, 403);
   assert.equal((await call({ action: 'setResourceScope', scope: { mode: 'all', deviceIds: [privateDevice.id] } })).status, 403);
   assert.equal((await call({ action: 'launch' })).status, 403);
+  const fileStarted = Promise.withResolvers(), fileRelease = Promise.withResolvers();
+  const readWorkspaceFile = c.ctx.workspaceFiles.read;
+  c.ctx.workspaceFiles.read = async (...args) => { fileStarted.resolve(); await fileRelease.promise; return readWorkspaceFile(...args); };
+  const inFlight = call({ ...officialReference, file: { path: 'report.txt' } }).catch(() => null);
+  await fileStarted.promise;
   await b.deviceApi({ action: 'groupRemove', deviceId: aId });
+  fileRelease.resolve();
+  const revoked = await inFlight;
+  assert.ok(!revoked || revoked.status >= 400);
+  assert.equal(revoked?.value.file, undefined);
   assert.equal((await call({ action: 'devices' })).status, 401);
 });

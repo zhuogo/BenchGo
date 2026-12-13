@@ -97,22 +97,17 @@ const BoardRow = React.memo(function BoardRow({ row, onOpen }) {
   </article>;
 });
 const ActivityContext = createContext(null);
-const boardOverlay = () => window.matchMedia('(max-width: 1000px)').matches;
-const subscribeBoardOverlay = listener => {
-  const media = window.matchMedia('(max-width: 1000px)');
-  media.addEventListener('change', listener);
-  return () => media.removeEventListener('change', listener);
-};
+const minDockedWidth = 360 + 400; // Board width plus the workbench's minimum conversation width.
 export function ActivityProvider({ children }) {
   const [open, setOpen] = useState(false);
+  const [overlay, setOverlay] = useState(false);
   const [overlayTarget, setOverlayTarget] = useState(null);
   const trigger = useRef(null), id = useId();
   const close = () => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()); };
-  return <ActivityContext.Provider value={{ open, setOpen, trigger, id, close, overlayTarget, setOverlayTarget }}><style>{css}</style>{children}</ActivityContext.Provider>;
+  return <ActivityContext.Provider value={{ open, setOpen, trigger, id, close, overlay, setOverlay, overlayTarget, setOverlayTarget }}><style>{css}</style>{children}</ActivityContext.Provider>;
 }
 export function ActivityTrigger({ api }) {
-  const { open, setOpen, trigger, id, close, overlayTarget } = useContext(ActivityContext);
-  const overlay = useSyncExternalStore(subscribeBoardOverlay, boardOverlay);
+  const { open, setOpen, trigger, id, close, overlay, overlayTarget } = useContext(ActivityContext);
   const { rows } = useAssistantActivity(api);
   const count = boardTaskRows(rows || []).length;
   const label = open ? '收起看板' : '展开看板';
@@ -121,7 +116,7 @@ export function ActivityTrigger({ api }) {
   return open && overlay && overlayTarget ? createPortal(button, overlayTarget) : button;
 }
 export function ActivityPanel({ api, assistantConfig, onOpenResources, sessionId, ctx, SessionProvider, renderSlot, onOpenExecution, onOpenReminder }) {
-  const { open, id, close, overlayTarget, setOverlayTarget } = useContext(ActivityContext);
+  const { open, id, close, overlay, setOverlay, overlayTarget, setOverlayTarget } = useContext(ActivityContext);
   const openFile = useMemo(() => createReplyFileOpener(ctx, sessionId), [ctx, sessionId]);
   const openArtifact = openFile ? async path => { await openFile(path); close(); } : undefined;
   const [manualRefreshing, setManualRefreshing] = useState(false);
@@ -135,6 +130,7 @@ export function ActivityPanel({ api, assistantConfig, onOpenResources, sessionId
   const identity = syncedIdentity || fetchedIdentity || assistantConfig;
   const { rows, error, loading, updated, refresh, refreshTasks, connection, completeness } = useAssistantActivity(api);
   const panel = useRef(null), backdrop = useRef(null), motion = useRef([]), openNow = useRef(open);
+  const motionOverlay = useRef(overlay);
   const [present, setPresent] = useState(open);
   if (open && !present) setPresent(true);
   const previous = useRef(null);
@@ -170,6 +166,20 @@ export function ActivityPanel({ api, assistantConfig, onOpenResources, sessionId
   const refreshAll = () => refreshWithFeedback(() => Promise.all([refresh(), refreshIdentity()]));
   const openResource = (resource, selection) => { setSelectedKey(null); close(); onOpenResources?.(resource, selection); };
   useLayoutEffect(() => {
+    const region = panel.current?.parentElement;
+    if (!region) return;
+    const narrowViewport = window.matchMedia('(max-width: 1000px)');
+    const update = () => setOverlay(narrowViewport.matches || region.clientWidth < minDockedWidth);
+    const observer = new ResizeObserver(update);
+    update();
+    observer.observe(region);
+    narrowViewport.addEventListener('change', update);
+    return () => {
+      observer.disconnect();
+      narrowViewport.removeEventListener('change', update);
+    };
+  }, [setOverlay]);
+  useLayoutEffect(() => {
     const before = previous.current;
     const keys = rows === null ? null : new Set(rows.map(row => row.key));
     previous.current = { open, tab, keys };
@@ -188,13 +198,14 @@ export function ActivityPanel({ api, assistantConfig, onOpenResources, sessionId
   useEffect(() => { if (open) panel.current?.focus({ preventScroll: true }); }, [open ]);
   useLayoutEffect(() => {
     openNow.current = open;
+    const layoutChanged = motionOverlay.current !== overlay;
+    motionOverlay.current = overlay;
     const running = motion.current.filter(animation => animation.playState === 'running');
-    if (running.length) { running.forEach(animation => animation.reverse()); return; }
+    if (running.length && !layoutChanged) { running.forEach(animation => animation.reverse()); return; }
     motion.current.forEach(animation => animation.cancel()); motion.current = [];
     const element = panel.current;
     if (!present || !element) return;
-    if (!element.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { if (!open) setPresent(false); return; }
-    const overlay = window.matchMedia('(max-width: 1000px)').matches;
+    if (layoutChanged || !element.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { if (!open) setPresent(false); return; }
     const shown = overlay ? { transform: 'translateX(0)' } : { marginRight: '0px', opacity: 1 };
     const gone = overlay ? { transform: 'translateX(100%)' } : { marginRight: `${-element.offsetWidth}px`, opacity: 0 };
     const timing = open ? { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'both' } : { duration: 200, easing: 'cubic-bezier(.4,0,.9,.6)', fill: 'both' };
@@ -205,17 +216,17 @@ export function ActivityPanel({ api, assistantConfig, onOpenResources, sessionId
       if (motion.current !== list) return;
       if (openNow.current) { list.forEach(animation => animation.cancel()); motion.current = []; } else setPresent(false);
     }, () => {});
-  }, [open]);
+  }, [open, overlay]);
   useLayoutEffect(() => { if (!present) { motion.current.forEach(animation => animation.cancel()); motion.current = []; } }, [present]);
-  useEffect(() => {
-    if (!open) return;
+  useLayoutEffect(() => {
+    if (!open || !overlay) return;
     const main = panel.current?.parentElement?.querySelector(':scope > .ba-main');
     if (!main) return;
-    const media = window.matchMedia('(max-width: 1000px)'), wasInert = main.inert;
-    const update = () => { main.inert = wasInert || media.matches; };
-    update(); media.addEventListener('change', update);
-    return () => { media.removeEventListener('change', update); main.inert = wasInert; };
-  }, [open]);
+    const wasInert = main.inert;
+    if (main.contains(document.activeElement)) panel.current.focus({ preventScroll: true });
+    main.inert = true;
+    return () => { main.inert = wasInert; };
+  }, [open, overlay]);
   const selected = rows?.find(row => row.key === selectedKey);
   const selectedWaiting = selected?.kind === 'task' ? taskWaiting(selected) : null;
   const selectedInterrupted = selectedWaiting?.executionNotice?.reasonCode === 'session-interrupted';
@@ -230,7 +241,7 @@ export function ActivityPanel({ api, assistantConfig, onOpenResources, sessionId
   const onKeyDown = event => {
     if (selected) { if (event.key === 'Escape') { event.stopPropagation(); returnToList(); } return; }
     if (event.key === 'Escape') { event.stopPropagation(); close(); }
-    if (event.key === 'Tab' && window.matchMedia('(max-width: 1000px)').matches) {
+    if (event.key === 'Tab' && overlay) {
       const buttons = [...panel.current.querySelectorAll('button:not(:disabled), a[href], summary, [tabindex="0"]')].filter(element => element.tabIndex >= 0 && element.getClientRects().length);
       const first = buttons[0], last = buttons.at(-1);
       if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { event.preventDefault(); last?.focus(); }
@@ -246,8 +257,8 @@ export function ActivityPanel({ api, assistantConfig, onOpenResources, sessionId
   const tabs = [['tasks', '任务', sorted.length], ['approvals', '审核', approvalCount], ['artifacts', '产物', 0], ['identity', '身份', 0]].map(([value, label, count]) => ({ value, icon: tabIcons[value], label: <>{label}{(count > 0 || value === 'approvals') && <span className="ba-board-tab-count">{count ?? '—'}</span>}</> }));
   const loadingState = <ResourceState kind="loading" title="正在读取任务" description="正在同步进度与结果，请稍候。" />;
   const closing = present && !open ? 'closing' : undefined;
-  return <><div ref={backdrop} className="ba-activity-backdrop" hidden={!present} data-state={closing} onClick={close} aria-hidden="true" />
-    <aside id={id} ref={panel} hidden={!present} data-state={closing} tabIndex={-1} className="ba-activity-panel ba-board" aria-label="助手看板" onKeyDown={onKeyDown}>
+  return <><div ref={backdrop} className="ba-activity-backdrop" hidden={!present} data-overlay={overlay || undefined} data-state={closing} onClick={close} aria-hidden="true" />
+    <aside id={id} ref={panel} hidden={!present} data-overlay={overlay || undefined} data-state={closing} tabIndex={-1} className="ba-activity-panel ba-board" aria-label="助手看板" onKeyDown={onKeyDown}>
       <header className="ba-board-head"><div className="ba-board-heading"><span>助手看板</span><span ref={setOverlayTarget} /></div>
         <div className="ba-board-companion"><BoardPet identity={identity} /><div className="ba-board-identity"><strong title={name}>{name}</strong><span className="ba-board-sync" data-state={syncState}><i aria-hidden="true" />{syncLabel}</span></div></div>
       </header>

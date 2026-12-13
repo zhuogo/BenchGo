@@ -387,15 +387,15 @@ export function createAssistantOrchestrationStore({ directory, filename, ownerHo
       if (source?.channel !== 'feishu' || !source.appId || !source.chatId || actor?.kind !== 'human' || !actor.id) return false;
       const time = Date.parse(createdAt);
       if (!Number.isFinite(time)) return false;
-      return !!db.prepare("SELECT 1 FROM sa_triggers WHERE json_extract(source,'$.channel')='feishu' AND json_extract(source,'$.appId')=? AND json_extract(source,'$.chatId')=? AND json_extract(actor,'$.kind')='human' AND json_extract(actor,'$.id')=? AND julianday(created_at)>julianday(?) LIMIT 1")
-        .get(source.appId, source.chatId, actor.id, new Date(time + 300000).toISOString());
+      return !!db.prepare("SELECT 1 FROM sa_triggers WHERE json_extract(source,'$.channel')='feishu' AND coalesce(json_extract(source,'$.connectionId'),'feishu')=? AND json_extract(source,'$.appId')=? AND json_extract(source,'$.chatId')=? AND json_extract(actor,'$.kind')='human' AND json_extract(actor,'$.id')=? AND julianday(created_at)>julianday(?) LIMIT 1")
+        .get(source.connectionId || 'feishu', source.appId, source.chatId, actor.id, new Date(time + 300000).toISOString());
     },
     feishuContext(source) {
       if (source?.channel !== 'feishu') return [];
-      const args = [id(source.appId), id(source.chatId)];
-      const anchor = db.prepare("SELECT seq FROM sa_triggers WHERE json_extract(source,'$.channel')='feishu' AND json_extract(source,'$.appId')=? AND json_extract(source,'$.chatId')=? AND json_extract(source,'$.messageId')=? ORDER BY seq LIMIT 1").get(...args, id(source.messageId));
+      const args = [source.connectionId || 'feishu', id(source.appId), id(source.chatId)];
+      const anchor = db.prepare("SELECT seq FROM sa_triggers WHERE json_extract(source,'$.channel')='feishu' AND coalesce(json_extract(source,'$.connectionId'),'feishu')=? AND json_extract(source,'$.appId')=? AND json_extract(source,'$.chatId')=? AND json_extract(source,'$.messageId')=? ORDER BY seq LIMIT 1").get(...args, id(source.messageId));
       if (!anchor) return [];
-      return db.prepare("SELECT * FROM sa_triggers WHERE json_extract(source,'$.channel')='feishu' AND json_extract(source,'$.appId')=? AND json_extract(source,'$.chatId')=? AND seq<=? ORDER BY seq DESC LIMIT 20").all(...args, anchor.seq).reverse().map(row => {
+      return db.prepare("SELECT * FROM sa_triggers WHERE json_extract(source,'$.channel')='feishu' AND coalesce(json_extract(source,'$.connectionId'),'feishu')=? AND json_extract(source,'$.appId')=? AND json_extract(source,'$.chatId')=? AND seq<=? ORDER BY seq DESC LIMIT 20").all(...args, anchor.seq).reverse().map(row => {
         const trigger = triggerValue(row);
         return { messageId: trigger.source.messageId, text: trigger.content.slice(0, 4000), actor: trigger.actor, createdAt: trigger.createdAt };
       });

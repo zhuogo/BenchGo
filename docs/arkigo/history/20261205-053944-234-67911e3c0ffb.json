@@ -1,0 +1,30 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-05T05:39:44.234Z",
+  "by": "codex",
+  "reason": "记录 BOT 侧栏行高需求与按 BOT 切换主聊、旁聊的提议",
+  "base": "ff11a94b766e",
+  "result": "67911e3c0ffb",
+  "changes": [
+    {
+      "op": "add",
+      "id": "assistant.peer-bots.conversation-picker"
+    },
+    {
+      "op": "add",
+      "id": "assistant.peer-bots.sidebar"
+    },
+    {
+      "op": "add",
+      "id": "assistant.peer-bots.sidebar-check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "assistant.peer-bots.sidebar-check",
+        "to": "assistant.peer-bots.sidebar",
+        "type": "verifies"
+      }
+    }
+  ]
+}

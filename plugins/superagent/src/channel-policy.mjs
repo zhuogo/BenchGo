@@ -21,6 +21,7 @@ export function channelSourceAllowed(config, source, row) {
   if (row?.channel && source.channel !== row.channel) return false;
   if (source.connectionRevision !== undefined && source.connectionRevision !== row?.revision) return false;
   if (source.connectionId !== undefined && source.connectionId !== (row?.connectionId || source.channel)) return false;
+  if (row?.botId && source.botId !== undefined && source.botId !== row.botId) return false;
   const account = config.accountId || config.botId || config.appId || config.phoneNumberId;
   if (account && (source.accountId || source.appId) !== account) return false;
   const conversation = source.conversationId;
@@ -40,9 +41,18 @@ export function connectionPolicy(row) {
   const config = row.config;
   if (row.channel === 'api') return { version: `api:${row.revision}`, config, connection: row, ownerIds: [ownerChannelActorId], actorIds: [], machineIds: [], allowHumanRequests: false };
   const personal = personalChannels.has(row.channel);
-  return { version: `${row.channel}:${row.revision}`, config, connection: row,
+  return { version: `${row.connectionId || row.channel}:${row.revision}`, config, connection: row,
     ownerIds: config.ownerOpenIds || config.ownerIds || [], actorIds: config.ownerOpenIds || config.ownerIds || [],
     machineIds: personal ? [] : config.machineOpenIds || config.machineIds || [], allowHumanRequests: !personal && config.accessMode === 'platform' };
+}
+export function sourceConnectionPolicy(policy, source) {
+  const channel = source?.channel || 'feishu';
+  const id = source?.connectionId || channel;
+  const row = policy.connections?.[id];
+  if (id !== channel) return row?.channel === channel ? { row, config: row.config, mode: row.config.admissionMode, enabledRuleIds: row.enabledRuleIds } : {};
+  return channel === 'feishu'
+    ? { row, config: policy.connection, mode: policy.mode, enabledRuleIds: policy.enabledRuleIds }
+    : { row, config: row?.config, mode: row?.config.admissionMode, enabledRuleIds: row?.enabledRuleIds };
 }
 export function authorizeChannelConnection(readConnection, channel, { operation, source, actor } = {}) {
   const row = { ...readConnection(channel), channel };
@@ -96,18 +106,18 @@ export function channelAdmissionCheck(event, policy) {
 
 export function assessChannelAdmission({ policy, candidate, trigger, decision }) {
   const channel = trigger.source?.channel || 'feishu';
-  const config = channel === 'feishu' ? policy.connection : policy.connections?.[channel]?.config;
+  const { row, config, mode, enabledRuleIds } = sourceConnectionPolicy(policy, trigger.source);
   if (!config) return { allowed: false, reason: 'unknown-channel' };
   if (!['direct', 'group', 'topic', 'system'].includes(trigger.source?.sourceType)) return { allowed: false, reason: 'source-evidence-expired-recollect-required' };
   const personal = personalChannels.has(channel);
   if ((trigger.source.sourceType === 'group' && decision.outcome === 'accept' || personal && ['group', 'topic'].includes(trigger.source.sourceType))
     && trigger.source.mentioned !== true) return { allowed: false, reason: 'group-new-task-requires-mention' };
-  const channelAllowed = channelScope(config, trigger.source, policy.connections?.[channel]);
+  const channelAllowed = channelScope(config, trigger.source, row);
   const actorPolicy = connectionPolicy({ config, channel });
   const explicit = trigger.actor.kind === 'human' && (actorPolicy.allowHumanRequests || actorPolicy.ownerIds.includes(trigger.actor.id)) && candidate.gate.strength === 'explicit';
   const inferred = !personal && trigger.actor.kind === 'machine' && (config.machineOpenIds || config.machineIds || []).includes(trigger.actor.id)
-    && candidate.gate.strength === 'inferred' && decision.outcome === 'accept' && (channel === 'feishu' ? policy.mode : config.admissionMode) === 'auto'
-    && validRuleReferences(decision.ruleIds, channel === 'feishu' ? policy.enabledRuleIds : policy.connections?.[channel]?.enabledRuleIds);
+    && candidate.gate.strength === 'inferred' && decision.outcome === 'accept' && mode === 'auto'
+    && validRuleReferences(decision.ruleIds, enabledRuleIds);
   const machineAttention = !personal && decision.outcome === 'stop' && trigger.source.sourceType !== 'direct'
     && trigger.actor.kind === 'machine' && (config.machineOpenIds || config.machineIds || []).includes(trigger.actor.id)
     && candidate.gate.allowed === true && candidate.gate.strength === 'inferred' && candidate.gate.evidence?.sourceVerified === true;
@@ -126,12 +136,12 @@ export function assessChannelAdmission({ policy, candidate, trigger, decision })
 }
 export function validateChannelMandate(mandate, policy) {
   const source = mandate.source, channel = source?.channel || 'feishu';
-  const config = channel === 'feishu' ? policy.connection : policy.connections?.[channel]?.config;
-  if (!channelScope(config, source, policy.connections?.[channel])) return false;
-  const admitted = channelAdmissionCheck({ channel, source, actor: { id: mandate.actorId, kind: mandate.actorKind || 'human' } }, connectionPolicy({ ...policy.connections?.[channel], channel, config }));
+  const { row, config, mode, enabledRuleIds } = sourceConnectionPolicy(policy, source);
+  if (!channelScope(config, source, row)) return false;
+  const admitted = channelAdmissionCheck({ channel, source, actor: { id: mandate.actorId, kind: mandate.actorKind || 'human' } }, connectionPolicy({ ...row, channel, config }));
   return admitted.allowedActor && (mandate.admission !== 'enabled-rules' || mandate.strength === 'inferred'
-    && (channel === 'feishu' ? policy.mode : config.admissionMode) === 'auto'
-    && validRuleReferences(mandate.ruleIds, channel === 'feishu' ? policy.enabledRuleIds : policy.connections?.[channel]?.enabledRuleIds))
+    && mode === 'auto'
+    && validRuleReferences(mandate.ruleIds, enabledRuleIds))
     && mandate.controlledActions === 'require-current-policy-and-harness-approval';
 }
 function validRuleReferences(ruleIds, enabledRuleIds) {

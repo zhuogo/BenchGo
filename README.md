@@ -24,6 +24,8 @@
 
 ## 安装工作台
 
+已有官方 DeepSeek Harness 的用户可查看[独立插件说明和本地验证结果](docs/harness-plugin.md)。独立插件尚未发布。手机端可选，在电脑「设备中心」生成连接信息，用 Android 的 Link 扫码并在电脑确认。
+
 Windows x64 提供 EXE，macOS Apple Silicon / Intel 提供 DMG 和 ZIP，Android 提供 APK。桌面安装包含基础层、Harness 聚合、SuperAgent、Voice 和 Link，开箱即可配置使用。Android 通过 Link 连接已有工作台。安装包与校验文件见 [Releases](https://github.com/zhuogo/BenchGo/releases)。macOS 当前采用 ad-hoc 签名，未经过 Apple 公证；Windows 未宣称发行者认证。
 
 ### 命令行与服务器
@@ -71,7 +73,7 @@ deepseek-harness       官方 DeepSeek Harness 子模块
 
 Windows EXE、macOS 双架构 DMG/ZIP、Android 发行签名 APK 和 Linux 服务端归档由统一 GitHub Actions 流程构建；全平台验证通过后发布不可变版本及签名下载清单。npm 发布使用独立手动入口。正式签名密钥不进入仓库。iOS 当前使用浏览器访问 Link，不提供原生 IPA。
 
-BenchGo 通过插件扩展官方 DeepSeek Harness，保持上游源码原样。五个源码包统一交付为 `benchgo-plugin`，可在插件详情中分别管理五个 Cordis 入口。整体机制见[总架构](docs/总架构.html)，目录、依赖及验证边界见[源码架构](docs/02-工作台与Agent/源码架构.md)，发布流程见[更新与发布设计](docs/05-更新与发布/设计.md)。
+BenchGo 通过插件扩展官方 DeepSeek Harness，保持上游源码原样。五个源码包统一交付为 `benchgo-plugin`，可在插件详情中分别管理五个 Cordis 入口。六个设计板块、流程及关联文件见 [ArkiGo 系统地图](docs/arkigo/index.html)。地图可离线打开，原总架构入口也会进入同一地图。
 
 ## 许可
 

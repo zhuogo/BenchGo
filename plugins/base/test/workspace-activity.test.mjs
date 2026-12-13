@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { workspaceActivity } from '../client/sidebar-state.mjs';
+import { indexProjectRows, indexWorkspaceActivity } from '../client/sidebar-state.mjs';
+
+const workspaceActivity = (project, sessions) => indexWorkspaceActivity(sessions)(project);
 
 const project={id:'project',path:'/projects/app',sessionIds:['official','owner']};
 
@@ -45,4 +47,17 @@ test('unrelated sessions and missing identity cannot activate another workspace'
   assert.equal(workspaceActivity(undefined,sessions),null);
   assert.equal(workspaceActivity(null,sessions),null);
   assert.equal(workspaceActivity({id:'',path:'',sessionIds:[]},sessions),null);
+});
+
+test('project rows preserve ordering and include matching directories only once', () => {
+  const rows = [
+    { id: 'both', projectId: 'a', cwd: '/same' },
+    { id: 'path', cwd: '/same' },
+    { id: 'id', projectId: 'a' },
+    { id: 'other' },
+  ];
+  const index = indexProjectRows(rows, [{ id: 'a', path: '/same' }, { id: 'b', path: '/same' }, { id: 'c' }]);
+  assert.deepEqual(index.get('a'), rows.slice(0, 3));
+  assert.deepEqual(index.get('b'), rows.slice(0, 2));
+  assert.deepEqual(index.get('c'), []);
 });

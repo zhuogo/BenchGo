@@ -1,3 +1,4 @@
+import { SessionDataProvider, enterSession } from '../../shared/test/session-fixture.mjs';
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -18,14 +19,15 @@ for (const override of [false, true]) test(`official never policy rejects a busi
   const requireHost = createRequire(new URL('../../../deepseek-harness/packages/core/agent-loop/package.json', import.meta.url));
   const load = name => import(pathToFileURL(requireHost.resolve(name)).href);
   const { Context } = await load('@deepseek-ai/cordis');
-  const { default: SessionStore } = await load('@deepseek-ai/dsh-session');
+  const { default: SessionStore } = await load('@deepseek-ai/dsh-session-store');
   const { default: SessionProjectionRegistry } = await load('@deepseek-ai/dsh-session-projection');
   const { default: ApprovalService, setApprovalPolicy } = await loadRolePackage('interaction/user-approval', '@deepseek-ai/dsh-user-approval');
   const ctx = new Context(), store = createExternalActionStore({ filename: ':memory:', profileId: 'profile' });
+  await ctx.plugin(SessionDataProvider);
   t.after(async () => { store.close(); await ctx.fiber.dispose(); });
   await ctx.plugin(SessionStore); await ctx.plugin(SessionProjectionRegistry);
   await ctx.plugin(ApprovalService, { policy: override ? 'ask' : 'never' });
-  const session = ctx.sessions.create();
+  const session = enterSession(ctx);
   if (override) setApprovalPolicy(session, 'never');
   session.append('turn/start', { turn: 1 });
   let cards = 0, submissions = 0;

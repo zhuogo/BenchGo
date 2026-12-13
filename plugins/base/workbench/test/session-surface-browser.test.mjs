@@ -25,7 +25,8 @@ test('assistant session surfaces share official file panes, corner and lifecycle
       import {createSlotRenderer} from './deepseek-harness/packages/client/ui-renderer/src/client/scoped-slots.tsx';
       import * as uiSession from './deepseek-harness/packages/client/ui-session/src/client/index.ts';
       import * as uiLayout from './deepseek-harness/packages/client/ui-layout/src/client/index.ts';
-      import * as uiMenus from './deepseek-harness/packages/client/ui-context-menu/src/client/index.ts';
+      import Responsive from './deepseek-harness/packages/client/ui-responsive/src/client/index.ts';
+        import * as uiMenus from './deepseek-harness/packages/client/ui-context-menu/src/client/index.ts';
       import * as uiRightbar from './deepseek-harness/packages/client/ui-sidebar-right/src/client/index.ts';
       import {LocaleRuntime} from './deepseek-harness/packages/client/locale/src/client/index.ts';
       import {TestSessions} from './deepseek-harness/packages/test-support/client-runtime/src/sessions.ts';
@@ -55,7 +56,7 @@ test('assistant session surfaces share official file panes, corner and lifecycle
         ctx.provide('shortcuts',{runtime:'desktop',register:()=>()=>{},catalog:createSnapshotStore([])});
         ctx.provide('theme',{getTheme:()=>({preference:'light',active:{colorScheme:'light',tokens:{}},fontSizes:{text:14,code:13,terminal:13},fontFamilies:{text:'',code:'',terminal:''}})});
         ctx.provide('resources',{pin(){}});
-        await ctx.plugin(uiLayout).await();await ctx.plugin(uiMenus).await();
+        await ctx.plugin(Responsive).await();await ctx.plugin(uiLayout).await();await ctx.plugin(uiMenus).await();
         for(const id of ['normal','router','side'])await sessions.add({id});
         const normal=sessions.retainFor(ctx,'normal',{source:'mainView'});await normal.ready;
         const selection=createSnapshotStore(undefined);let auxiliary;
@@ -131,8 +132,11 @@ test('assistant session surfaces share official file panes, corner and lifecycle
     alias: {
       react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')),
       '@deepseek-ai/dsh-client-store': join(root, 'deepseek-harness/packages/client/store/src/index.ts'),
+      '@deepseek-ai/dsh-client-ui-slots/client': join(root, 'deepseek-harness/packages/client/ui-slots/src/client/index.ts'),
       '@deepseek-ai/dsh-client-ui-slots': join(root, 'deepseek-harness/packages/client/ui-slots/src/index.ts'),
+      '@deepseek-ai/dsh-client-ui-dockkit/client': join(root, 'deepseek-harness/packages/client/ui-dockkit/src/client/index.ts'),
       '@deepseek-ai/dsh-client-ui-dockkit': join(root, 'deepseek-harness/packages/client/ui-dockkit/src/index.ts'),
+      '@deepseek-ai/dsh-client-ui-primitives/client': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
       '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
       '@deepseek-ai/dsh-client-ui-conversation/client': join(root, 'deepseek-harness/packages/client/ui-conversation/src/client/index.ts'),
       '@deepseek-ai/dsh-client-ui-chat/client': join(root, 'deepseek-harness/packages/client/ui-chat/src/client/index.ts'),

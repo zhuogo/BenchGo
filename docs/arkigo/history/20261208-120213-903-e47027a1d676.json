@@ -1,0 +1,114 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-08T12:02:13.903Z",
+  "by": "codex",
+  "reason": "记录 Windows alpha.4 实际验包、工作台切页与侧栏验收",
+  "base": "edeeb591d4fc",
+  "result": "e47027a1d676",
+  "changes": [
+    {
+      "op": "update",
+      "id": "release.upstream-alpha4.check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "release.upstream-alpha4.check",
+        "type": "acceptance",
+        "title": "验证 alpha.4 Windows 隔离开发预览",
+        "summary": "核对引擎、插件、主聊旁聊和实例隔离。",
+        "parent": "release.upstream-alpha4",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "then": [
+            "Git pin、实际打包引擎和关键依赖对应官方标签。",
+            "组合插件注册，工作台和主聊旁聊的可测流程正常。",
+            "旧预览进程、文件、数据和系统 dsh 注册保留。"
+          ],
+          "when": "构建并启动 Windows alpha.4 隔离开发预览。"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.base.sidebar.current-destination",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "workbench.base.sidebar.current-destination",
+        "type": "rule",
+        "title": "工作台导航按当前顶层页选中",
+        "summary": "工作台、扩展、定时服务和设备中心共用顶层选中状态，侧栏内容使用一致的横向内边距。",
+        "parent": "workbench.base.sidebar",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "至多一个图标持有当前页状态，保留悬停和键盘焦点反馈。搜索框、分隔线、标题和 Bot 行按侧栏内边框设置左右内边距，保留子级缩进、按钮和独立命中区。",
+          "when": "在 Windows 工作台切换顶层页、进入扩展子页或切回工作台。"
+        },
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-12-08T11:07:23.056Z",
+              "hash": "53c48dfaf04bfdc7df00910a905f895447158b71e26fead9fb3162d0a0b77fff",
+              "path": "plugins/base/client/workbench-destination.mjs"
+            },
+            {
+              "checkedAt": "2026-12-08T11:07:23.056Z",
+              "hash": "a50e7094d0e7b63c8178d01dfce9af9509826ae6c826407021a42067b8a469e4",
+              "path": "plugins/base/client/shell-ui.jsx"
+            },
+            {
+              "checkedAt": "2026-12-08T11:07:23.056Z",
+              "hash": "a831e94d95f81609e3b8371a70a1369f5e2233be0ce5435113f9644fdab9940a",
+              "path": "plugins/base/client/style.css"
+            },
+            {
+              "checkedAt": "2026-12-08T11:07:23.056Z",
+              "hash": "ea60e787a2b5613dc8e9e5777fabd2d5726aba09600dd13441c27968b80ec0e3",
+              "path": "plugins/base/scripts/shell-ui.mjs"
+            },
+            {
+              "checkedAt": "2026-12-08T11:07:23.056Z",
+              "hash": "5ab60cba02c9919394d12b088c5d8ab67e5b2e8eacee56ccfd8f7ef7af2626aa",
+              "path": "plugins/link/client/device-launcher.jsx"
+            },
+            {
+              "checkedAt": "2026-12-08T11:07:23.056Z",
+              "hash": "9046b8f826654ab31848b129c1910de14189d5d7c8843c6c968faf9b9b64d9fc",
+              "path": "plugins/link/scripts/official-ui.mjs"
+            }
+          ],
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "op": "update",
+      "id": "workbench.base.sidebar.navigation-check",
+      "fields": [
+        "verification"
+      ],
+      "before": {
+        "id": "workbench.base.sidebar.navigation-check",
+        "type": "acceptance",
+        "title": "核对顶层导航选中、响应和侧栏边距",
+        "summary": "在 Windows 普通和窄窗验证活动栏、切页和侧栏边界。",
+        "parent": "workbench.base.sidebar",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "then": [
+            "仅当前顶层页面选中，扩展子页和快速切换保持一致，保留悬停与键盘焦点反馈。",
+            "记录三页首次及重复进入的反馈与内容可操作耗时。",
+            "搜索、分隔线、标题和含右侧动作的 Bot 行共用左右内边距，保留子级缩进和动作命中区。"
+          ],
+          "when": "切换扩展、定时服务、设备中心和工作台，或调整窗口宽度。"
+        }
+      }
+    }
+  ]
+}

@@ -19,7 +19,13 @@ export async function includeMediaTools(scope, generation, definitions, owner) {
     get: (name, agent) => !owner || agent === owner || agent === undefined ? available.get(name) : undefined,
     getAll: agent => !owner || agent === owner || agent === undefined ? [...available.values()] : [],
   });
-  const stop = generation.subscribeSettings?.(() => { void refresh(); });
+  const stop = generation.subscribeSettings?.(() => {
+    void refresh().catch(error => {
+      for (const cause of error instanceof AggregateError ? error.errors : [error]) {
+        scope.logger?.warn?.('媒体工具状态更新失败：%o', cause);
+      }
+    });
+  });
   scope.effect(() => () => { disposed = true; stop?.(); });
   await refresh();
 }

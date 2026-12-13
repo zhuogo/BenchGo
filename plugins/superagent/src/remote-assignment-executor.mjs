@@ -183,7 +183,9 @@ export function createRemoteAssignmentExecutor({ ctx, database, readPolicy, comm
       sessionId: remote.sessionId, waitingPause: true } : result || { ...execution };
     database.observeRemoteRun(assignment.id, { ...ownership(assignment), executionId: remote.executionId,
       sessionId: remote.sessionId, cursor: response.cursor, state: observedPhase, evidence });
-    patch(assignment, { available: true, code: null, failures: 0, hasMore: response.hasMore === true,
+    patch(assignment, { available: true, code: null, connectionError: null, failures: 0, hasMore: response.hasMore === true,
+      sessionOwned: execution.sessionOwned === true,
+      ...(execution.workerStartedAt ? { workerStartedAt: execution.workerStartedAt } : {}),
       appliedInstructionRevision: execution.appliedInstructionRevision,
       receivedInstructionRevision: execution.receivedInstructionRevision, ...(result ? { result } : {}) });
     return execution;
@@ -301,7 +303,7 @@ export function createRemoteAssignmentExecutor({ ctx, database, readPolicy, comm
         await commitResult(remote.result, { assignment: database.getAssignment(assignment.id), task: database.getTask(assignment.taskId) });
       } else if (remote.phase === 'failed') {
         database.recordAssignmentFailure(assignment.id, { ...ownership(assignment), stage: 'execution', code: remote.observed?.error?.code || 'REMOTE_EXECUTION_FAILED',
-          message: remote.observed?.error?.message || '远端执行失败，未重派', effects: remote.observed?.executionEffects });
+          message: remote.observed?.error?.message || '远端 Worker 执行失败', effects: remote.observed?.executionEffects });
       }
       if (database.getAssignment(assignment.id)?.state === 'claimed') {
         database.confirmExecutionStopped(assignment.id, ownership(assignment));
@@ -344,7 +346,8 @@ export function createRemoteAssignmentExecutor({ ctx, database, readPolicy, comm
   function unavailable(assignment, error) {
     if (database.getAssignment(assignment.id)?.state !== 'claimed') return;
     const remote = remoteOf(assignment), failures = (remote.failures || 0) + 1;
-    patch(assignment, { available: false, code: error.code || 'REMOTE_OBSERVATION_UNAVAILABLE', failures });
+    patch(assignment, { available: false, code: error.code || 'REMOTE_OBSERVATION_UNAVAILABLE', failures,
+      connectionError: typeof error.message === 'string' ? error.message : null });
     database.parkRemoteAssignment(assignment.id, { ...ownership(assignment), nextAt: now() + Math.min(30000, pollMs * 2 ** Math.min(failures, 5)) });
   }
   async function execute(assignment, { task, signal: requestSignal } = {}) {

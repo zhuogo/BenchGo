@@ -47,7 +47,7 @@ export function watchWorkbench(readStatus, { reload = () => location.reload(), r
     if (running) return;
     running = true;
     clearTimeout(timer);
-    let message, action;
+    let message, action, waitingForCollaboration;
     try {
       const data = await readStatus();
       if (data === null || data?.installation !== 'server') { dismiss(); return; }
@@ -71,8 +71,8 @@ export function watchWorkbench(readStatus, { reload = () => location.reload(), r
         reload();
         return;
       } else if (waitingSince !== undefined) {
-        message = health?.workbench && health?.requiresAssistant && !health.assistant
-          ? '工作台已启动，正在等待总助手就绪' : '正在等待远端工作台就绪';
+        waitingForCollaboration = health?.workbench && health?.requiresAssistant && !health.assistant;
+        message = waitingForCollaboration ? '工作台已启动，正在等待协作服务就绪' : '正在等待远端工作台就绪';
       }
     } catch {
       failures++;
@@ -82,7 +82,7 @@ export function watchWorkbench(readStatus, { reload = () => location.reload(), r
     }
     if (message) {
       const timedOut = Date.now() - waitingSince >= waitLimit;
-      show(timedOut && !action ? (message.includes('总助手') ? '总助手未就绪，请在设备中心查看服务日志。' : '远端工作台未恢复，请重试连接或在设备中心查看服务日志。') : message,
+      show(timedOut && !action ? (waitingForCollaboration ? '协作服务未就绪，请在设备中心查看服务日志。' : '远端工作台未恢复，请重试连接或在设备中心查看服务日志。') : message,
         action ?? (timedOut ? 'retry' : undefined));
       if (timedOut || action) return;
     }

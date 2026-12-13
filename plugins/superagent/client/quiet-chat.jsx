@@ -1,7 +1,7 @@
 import typographyCss from '../../shared/client/chat-typography.css';
 import { Button } from '../../shared/client/ui/button.jsx';
 import { Disclosure } from '../../shared/client/ui/collapsible.jsx';
-import React, { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { quietChatRows, historyReconcileSeq } from './quiet-chat.mjs';
 import css from './quiet-chat.css';
 import { MessageActions } from './message-actions.jsx';
@@ -21,6 +21,7 @@ import { ChatNotice } from './chat-notice.jsx';
 
 const labels = { code: { copyLabel: '复制', copiedLabel: '已复制' }, footnotes: '脚注' };
 const NO_STATUSES = new Map();
+const EMPTY_HISTORY = {};
 const sameFields = (a, b) => { const keys = Object.keys(a); return keys.length === Object.keys(b).length && keys.every(key => Object.is(a[key], b[key])); };
 // Live rows rebuild their small content block list on every projection.
 const sameBlocks = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((block, index) => sameFields(block, b[index]));
@@ -28,14 +29,28 @@ const sameRow = (a, b) => { const keys = Object.keys(a); return keys.length === 
 
 /** Projection rebuilds every row object; an unchanged row keeps its previous identity. */
 function useStableRows(rows) {
-  const previous = useRef(null), next = new Map();
-  const stable = rows.map(row => {
-    const prior = previous.current?.get(row.key), value = prior && sameRow(prior, row) ? prior : row;
-    next.set(row.key, value);
-    return value;
-  });
-  previous.current = next;
-  return stable;
+  const previous = useRef(null);
+  return useMemo(() => {
+    const next = new Map();
+    const stable = rows.map(row => {
+      const prior = previous.current?.get(row.key), value = prior && sameRow(prior, row) ? prior : row;
+      next.set(row.key, value);
+      return value;
+    });
+    previous.current = next;
+    return stable;
+  }, [rows]);
+}
+
+// Text deltas keep the same slot. A new request, step or order reconciles all
+// row keys through the normal projection, including history taking over a slot.
+function useReplySlots(replies) {
+  const slots = useRef([]);
+  if (slots.current.length !== replies.length || replies.some((row, index) => {
+    const prior = slots.current[index];
+    return row.key !== prior.key || row.seq !== prior.seq || row.time !== prior.time;
+  })) slots.current = replies.map(({ key, seq, time }) => ({ key, seq, time, role: 'assistant', kind: 'final' }));
+  return slots.current;
 }
 
 /** Mirrors the official answered-question bubble: muted question, the chosen answer below. */
@@ -88,7 +103,7 @@ const ChatRow = memo(function ChatRow({ row, attention, saved, agentReaction, ch
 });
 
 export function QuietChat({ home, session, chat, inbox, input, continuation, onOpenFile, loadImage, petError }) {
-  const { history = {}, threadId = 'main', api, onLoadEarlier } = home;
+  const { history = EMPTY_HISTORY, threadId = 'main', api, onLoadEarlier } = home;
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [chosen, setChosen] = useState({});
   const refresh = useRef(home.onRefresh);
   refresh.current = home.onRefresh;
@@ -116,8 +131,20 @@ export function QuietChat({ home, session, chat, inbox, input, continuation, onO
   // from the live projection; reconcile their receipts once the turn pauses.
   useEffect(() => connected && latestSeq !== reconcileSeq ? reconcile(1500) : undefined, [latestSeq]);
   const replies = projectReplyRows({ history, chat, sessionId: home.sessionId, running: session.running });
-  const projected = quietChatRows(history, threadId, session, chat, inbox, replies);
+  const replySlots = useReplySlots(replies);
+  const nodes = chat?.legacy?.nodes, pending = session.pendingSubmissions;
+  const nextStep = inbox?.['next-step'], nextTurn = inbox?.['next-turn'];
+  const projected = useMemo(() => quietChatRows(history, threadId, { pendingSubmissions: pending },
+    { legacy: { nodes } }, { 'next-step': nextStep, 'next-turn': nextTurn }, replySlots),
+  [history, threadId, pending, nodes, nextStep, nextTurn, replySlots]);
   const rows = useStableRows(projected);
+  const replyPositions = useMemo(() => {
+    const slots = new Set(replySlots);
+    const positions = new Map();
+    projected.forEach((row, index) => { if (slots.has(row)) positions.set(row.key, index); });
+    return positions;
+  }, [projected, replySlots]);
+  const liveRows = new Map(replies.filter(row => replyPositions.has(row.key)).map(row => [row.key, row]));
   const lastTurn = chat?.timeline?.turns.get(chat.timeline.turnOrder.at(-1));
   const lastEnd = lastTurn?.end;
   const lastReason = lastEnd?.data?.reason;
@@ -133,12 +160,13 @@ export function QuietChat({ home, session, chat, inbox, input, continuation, onO
   const replyFailure = superseded ? '' : (!home.channel && liveFailure) || (!staleHistory && historyError);
   const failures = superseded || staleHistory ? [] : (history.failures || []);
   const showReplyFailure = !!replyFailure || (!superseded && failureSeq !== null);
-  const approvalIndex = useApprovalIndex({ ctx: home.ctx, api, ownerThreadId: threadId,
-    enabled: rows.some(row => !!row.approval) });
+  const hasApprovals = useMemo(() => rows.some(row => !!row.approval), [rows]);
+  const approvalIndex = useApprovalIndex({ ctx: home.ctx, api, ownerThreadId: threadId, enabled: hasApprovals });
+  const visibleApprovalIndex = hasApprovals ? approvalIndex : undefined;
   const messageTarget = useSyncExternalStore(approvalReminderNavigation.subscribe, approvalReminderNavigation.getSnapshot);
   const locatingMessage = useRef(null), [locationRevision, setLocationRevision] = useState(0);
   const [locationError, setLocationError] = useState('');
-  const scroll = useChatScroll(rows, `${home.sessionId || ''}:${threadId}`);
+  const scroll = useChatScroll(rows, liveRows, `${home.sessionId || ''}:${threadId}`);
   useEffect(() => () => { clearTimeout(locatingMessage.current?.timer); locatingMessage.current = null; }, []);
   useEffect(() => {
     if (!messageTarget || messageTarget.threadId !== threadId) return;
@@ -190,20 +218,33 @@ export function QuietChat({ home, session, chat, inbox, input, continuation, onO
     setBusy(true); setError('');
     try { await operation(); } catch (cause) { setError(cause.message || String(cause)); } finally { setBusy(false); }
   }, []);
-  return <section ref={scroll.root} className="ba-quiet-chat" aria-label="主助手对话"><style>{css}{typographyCss}</style><div className="ba-quiet-chat-column">
-    {history.hasMore && <Button variant="ghost" type="button" className="ba-quiet ba-chat-load" disabled={busy} onClick={() => run(onLoadEarlier)}>查看更早消息</Button>}
-    {rows.map((row, index) => {
+  const lastAttention = useMemo(() => {
+    const latest = new Map();
+    for (const row of rows) {
       const attention = row.attention || row.currentAttention;
-      // A stopped task, or one awaiting verification, must not offer a live answer.
-      const answerable = attention && !(row.currentExecutionControl?.stopRequested || row.currentExecutionControl?.stopped || taskSnapshot({ status: row.taskStatus, executionControl: row.currentExecutionControl,
+      if (attention) latest.set(attention.id, row);
+    }
+    return latest;
+  }, [rows]);
+  const renderRow = useCallback(row => {
+    const attention = row.attention || row.currentAttention;
+    // A stopped task, or one awaiting verification, must not offer a live answer.
+    const answerable = attention && lastAttention.get(attention.id) === row
+      && !(row.currentExecutionControl?.stopRequested || row.currentExecutionControl?.stopped || taskSnapshot({ status: row.taskStatus, executionControl: row.currentExecutionControl,
         resultVersion: row.currentResultVersion, continuationWait: row.currentContinuationWait ?? row.continuationWait,
-        instructionRevision: row.currentInstructionRevision, results: row.currentResult ? [row.currentResult] : [] }).safetyWait)
-        && !rows.slice(index + 1).some(later => (later.attention || later.currentAttention)?.id === attention.id);
-      return <ChatRow key={row.key} row={row} attention={answerable ? attention : null} saved={history.reactions?.[row.key] || null} agentReaction={row.role === 'user' ? history.assistantReactions?.[row.key] || null : null}
-        chosen={row.eventId ? chosen[row.eventId] : undefined} approvalIndex={row.approval ? approvalIndex : undefined}
-        busy={(row.role === 'system' || !!row.notification) && busy} running={(row.role === 'assistant' || !!row.notification) && !!session.running} assistantName={home.assistantName} threadId={threadId} api={api} onRefresh={home.onRefresh}
-        onRun={run} onChosen={setChosen} onSubmit={submitInteractive} onOpenFile={onOpenFile} loadImage={loadImage} SessionProvider={row.approval ? home.SessionProvider : undefined} renderSlot={row.approval ? home.renderSlot : undefined} />;
-    })}
+        instructionRevision: row.currentInstructionRevision, results: row.currentResult ? [row.currentResult] : [] }).safetyWait);
+    return <ChatRow key={row.key} row={row} attention={answerable ? attention : null} saved={history.reactions?.[row.key] || null} agentReaction={row.role === 'user' ? history.assistantReactions?.[row.key] || null : null}
+      chosen={row.eventId ? chosen[row.eventId] : undefined} approvalIndex={row.approval ? visibleApprovalIndex : undefined}
+      busy={(row.role === 'system' || !!row.notification) && busy} running={(row.role === 'assistant' || !!row.notification) && !!session.running} assistantName={home.assistantName} threadId={threadId} api={api} onRefresh={home.onRefresh}
+      onRun={run} onChosen={setChosen} onSubmit={submitInteractive} onOpenFile={onOpenFile} loadImage={loadImage} SessionProvider={row.approval ? home.SessionProvider : undefined} renderSlot={row.approval ? home.renderSlot : undefined} />;
+  }, [lastAttention, history.reactions, history.assistantReactions, chosen, visibleApprovalIndex, busy,
+    session.running, home.assistantName, threadId, api, home.onRefresh, run, submitInteractive, onOpenFile, loadImage, home.SessionProvider, home.renderSlot]);
+  const historyElements = useMemo(() => rows.map(renderRow), [rows, renderRow]);
+  const elements = liveRows.size ? historyElements.slice() : historyElements;
+  for (const [key, row] of liveRows) elements[replyPositions.get(key)] = renderRow(row);
+  return <section ref={scroll.root} className="ba-quiet-chat" aria-label="BOT 对话"><style>{css}{typographyCss}</style><div className="ba-quiet-chat-column">
+    {history.hasMore && <Button variant="ghost" type="button" className="ba-quiet ba-chat-load" disabled={busy} onClick={() => run(onLoadEarlier)}>查看更早消息</Button>}
+    {elements}
     {(showReplyFailure || failures.length > 0) && <ChatNotice noticeKey={showReplyFailure ? 'notice:reply-failed' : undefined}
       tone={showReplyFailure ? 'error' : undefined} message={showReplyFailure ? replyFailure || '回复失败' : undefined}>
       {failures.length > 0 && <div className="ba-chat-notice-details">

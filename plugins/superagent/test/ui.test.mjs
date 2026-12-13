@@ -14,11 +14,11 @@ import { createConfigSync, saveConfigPatch } from '../client/config-sync.mjs';
 import { structuralShare } from '../client/structural-share.mjs';
 import { sessionStatusSource } from '../../base/client/session-status.mjs';
 const { transformSync } = createRequire(new URL('../../base/package.json', import.meta.url))('esbuild');
-const code = transformSync(readFileSync(new URL('../client/index.jsx', import.meta.url), 'utf8') + '\nexport { mergeHistory, loadCatalog, messageText, retainSession, PendingCard, PendingInteractions, UIIcon, Identity, Studio, ResourceTabs, RetainedPane, api, BackgroundSessions };', { loader: 'jsx', format: 'cjs' }).code;
+const code = transformSync(readFileSync(new URL('../client/index.jsx', import.meta.url), 'utf8') + '\nexport { mergeHistory, loadCatalog, messageText, retainSession, PendingCard, PendingInteractions, UIIcon, Identity, Studio, ResourceTabs, RetainedPane, api, BackgroundSessions, BotCommunications, RoleModelEditor, createConfigEditorState };', { loader: 'jsx', format: 'cjs' }).code;
 const settingsCode = transformSync(readFileSync(new URL('../client/model-settings.jsx', import.meta.url), 'utf8'), { loader: 'jsx', format: 'cjs' }).code;
 function harness(options = {}) {
   let cursor = 0, refCursor = 0; const state = [...(options.state || [])], refs = [], effects = [], calls = [];
-  const react = { createElement: (type, props, ...children) => type?.name === 'ModelSettings' ? type(props) : ({ type, props: props || {}, children: children.flat(Infinity).filter(value => value !== false && value != null) }), useState: initial => { const index = cursor++; if (!(index in state)) state[index] = Array.isArray(initial) && options.threads ? options.threads : typeof initial === 'function' ? initial() : initial; return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value; }]; }, useRef: initial => refs[refCursor++] ||= { current: initial }, useCallback: callback => callback, useEffect: (effect, deps) => effects.push({ effect, deps }), useId: () => 'id' };
+  const react = { createElement: (type, props, ...children) => type?.name === 'ConfigEditor' ? type({ ...props, children: children[0] }) : type?.name === 'ModelSettings' ? type(props) : ({ type, props: props || {}, children: children.flat(Infinity).filter(value => value !== false && value != null) }), useState: initial => { const index = cursor++; if (!(index in state)) state[index] = Array.isArray(initial) && options.threads ? options.threads : typeof initial === 'function' ? initial() : initial; return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value; }]; }, useRef: initial => refs[refCursor++] ||= { current: initial }, useCallback: callback => callback, useEffect: (effect, deps) => effects.push({ effect, deps }), useId: () => 'id' };
   react.useLayoutEffect = () => {};
   react.useSyncExternalStore = (_subscribe, snapshot) => snapshot();
   const settingsModule = { exports: {} };
@@ -29,7 +29,7 @@ function harness(options = {}) {
   const module = { exports: {} };
   const assistantConfigSync = createConfigSync();
   const assistantModelCatalog = createModelCatalogLoader(async () => { calls.push({ action: 'catalog' }); return typeof options.response === 'function' ? options.response(calls.at(-1)) : options.response || { providers: [], models: [] }; });
-  runInNewContext(code, { module, exports: module.exports, URL, Event, CustomEvent, AbortController, AbortSignal: options.AbortSignal || AbortSignal, localStorage: options.storage, queueMicrotask, setTimeout: options.setTimeout || (fn => fn()), clearTimeout: () => {}, setInterval: fn => { intervals.push(fn); return fn; }, clearInterval: fn => { intervals.splice(intervals.indexOf(fn), 1); }, window: { confirm: options.confirm || (() => true), addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) }, crypto: { randomUUID }, document: { baseURI: 'https://local/', hidden: false, addEventListener: (name, fn) => documentListeners.set(name, fn), removeEventListener: name => documentListeners.delete(name), dispatchEvent(event) { documentListeners.get(event.type)?.(event); return true; } }, fetch: async (url, options) => { const call = JSON.parse(options.body); calls.push(call); return options.fetch ? options.fetch(url, options) : { benchgoCall: call }; }, require: id => id.endsWith('session-status.mjs') ? { sessionStatusSource } : id.endsWith('model-catalog.mjs') ? { assistantModelCatalog } : id.endsWith('/ui/confirmation.jsx') ? { useConfirmation: () => [async () => (options.confirm || (() => true))(), null] } : id.endsWith('/ui/button.jsx') ? { Button: 'button' } : id.endsWith('/ui/collapsible.jsx') ? { Disclosure: 'Disclosure' } : id.endsWith('execution-session-navigation.mjs') ? { executionSessionNavigation } : id.endsWith('session-retain.mjs') ? { retainAssistantSession, assistantBackgroundSessions } : id === 'react' ? react : id.endsWith('sidebar-lists.mjs') ? sidebarLists : id.endsWith('pet-state.mjs') ? { petActionForSession, petExpressionForAction } : id.endsWith('model-settings.mjs') ? modelSettings : id.endsWith('model-settings.jsx') ? settingsModule.exports : id.endsWith('config-sync.mjs') ? { assistantConfigSync, saveConfigPatch } : id.endsWith('structural-share.mjs') ? { structuralShare } : id.endsWith('perf-trace.mjs') ? { perfTrace: { time: () => () => {} } } : id.endsWith('dirty-registry.mjs') ? registryModule.exports : id.endsWith('http-response.mjs') ? { readJsonResponse: async response => typeof options.response === 'function' ? options.response(response.benchgoCall) : options.response || ({ providers: [], models: [] }) } : id.endsWith('image-gallery-model.mjs') ? { groupReplyImages } : id.endsWith('image-gallery.jsx') ? { ImageGallery: 'ImageGallery' } : id.endsWith('dsh-client-ui-primitives') ? { Tooltip: ({ label, children }) => react.createElement('span', { 'data-tooltip': label }, children), Modal: () => null, Menu: () => null, IconPinOutlineMedium: "IconPinOutlineMedium", IconPinFillMedium: "IconPinFillMedium", IconArchiveOutlineMedium: "IconArchiveOutlineMedium", IconArchiveOffOutlineMedium: "IconArchiveOffOutlineMedium", IconEllipsisOutlineMedium: "IconEllipsisOutlineMedium" } : {} });
+  runInNewContext(code, { module, exports: module.exports, URL, Event, CustomEvent, AbortController, AbortSignal: options.AbortSignal || AbortSignal, localStorage: options.storage, queueMicrotask, setTimeout: options.setTimeout || (fn => fn()), clearTimeout: () => {}, setInterval: fn => { intervals.push(fn); return fn; }, clearInterval: fn => { intervals.splice(intervals.indexOf(fn), 1); }, window: { confirm: options.confirm || (() => true), addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) }, crypto: { randomUUID }, document: { baseURI: 'https://local/', hidden: false, addEventListener: (name, fn) => documentListeners.set(name, fn), removeEventListener: name => documentListeners.delete(name), dispatchEvent(event) { documentListeners.get(event.type)?.(event); return true; } }, fetch: async (url, options) => { const call = JSON.parse(options.body); calls.push(call); return options.fetch ? options.fetch(url, options) : { benchgoCall: call }; }, require: id => id.endsWith('session-status.mjs') ? { sessionStatusSource } : id.endsWith('model-catalog.mjs') ? { assistantModelCatalog } : id.endsWith('/ui/confirmation.jsx') ? { useConfirmation: () => [async () => (options.confirm || (() => true))(), null] } : id.endsWith('/ui/button.jsx') ? { Button: 'button' } : id.endsWith('/ui/collapsible.jsx') ? { Disclosure: 'Disclosure' } : id.endsWith('execution-session-navigation.mjs') ? { executionSessionNavigation } : id.endsWith('session-retain.mjs') ? { retainAssistantSession, assistantBackgroundSessions } : id === 'react' ? react : id.endsWith('sidebar-lists.mjs') ? sidebarLists : id.endsWith('group-bot-chat.jsx') ? { groupBotKey: bot => JSON.stringify([bot.hostId || null, bot.id]), groupBotRef: bot => ({ botId: bot.id, hostId: bot.hostId, hostGeneration: bot.hostGeneration }) } : id.endsWith('pet-state.mjs') ? { petActionForSession, petExpressionForAction } : id.endsWith('model-settings.mjs') ? modelSettings : id.endsWith('model-settings.jsx') ? settingsModule.exports : id.endsWith('config-sync.mjs') ? { assistantConfigSync, saveConfigPatch } : id.endsWith('structural-share.mjs') ? { structuralShare } : id.endsWith('perf-trace.mjs') ? { perfTrace: { time: () => () => {} } } : id.endsWith('dirty-registry.mjs') ? registryModule.exports : id.endsWith('http-response.mjs') ? { readJsonResponse: async response => typeof options.response === 'function' ? options.response(response.benchgoCall) : options.response || ({ providers: [], models: [] }) } : id.endsWith('image-gallery-model.mjs') ? { groupReplyImages } : id.endsWith('image-gallery.jsx') ? { ImageGallery: 'ImageGallery' } : id.endsWith('dsh-client-ui-primitives') ? { Tooltip: ({ label, children }) => react.createElement('span', { 'data-tooltip': label }, children), Modal: () => null, Menu: () => null, IconPinOutlineMedium: "IconPinOutlineMedium", IconPinFillMedium: "IconPinFillMedium", IconArchiveOutlineMedium: "IconArchiveOutlineMedium", IconArchiveOffOutlineMedium: "IconArchiveOffOutlineMedium", IconEllipsisOutlineMedium: "IconEllipsisOutlineMedium" } : {} });
   return { listeners, documentListeners, intervals, exports: module.exports, render(name, props) { cursor = 0; refCursor = 0; effects.length = 0; return module.exports[name](props); }, calls, effects };
 }
 const walk = node => node && typeof node === 'object' ? [node, ...node.children.flatMap(walk)] : [];
@@ -47,16 +47,16 @@ test('model edits preserve opaque IDs and unrelated hidden configuration across 
   const config = { revision: 8, name: 'A', models, auxiliary, image: { modelId: 'Image:01' } };
   const changed = [...models].reverse();
   const h = harness({ response: { ...config, models: changed, revision: 9 } });
-  const props = { modelsOnly: true, snapshot: { config }, refresh: async () => {} };
-  let nodes = walk(h.render('Identity', props));
+  const props = { config, editor: h.exports.createConfigEditorState() };
+  let nodes = walk(h.render('RoleModelEditor', props));
   assert.equal(nodes.some(node => ['AuxiliaryModels', 'KeyPools'].includes(node.type?.name)), false);
   promoteBackup(nodes);
-  nodes = walk(h.render('Identity', props));
+  nodes = walk(h.render('RoleModelEditor', props));
   await nodes.find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
   assert.deepEqual(JSON.parse(JSON.stringify(h.calls)), [{ action: 'config', revision: 8, patch: { models: changed } }]);
-  nodes = walk(h.render('Identity', props));
+  nodes = walk(h.render('RoleModelEditor', props));
   assert.equal(nodes.find(node => node.type === 'button' && node.props.type === 'submit').props.disabled, true);
-  const reopened = walk(harness().render('Identity', { ...props, snapshot: { config: { ...config, models: changed, revision: 9 } } }));
+  const reopened = walk(harness().render('RoleModelEditor', { config: { ...config, models: changed, revision: 9 }, editor: h.exports.createConfigEditorState() }));
   assert.deepEqual(reopened.filter(node => node.type?.name === 'ModelFields').map(node => node.props.value.modelId), [...changed, ...auxiliary.models].map(model => model.modelId));
   assert.equal(config.auxiliary, auxiliary);
 });
@@ -65,17 +65,17 @@ test('auxiliary capability switch saves independently on the same model page', a
   const config = { revision: 12, name: 'BenchGo', models: [{ providerId: 'main', modelId: 'Main/Exact' }], auxiliary: { models: [{ providerId: 'aux', modelId: 'Aux/Exact' }], capabilities: [] } };
   const next = { ...config, revision: 13, auxiliary: { ...config.auxiliary, capabilities: ['vision'] } };
   const h = harness({ response: next });
-  const props = { modelsOnly: true, snapshot: { config }, refresh: async () => {} };
-  let nodes = walk(h.render('Identity', props));
+  const props = { config, editor: h.exports.createConfigEditorState() };
+  let nodes = walk(h.render('RoleModelEditor', props));
   const boxes = nodes.filter(node => node.type === 'Switch');
   assert.equal(boxes.length, 4);
   assert.equal(boxes[0].props.disabled, false);
   boxes[0].props.onChange(true);
-  nodes = walk(h.render('Identity', props));
+  nodes = walk(h.render('RoleModelEditor', props));
   assert.equal(nodes.filter(node => node.type === 'Switch')[0].props.checked, true);
   await nodes.find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
   assert.deepEqual(JSON.parse(JSON.stringify(h.calls)), [{ action: 'config', revision: 12, patch: { auxiliary: next.auxiliary } }]);
-  const empty = walk(harness().render('Identity', { ...props, snapshot: { config: { ...config, auxiliary: null } } }));
+  const empty = walk(harness().render('RoleModelEditor', { config: { ...config, auxiliary: null }, editor: h.exports.createConfigEditorState() }));
   assert.equal(empty.filter(node => node.type === 'Switch').length, 0);
   assert.ok(empty.some(node => node.type === 'Disclosure' && node.props.description === '跟随身份模型 Router' && walk(node).some(child => child.props['aria-label'] === '辅助模型配置')));
 });
@@ -86,270 +86,162 @@ test('Worker queue edits save independently and removing all entries visibly res
     auxiliary: { models: [{ providerId: 'Aux/@', modelId: 'Exact: Aux/4' }], capabilities: ['review'] } };
   const reversed = [...config.workerModels].reverse();
   const h = harness({ response: { ...config, workerModels: reversed, revision: 21 } });
-  const props = { modelsOnly: true, snapshot: { config }, refresh: async () => {} };
-  let nodes = walk(h.render('Identity', props));
+  const props = { config, editor: h.exports.createConfigEditorState() };
+  let nodes = walk(h.render('RoleModelEditor', props));
   const workerSection = nodes.find(node => node.props['aria-label'] === '工作模型 Worker 配置');
   promoteBackup(walk(workerSection));
-  nodes = walk(h.render('Identity', props));
+  nodes = walk(h.render('RoleModelEditor', props));
   await nodes.find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
   assert.deepEqual(JSON.parse(JSON.stringify(h.calls)), [{ action: 'config', revision: 20, patch: { workerModels: reversed } }]);
-  const reopened = walk(harness().render('Identity', { ...props, snapshot: { config: { ...config, workerModels: reversed, revision: 21 } } }));
+  const reopened = walk(harness().render('RoleModelEditor', { config: { ...config, workerModels: reversed, revision: 21 }, editor: h.exports.createConfigEditorState() }));
   assert.deepEqual(reopened.filter(node => node.type?.name === 'ModelFields').map(node => node.props.value), [...config.models, ...reversed, ...config.auxiliary.models]);
   for (let remaining = 2; remaining > 0; remaining--) {
-    nodes = walk(h.render('Identity', props));
+    nodes = walk(h.render('RoleModelEditor', props));
     walk(nodes.find(node => node.props['aria-label'] === '工作模型 Worker 配置')).find(node => node.props.label === '移除模型').props.onClick();
   }
-  nodes = walk(h.render('Identity', props));
+  nodes = walk(h.render('RoleModelEditor', props));
   assert.ok(nodes.some(node => node.children.some(child => typeof child === 'string' && child.includes('当前跟随 Router'))));
   assert.ok(nodes.some(node => node.type === 'Disclosure' && node.props.description === '跟随身份模型 Router'));
   assert.deepEqual(nodes.filter(node => node.type?.name === 'ModelFields').map(node => node.props.value), [...config.models, ...config.auxiliary.models]);
   const configure = nodes.find(node => node.type === 'button' && node.children.includes('配置工作模型'));
   assert.ok(configure);
   configure.props.onClick();
-  const updated = walk(h.render('Identity', props));
+  const updated = walk(h.render('RoleModelEditor', props));
   const workerFields = walk(updated.find(node => node.props['aria-label'] === '工作模型 Worker 配置')).filter(node => node.type?.name === 'ModelFields');
   assert.equal(workerFields.length, 1);
   assert.equal(workerFields[0].props.value.providerId, '');
 });
 
-test('archived side chats expose only unarchive and delete with the distinct restore icon', () => {
-  const h = harness({ threads: [{ id: 'side', title: 'Side', archived: true, pinned: true }] });
-  const props = { showArchived: true, ctx: { layout: { panelInfo: { getSnapshot: () => ({ activePanelId: 'benchgo-assistant' }), subscribe: () => () => {} } } } };
-  const nodes = walk(h.render('AssistantSidebarEntry', props));
-  const row = nodes.find(node => node.props.className?.split(' ').includes('cmd-session-row'));
-  assert(row.props.className.includes('is-archived'));
-  const actions = walk(row).filter(node => node.type === 'button' && node.props.className?.includes('cmd-session-quick'));
-  assert.deepEqual(actions.map(node => node.props['aria-label']), ['取消归档对话', '删除旁聊']);
-  assert(walk(row).some(node => node.type === 'IconArchiveOffOutlineMedium'));
-  assert(!walk(row).some(node => node.props.className === 'cmd-session-more'));
+const sidebarCtx = (onSelect = () => {}) => ({
+  layout: { panelInfo: { getSnapshot: () => ({ activePanelId: 'benchgo-assistant' }), subscribe: () => () => {} }, selectPanel: onSelect },
 });
+const sidebarNodes = (h, ctx, active = true) => walk(h.render('AssistantSidebarEntry', { ctx, active }));
+const botCards = nodes => nodes.filter(node => node.props.ariaLabel?.startsWith('打开 '));
+const settleSidebar = () => new Promise(setImmediate);
 
-test('sidebar name card opens main chat and resources sit beside collapse without a navigation row', () => {
-  const h = harness();
-  const nodes = walk(h.render('AssistantSidebarEntry', { ctx: { layout: { panelInfo: { getSnapshot: () => ({ activePanelId: 'benchgo-assistant' }), subscribe: () => () => {} } } } }));
-  assert.ok(nodes.some(node => node.props.className === 'ba-card-row'));
-  const chatAction = nodes.find(node => node.props.ariaLabel === '打开主聊天');
-  assert.ok(chatAction);
-  assert.equal(typeof chatAction.props.onOpen, 'function');
-  assert.ok(!nodes.some(node => node.props.className === 'ba-card-actions'));
-  assert.ok(nodes.some(node => node.props.className === 'ba-assistant-resources' && node.props['aria-label'] === '打开资源'));
-  assert.ok(!nodes.some(node => node.props.className === 'ba-assistant-action ba-action-settings'));
-  assert.ok(!nodes.some(node => node.props.className?.includes('cmd-session') && node.children.includes('\u4e3b\u804a')));
-  assert.ok(nodes.some(node => node.props['aria-label'] === '新建旁聊'));
-});
-test('main chat activity follows its official session even when another panel is selected', () => {
-  let statuses = new Map([['main-session', { running: true }], ['side-session', { running: true }]]);
-  const h = harness({ state: [[], true, 'side', '', false, null, null, false, 'main-session'] });
-  const ctx = { layout: { panelInfo: { getSnapshot: () => ({ activePanelId: 'another-panel' }), subscribe: () => () => {} } }, uiSession: { sessionStatus: { getSnapshot: () => statuses, subscribe: () => () => {} } } };
-  const action = () => walk(h.render('AssistantSidebarEntry', { ctx })).find(node => node.props.ariaLabel?.startsWith('打开主聊天'));
-  assert.equal(action().props.action, 'focus');
-  assert.equal(action().props.expression, 'think');
-  assert.match(action().props.ariaLabel, /正在进行中/);
-  statuses = new Map([['main-session', { running: false }], ['side-session', { running: true }]]);
-  assert.equal(action().props.action, 'idle');
-  assert.equal(action().props.ariaLabel, '打开主聊天');
-  statuses = new Map([['main-session', { running: true, pendingInteraction: { kind: 'approval' } }]]);
-  assert.equal(action().props.action, 'waiting');
-  assert.equal(action().props.expression, 'stare');
-});
-
-test('sidebar initial load is distinct from empty, failure retries, and refresh keeps existing chats', async () => {
-  let response = new Error('offline');
-  const h = harness({ response: () => { if (response instanceof Error) throw response; return response; } });
-  const props = { ctx: { layout: { panelInfo: { getSnapshot: () => ({ activePanelId: 'benchgo-assistant' }), subscribe: () => () => {} } } } };
-  let nodes = walk(h.render('AssistantSidebarEntry', props));
-  assert(nodes.some(node => node.props.label === '正在加载旁聊'));
-  assert(!nodes.some(node => node.props['data-kind'] === 'empty'));
+test('BOT catalog starts on collaboration entry and preserves rows during a failed reload', async () => {
+  let result = [{ id: 'default', name: '神秘人', threadId: 'main', pinned: false }];
+  const h = harness({ response: () => {
+    if (result instanceof Error) throw result;
+    return result;
+  } });
+  const ctx = sidebarCtx();
+  sidebarNodes(h, ctx, false);
+  h.effects.forEach(({ effect }) => effect());
+  assert.equal(h.calls.length, 0);
+  const loading = sidebarNodes(h, ctx);
+  assert(loading.some(node => node.props.label === '正在加载 BOT'));
   const cleanups = h.effects.map(({ effect }) => effect()).filter(Boolean);
-  await new Promise(setImmediate);
-  nodes = walk(h.render('AssistantSidebarEntry', props));
-  assert(nodes.some(node => node.props['data-kind'] === 'error'));
-  assert(!nodes.some(node => node.props.label === '正在加载旁聊'));
-  response = { state: { threads: [] } };
-  await nodes.find(node => node.type === 'button' && node.children.includes('重试加载')).props.onClick();
-  nodes = walk(h.render('AssistantSidebarEntry', props));
-  assert(nodes.some(node => node.props['data-kind'] === 'empty'));
-  assert(nodes.some(node => node.props.className === 'ba-sidebar-quote' && node.children.includes('“或许你不需要我”')));
-  assert(nodes.some(node => node.type === 'button' && node.props['aria-label'] === '新建旁聊'));
-  response = { state: { threads: [{ id: 'side', sessionId: 'sid', title: '已有旁聊', createdAt: '2026-11-04T10:00:00Z' }] } };
-  await h.intervals[0]();
-  nodes = walk(h.render('AssistantSidebarEntry', props));
-  assert(nodes.some(node => node.props.className === 'ba-thread-title' && node.children.includes('已有旁聊')));
-  response = new Error('network changed');
-  await h.intervals[0]();
-  nodes = walk(h.render('AssistantSidebarEntry', props));
-  assert(nodes.some(node => node.props.className === 'ba-thread-title' && node.children.includes('已有旁聊')));
-  assert(nodes.some(node => node.props.title === '旁聊暂时无法更新'));
-  assert(!nodes.some(node => node.props['data-kind'] === 'empty'));
-  cleanups.forEach(dispose => dispose());
-  assert.equal(h.intervals.length, 0);
+  await settleSidebar();
+  assert.equal(h.calls[0].action, 'listBots');
+  assert.deepEqual(botCards(sidebarNodes(h, ctx)).map(node => node.props.name), ['神秘人']);
+  result = new Error('连接失败');
+  h.intervals[0]();
+  await settleSidebar();
+  const failed = sidebarNodes(h, ctx);
+  assert.equal(botCards(failed).length, 1);
+  const retry = failed.find(node => node.props.title === 'BOT 列表加载失败');
+  assert.equal(retry.props.description, '连接失败');
+  result = [];
+  retry.props.onAction();
+  await settleSidebar();
+  assert(sidebarNodes(h, ctx).some(node => node.children.includes('暂无 BOT')));
+  cleanups.forEach(cleanup => cleanup());
 });
 
-test('sidebar shows one title with real activity time and independent status, without summary or native title tooltips', () => {
-  const h = harness({ threads: [{ id: 'side', sessionId: 'sid', title: '设计讨论', createdAt: '2026-11-03T01:00:00Z' }] });
-  let sessions = { byId: { sid: { title: '讨论侧栏布局与配色', updatedAt: 1793759400000, running: false, blank: false } } };
-  let statuses = new Map([['sid', { running: true, pendingInteraction: { kind: 'approval' } }]]);
-  const props = { ctx: { layout: { panelInfo: { getSnapshot: () => ({ activePanelId: 'benchgo-assistant' }), subscribe: () => () => {} } }, sessions: { list: { getSnapshot: () => sessions, subscribe: () => () => {} } }, uiSession: { sessionStatus: { getSnapshot: () => statuses, subscribe: () => () => {} } } } };
-  let nodes = walk(h.render('AssistantSidebarEntry', props));
-  assert(!nodes.some(node => node.props.className === 'ba-thread-summary'));
-  assert(nodes.some(node => node.props.className === 'ba-thread-title' && node.children.includes('设计讨论')));
-  assert.equal(nodes.find(node => node.props.className === 'ba-thread-time').props.dateTime, new Date(1793759400000).toISOString());
-  assert.equal(nodes.find(node => node.props.className === 'ba-thread-time').props.title, undefined);
-  assert.equal(nodes.find(node => node.props.className === 'ba-thread-status').props['data-status'], 'pending');
-  statuses = new Map([['sid', { running: true }]]);
-  nodes = walk(h.render('AssistantSidebarEntry', props));
-  assert.equal(nodes.find(node => node.props.className === 'ba-thread-status').props['data-status'], 'running');
-  assert(nodes.find(node => node.props.className === 'ba-thread-status').children.includes('忙碌'));
-  statuses = new Map([['sid', { running: false, completionUnread: true }]]);
-  nodes = walk(h.render('AssistantSidebarEntry', props));
-  assert.equal(nodes.find(node => node.props.className === 'ba-thread-status').props['data-status'], 'idle');
-  assert(nodes.find(node => node.props.className === 'ba-thread-status').children.includes('空闲'));
-  statuses = new Map(); sessions = { byId: {} };
-  nodes = walk(h.render('AssistantSidebarEntry', props));
-  assert.equal(nodes.find(node => node.props.className === 'ba-thread-status').props['data-status'], 'unknown');
-  assert(!nodes.some(node => node.props.className === 'ba-thread-summary'));
-  const fresh = walk(harness({ threads: [{ id: 'new', title: '新旁聊' }] }).render('AssistantSidebarEntry', props));
-  assert.equal(fresh.find(node => node.props.className === 'ba-thread-status').props['data-status'], 'idle');
-  assert(!fresh.some(node => node.props.className === 'ba-thread-summary' || node.children.includes('开始一个新话题')));
-});
-
-test('sidebar preparation for a long list keeps all localized activity times', t => {
-  const threads = Array.from({ length: 500 }, (_, index) => ({ id: 'side-' + index, title: '旁聊 ' + index, createdAt: Date.now() - index * 60000 }));
-  const h = harness({ threads });
-  const props = { ctx: { layout: { panelInfo: { getSnapshot: () => ({ activePanelId: null }), subscribe: () => () => {} } } } };
-  const started = performance.now();
-  const nodes = walk(h.render('AssistantSidebarEntry', props));
-  t.diagnostic(`500 side threads: ${(performance.now() - started).toFixed(2)}ms data and JSX preparation`);
-  assert.equal(nodes.filter(node => node.props.className === 'ba-thread-time').length, 500);
-});
-
-test('sidebar coalesces rapid invalidations and rereads the final state after an in-flight response', async () => {
-  const pending = [], timers = new Map();let serial = 0;
-  const h = harness({ response: call => new Promise(resolve => pending.push({ call, resolve })), setTimeout: fn => { const id = ++serial; timers.set(id, fn); return id; } });
-  const props = { ctx: { layout: { panelInfo: { getSnapshot: () => ({ activePanelId: null }), subscribe: () => () => {} } } } };
-  h.render('AssistantSidebarEntry', props);
+test('ordinary BOTs can be pinned independently and a new BOT opens its own conversation', async () => {
+  const primary = { id: 'default', threadId: 'main', name: '神秘人', pinned: false };
+  const regular = { id: 'other', threadId: 'other-thread', name: '文稿', pinned: false };
+  const added = { id: 'new', threadId: 'new-thread', name: '新 BOT', pinned: false };
+  const catalog = [primary, regular];
+  const selectedPanels = [], selectedThreads = [];
+  const h = harness({ response: input => {
+    if (input.action === 'listBots') return catalog;
+    if (input.action === 'pinBot') return catalog[1] = { ...regular, pinned: input.pinned };
+    if (input.action === 'createBot') { catalog.push(added); return added; }
+  } });
+  const ctx = sidebarCtx(id => selectedPanels.push(id));
+  sidebarNodes(h, ctx);
   const cleanups = h.effects.map(({ effect }) => effect()).filter(Boolean);
-  await new Promise(setImmediate);
-  const changed = h.documentListeners.get('benchgo:assistant-changed');
-  for(let index=0;index<20;index++)changed(new Event('benchgo:assistant-changed'));
-  for(const [id,fn] of [...timers]){timers.delete(id);fn();}
-  await new Promise(setImmediate);
-  assert.equal(pending.length, 1, 'an active state read is shared across all invalidations');
-  pending[0].resolve({state:{threads:[{id:'old',title:'旧旁聊'}]}});
-  await new Promise(setImmediate);
-  assert.equal(pending.length, 2, 'one trailing read observes the final invalidation');
-  pending[1].resolve({state:{threads:[{id:'latest',title:'最新旁聊'}]}});
-  await new Promise(setImmediate);
-  const nodes=walk(h.render('AssistantSidebarEntry',props));
-  assert(nodes.some(node=>node.props.className==='ba-thread-title'&&node.children.includes('最新旁聊')));
-  cleanups.forEach(dispose=>dispose());
+  // The component test harness has one listener slot per event. Forward the
+  // real subscriber so selection is still updated during the assertion.
+  const setSelection = h.documentListeners.get('benchgo:assistant-thread');
+  h.documentListeners.set('benchgo:assistant-thread', event => { setSelection(event); selectedThreads.push(event.detail); });
+  await settleSidebar();
+  const menuEvent = { preventDefault() {}, currentTarget: { closest: () => ({ querySelector: () => null }) } };
+  sidebarNodes(h, ctx).find(node => node.props['aria-label'] === '文稿 的更多操作').props.onClick(menuEvent);
+  sidebarNodes(h, ctx).find(node => node.props.items?.some(item => item.id === 'pin')).props.onSelect('pin');
+  await settleSidebar();
+  let nodes = sidebarNodes(h, ctx);
+  assert.deepEqual(h.calls.find(call => call.action === 'pinBot'), { action: 'pinBot', botId: 'other', pinned: true });
+  assert.deepEqual(botCards(nodes).map(node => node.props.name), ['文稿', '神秘人']);
+  nodes.find(node => node.props['aria-label'] === '文稿 的更多操作').props.onClick(menuEvent);
+  assert.equal(sidebarNodes(h, ctx).find(node => node.props.items?.some(item => item.id === 'pin')).props.items.find(item => item.id === 'pin').label, '取消置顶');
+  assert.deepEqual(selectedPanels, []);
+  await h.exports.createSidebarBot(ctx);
+  await settleSidebar();
+  nodes = sidebarNodes(h, ctx);
+  assert.deepEqual(selectedPanels, ['benchgo-assistant']);
+  assert(selectedThreads.length > 0 && selectedThreads.every(id => id === added.threadId));
+  assert(botCards(nodes).find(node => node.props.name === added.name).props.current);
+  assert(!nodes.some(node => node.children.includes('总助理')));
+  cleanups.forEach(cleanup => cleanup());
 });
 
-test('sidebar cleanup fences scheduled invalidations and late responses', async () => {
-  const pending=[],timers=[];
-  const h=harness({response:()=>new Promise(resolve=>pending.push(resolve)),setTimeout:fn=>{timers.push(fn);return timers.length;}});
-  const props={ctx:{layout:{panelInfo:{getSnapshot:()=>({activePanelId:null}),subscribe:()=>()=>{}}}}};
-  h.render('AssistantSidebarEntry',props);
-  const cleanups=h.effects.map(({effect})=>effect()).filter(Boolean);
-  await new Promise(setImmediate);
-  h.documentListeners.get('benchgo:assistant-changed')(new Event('benchgo:assistant-changed'));
-  cleanups.forEach(dispose=>dispose());
-  timers.forEach(fn=>fn());
-  pending[0]({state:{threads:[{id:'retired',title:'已卸载的响应'}]}});
-  await new Promise(setImmediate);
-  assert.equal(h.calls.length,1,'a queued callback cannot read through a retired scope');
-  assert(!walk(h.render('AssistantSidebarEntry',props)).some(node=>node.props.className==='ba-thread-title'&&node.children.includes('已卸载的响应')));
+test('BOT communications follow real thread ownership and open the original channel conversation', async () => {
+  const channel = { id: 'feishu', label: '飞书', status: { enabled: true, authentication: 'verified', connection: { state: 'connected' } } };
+  const thread = (id, hash, botId) => ({
+    id, sessionId: id + '-session', botId, sourceKey: 'channel:' + hash.repeat(64),
+    source: { channel: 'feishu', sourceType: 'group', conversationId: id, conversationName: id },
+  });
+  const threads = [thread('原有群聊', 'a'), thread('文稿群聊', 'b', 'other')];
+  for (const bot of [{ id: 'default', threadId: 'main', name: '神秘人' }, { id: 'other', threadId: 'other-thread', name: '文稿' }]) {
+    const h = harness({ response: input => input.action === 'state' ? { state: { threads } } : { channels: [channel] } });
+    const ctx = sidebarCtx(), props = { ctx, bot, active: true, id: 'communications' };
+    h.render('BotCommunications', props);
+    const cleanup = h.effects[0].effect();
+    await settleSidebar();
+    const nodes = walk(h.render('BotCommunications', props));
+    const buttons = nodes.filter(node => node.props['aria-label']?.startsWith('飞书群聊'));
+    const expected = bot.threadId === 'main' ? '原有群聊' : '文稿群聊';
+    assert.deepEqual(buttons.map(node => node.props['aria-label']), ['飞书群聊 · ' + expected]);
+    let selected;
+    h.documentListeners.set('benchgo:assistant-thread', event => { selected = event.detail; });
+    buttons[0].props.onClick();
+    assert.equal(selected, expected);
+    cleanup();
+  }
 });
 
-test('sidebar collapse state and chevron structure follow shared rotation styles', () => {
-  const h = harness(), props = { ctx: { layout: { panelInfo: { getSnapshot: () => ({ activePanelId: 'benchgo-assistant' }), subscribe: () => () => {} } } } };
-  let nodes = walk(h.render('AssistantSidebarEntry', props));
-  let toggle = nodes.find(node => node.props.className === 'cmd-section-toggle');
-  assert.equal(toggle.props['aria-expanded'], true);
-  toggle.props.onClick();
-  nodes = walk(h.render('AssistantSidebarEntry', props));
-  toggle = nodes.find(node => node.props.className === 'cmd-section-toggle');
-  assert.equal(toggle.props['aria-expanded'], false);
-  assert.equal(nodes.find(node => node.props.id === toggle.props['aria-controls'] && node.props.className === 'cmd-section-body ba-sidebar-body').props['data-open'], false);
-  const icon = h.render('UIIcon', { name: 'chevronDown' });
-  assert.notEqual(icon.type, 'span');
-  assert.equal(icon.props.name, 'chevronDown');
-  const css = readFileSync(new URL('../client/style.css', import.meta.url), 'utf8');
-  assert.match(css, /\.ba-assistant-section\{[^}]*border-radius:12px;/);
-  assert.match(readFileSync(new URL('../client/card.css', import.meta.url), 'utf8'), /\.ba-card-name\{[^}]*white-space:nowrap;/);
-  assert.match(readFileSync(new URL('../../base/client/style.css', import.meta.url), 'utf8'), /\.cmd-section-toggle\[aria-expanded="false"\] > \.cmd-ui-icon \{ transform: rotate\(-90deg\);/);
+test('remote BOT communications preserve the host and open the original remote session', async () => {
+  const bot = { id: 'same-bot-id', threadId: 'router', name: '异机 BOT', local: false, hostId: 'host-b', hostGeneration: 'generation-b' };
+  const ref = { botId: bot.id, hostId: bot.hostId, hostGeneration: bot.hostGeneration };
+  const row = { id: 'remote-channel', sessionId: 'session-on-b', botId: bot.id, sourceKey: 'channel:' + 'b'.repeat(64),
+    source: { channel: 'feishu', sourceType: 'direct', conversationId: 'room', senderName: '伙伴' } };
+  const h = harness({ response: input => {
+    if (input.action === 'groupBotCommunications') return { threads: [row] };
+    if (input.action === 'openBotChannel') return { threadId: row.id, sessionId: row.sessionId };
+    return { channels: [{ id: 'feishu', label: '飞书', status: { enabled: true, authentication: 'verified', connection: { state: 'connected' } } }] };
+  } });
+  const props = { ctx: sidebarCtx(), bot, active: true, id: 'remote-communications' };
+  h.render('BotCommunications', props);
+  const cleanup = h.effects[0].effect();
+  await settleSidebar();
+  let selected;
+  h.documentListeners.set('benchgo:assistant-group-bot', event => { selected = event.detail; });
+  walk(h.render('BotCommunications', props)).find(node => node.props['aria-label'] === '飞书私聊 · 伙伴').props.onClick();
+  await settleSidebar();
+  assert.deepEqual(h.calls, [
+    { action: 'groupBotCommunications', ...ref },
+    { action: 'groupBotConnection', ...ref, connection: { action: 'connectionCatalog' } },
+    { action: 'openBotChannel', ...ref, threadId: row.id },
+  ]);
+  assert.equal(selected.hostId, bot.hostId);
+  assert.equal(selected.communicationThreadId, row.id);
+  assert.equal(selected.sessionId, row.sessionId);
+  cleanup();
 });
 
-test('assistant collapse keeps main chat and resources accessible and restores its local preference', () => {
-  const values = new Map();
-  const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) };
-  const props = { ctx: { layout: { panelInfo: { getSnapshot: () => ({ activePanelId: 'benchgo-assistant' }), subscribe: () => () => {} } } } };
-  const h = harness({ storage });
-  let nodes = walk(h.render('AssistantSidebarEntry', props));
-  let toggle = nodes.find(node => node.props.className === 'ba-assistant-toggle');
-  assert.equal(toggle.props['aria-expanded'], false);
-  assert.equal(nodes.find(node => node.props.className === 'ba-assistant-body').props.hidden, true);
-  toggle.props.onClick();
-  nodes = walk(h.render('AssistantSidebarEntry', props));
-  toggle = nodes.find(node => node.props.className === 'ba-assistant-toggle');
-  assert.equal(toggle.props['aria-label'], '收起助手');
-  assert.equal(toggle.props['aria-expanded'], true);
-  assert.equal(nodes.find(node => node.props.id === toggle.props['aria-controls']).props.hidden, false);
-  toggle.props.onClick();
-  nodes = walk(h.render('AssistantSidebarEntry', props));
-  toggle = nodes.find(node => node.props.className === 'ba-assistant-toggle');
-  const body = nodes.find(node => node.props.className === 'ba-assistant-body');
-  assert.equal(toggle.props['aria-label'], '展开助手');
-  assert.equal(toggle.props['aria-expanded'], false);
-  assert.equal(body.props.hidden, true);
-  assert(nodes.some(node => node.props.className === 'ba-assistant-heading'));
-  const heading = nodes.find(node => node.props.className === 'ba-assistant-heading');
-  assert(walk(heading).some(node => node.props.ariaLabel === '打开主聊天'));
-  assert(walk(heading).some(node => node.props['aria-label'] === '打开资源'));
-  assert(!walk(body).some(node => node.props['aria-label'] === '打开资源'));
-  assert(walk(body).some(node => node.props['aria-label'] === '新建旁聊'));
-  assert.equal(values.get('benchgo.assistant.sidebarExpanded'), 'false');
-
-  const remount = harness({ storage });
-  const reopened = walk(remount.render('AssistantSidebarEntry', props));
-  assert.equal(reopened.find(node => node.props.className === 'ba-assistant-body').props.hidden, true);
-  reopened.find(node => node.props.className === 'ba-assistant-toggle').props.onClick();
-  assert.equal(walk(remount.render('AssistantSidebarEntry', props)).find(node => node.props.className === 'ba-assistant-body').props.hidden, false);
-  assert.equal(values.get('benchgo.assistant.sidebarExpanded'), 'true');
-
-  values.set('benchgo.assistant.sidebarExpanded', 'false');
-  const archived = walk(harness({ storage }).render('AssistantSidebarEntry', { ...props, showArchived: true }));
-  assert.equal(archived.find(node => node.props.className === 'ba-assistant-body').props.hidden, false);
-  assert(!archived.some(node => node.props.className === 'ba-assistant-toggle'));
-
-  const unavailable = harness({ storage: { getItem() { throw new Error('storage unavailable'); }, setItem() { throw new Error('storage unavailable'); } } });
-  const fallback = walk(unavailable.render('AssistantSidebarEntry', props));
-  assert.equal(fallback.find(node => node.props.className === 'ba-assistant-toggle').props['aria-expanded'], false);
-  assert.doesNotThrow(() => fallback.find(node => node.props.className === 'ba-assistant-toggle').props.onClick());
-  assert.equal(walk(unavailable.render('AssistantSidebarEntry', props)).find(node => node.props.className === 'ba-assistant-body').props.hidden, false);
-});
-
-test('sidebar selection follows chat and resource events without waiting for a panel change or refresh', async () => {
-  const h = harness({ threads: [{ id: 'side', title: '设计讨论' }], response: { state: { threads: [{ id: 'side', title: '设计讨论' }] } } });
-  const snapshot = { activePanelId: 'benchgo-assistant' };
-  const props = { ctx: { layout: { panelInfo: { getSnapshot: () => snapshot, subscribe: () => () => {} }, selectPanel() {} } } };
-  let nodes = walk(h.render('AssistantSidebarEntry', props));
-  const cleanups = h.effects.map(({ effect }) => effect()).filter(Boolean);
-  await new Promise(setImmediate);
-  nodes.find(node => node.props.className?.startsWith('cmd-session ')).props.onClick();
-  nodes = walk(h.render('AssistantSidebarEntry', props));
-  assert.equal(nodes.find(node => node.props.className?.startsWith('cmd-session ')).props['aria-current'], 'page');
-  nodes.find(node => node.props['aria-label'] === '打开资源').props.onClick();
-  nodes = walk(h.render('AssistantSidebarEntry', props));
-  assert.equal(nodes.find(node => node.props['aria-label'] === '打开资源').props['aria-current'], 'page');
-  assert.equal(nodes.find(node => node.props.className?.startsWith('cmd-session ')).props['aria-current'], undefined);
-  nodes.find(node => node.props.ariaLabel === '打开主聊天').props.onOpen();
-  nodes = walk(h.render('AssistantSidebarEntry', props));
-  assert.equal(nodes.find(node => node.props.ariaLabel === '打开主聊天').props.current, true);
-  assert.equal(nodes.find(node => node.props['aria-label'] === '打开资源').props['aria-current'], undefined);
-  cleanups.forEach(dispose => dispose());
-  assert.equal(h.documentListeners.has('benchgo:assistant-tab'), false);
-});
 test('identity keeps the edited name in its own draft', () => {
   const h = harness();
   const config = { name: 'A', cardHtml: '<b>A</b>', models: [], image: null, tts: null, asr: null };
@@ -415,7 +307,7 @@ test('resource navigation includes vault and system files last without settings 
   const h = harness(), props = { snapshot: { config: { models: [] } }, ctx: {} };
   const nodes = walk(h.render('Studio', props));
   const nav = nodes.find(node => node.type === 'nav');
-  assert.deepEqual(walk(nav).filter(node => node.type === 'b').map(node => node.children[0]), ['身份', '模型', '档案', '任务', '目标', '记忆', '产物', '多平台', '保险库', '系统文件']);
+  assert.deepEqual(walk(nav).filter(node => node.type === 'b').map(node => node.children[0]), ['身份', '档案', '任务', '目标', '记忆', '产物', '多平台', '保险库', '系统文件']);
   assert.equal(walk(nav).filter(node => node.props['aria-current'] === 'page')[0].children[1].children[0].children[0], '身份');
   assert.equal(nodes.some(node => node.props.className === 'ba-segment'), false);
 });
@@ -470,10 +362,10 @@ test('identity body is edited only through documents; model priority remains exa
   const h = harness({ response: { ...config, revision: 5 } }), props = { snapshot: { config, profile: { identity: 'old' } }, execute: operation => operation(), refresh: async () => {} };
   let nodes = walk(h.render('Identity', props));
   assert.equal(nodes.some(node => node.type === 'textarea'), false);
-  const modelsProps = { ...props, modelsOnly: true };
-  nodes = walk(h.render('Identity', modelsProps));
+  const modelsProps = { config, editor: h.exports.createConfigEditorState() };
+  nodes = walk(h.render('RoleModelEditor', modelsProps));
   promoteBackup(nodes);
-  nodes = walk(h.render('Identity', modelsProps));
+  nodes = walk(h.render('RoleModelEditor', modelsProps));
   await nodes.find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
   assert.deepEqual(h.calls[0].patch.models.map(model => model.modelId), ['Exact:Second', 'Exact:First']);
   assert.equal(h.calls[0].revision, 4);
@@ -926,7 +818,7 @@ test('clear success remains committed when opening the new chat needs a retry', 
 
 test('resource drafts survive column changes and independent dirty flags protect refresh', () => {
   const h = harness({ confirm: () => assert.fail('navigation must not confirm') });
-  const props = { snapshot: { config: {}, memories: [] } };
+  const props = { ctx: {}, snapshot: { config: {}, memories: [] } };
   let nodes = walk(h.render('Studio', props));
   const identity = nodes.find(node => node.type?.name === 'Identity');
   identity.props.onDirtyChange(true);

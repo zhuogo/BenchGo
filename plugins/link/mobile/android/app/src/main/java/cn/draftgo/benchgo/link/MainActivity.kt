@@ -457,7 +457,12 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
 
     @JavascriptInterface
     fun openWorkbench(): String {
-        val identity = store.read() ?: return errorJson("请先配对工作台")
+        val identity = store.read()?.takeIf { it.assetOwner.isEmpty() } ?: runCatching {
+            val directory = store.group() ?: error("请先配对工作台")
+            val entry = directory.optJSONObject("entry")?.optString("hostId")?.let(store::get)
+                ?: groupHosts(directory).firstOrNull() ?: error("设备组暂无可用主机")
+            store.select(entry.id)
+        }.getOrElse { return errorJson(it.message ?: "无法打开设备组工作台") }
         if (identity.token.isEmpty() && identity.groupId.isEmpty()) return errorJson("请先在电脑上允许连接")
         if (!canOpenAnother(identity.id)) return errorJson("已保留 4 个工作台，请先关闭暂不用的设备页面")
         val generation = connectionGeneration.get()
@@ -478,16 +483,8 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
         return groupClient.token(group, identity.hostId)
     }
 
-    private fun workbenchCookie(identity: Identity, client: OkHttpClient = clientFor(identity)): String {
-        if (identity.assetOwner.isNotEmpty()) {
-            val (target, cookie) = assetWorkspace(identity)
-            require(target.hostId == identity.hostId && orderedDeviceRoutes(target).any {
-                it.url == identity.url && it.pin == identity.pin && it.relayTarget == identity.relayTarget
-            }) { "工作台路线已更新，请重新打开设备" }
-            return cookie
-        }
-        return workbenchSession(identity, client).second
-    }
+    private fun workbenchCookie(identity: Identity, client: OkHttpClient = clientFor(identity)): String =
+        workbenchSession(identity, client).second
 
     private fun workbenchSession(identity: Identity, client: OkHttpClient): Pair<JSONObject, String> {
         val expectedHost = identity.hostId.ifBlank { identity.relayTarget.ifBlank { if (identity.pin.isEmpty()) "" else "sha256:${identity.pin}" } }
@@ -533,21 +530,6 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
     }
 
     private fun connectWorkbench(identity: Identity, isCurrent: () -> Boolean): Pair<Identity, String> {
-        if (identity.assetOwner.isNotEmpty()) {
-            val (target, cookie) = assetWorkspace(identity)
-            return connectOnDeviceRoute(orderedDeviceRoutes(target), { false }, {}, routeScheduler, { probeRoute(target, it) }) { route ->
-                check(isCurrent()) { "连接已取消" }
-                val candidate = target.copy(url = route.url, pin = route.pin, relayTarget = route.relayTarget)
-                val client = clientFor(candidate).newBuilder().connectTimeout(2, TimeUnit.SECONDS)
-                    .callTimeout(5, TimeUnit.SECONDS).retryOnConnectionFailure(false).build()
-                val entry = Request.Builder().url(candidate.url + "/link/workbench/").head()
-                    .header("Cookie", cookie.substringBefore(';')).build()
-                client.newCall(entry).execute().use { response ->
-                    if (!response.isSuccessful) throw RouteHttpFailure(response.code, "工作台暂不可用（HTTP ${response.code}）")
-                }
-                candidate to cookie
-            }
-        }
         val candidates = workbenchRoutes(identity)
         val cooldowns = routeCooldowns.getOrPut(identity.id) { ConcurrentHashMap() }
         cooldowns.entries.removeIf { it.value <= System.currentTimeMillis() }
@@ -642,19 +624,6 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
                 directoryRefresh.set(false)
             }
         }
-    }
-
-    private fun assetWorkspace(identity: Identity): Pair<Identity, String> {
-        val owner = store.get(identity.assetOwner) ?: error("登记主机已退出设备组")
-        val value = groupRpc(owner, JSONObject().put("operation", "asset").put("command", "workspace").put("assetId", identity.id))
-        val hostId = value.getString("hostId")
-        if (identity.hostId.isNotEmpty() && hostId != identity.hostId) throw HostIdentityFailure()
-        val target = Identity.parse(value.put("groupId", identity.groupId).put("id", identity.id).put("name", identity.name))
-            .copy(assetOwner = owner.id)
-        if (target.pin.isNotEmpty() && target.pin != hostPin(hostId) || target.relayTarget.isNotEmpty() && target.relayTarget != hostId) throw HostIdentityFailure()
-        val cookie = value.getString("cookie")
-        require(cookie.startsWith("dsh_link_workbench=") && cookie.contains("Path=/link/workbench/", true) && cookie.contains("HttpOnly", true))
-        return target to cookie
     }
 
     fun renewWorkbench(identity: Identity, view: WebView, reload: Boolean = true) {
@@ -760,6 +729,7 @@ class LinkBridge(private val context: MainActivity, private val onIdentity: (Str
             }
             "select" -> {
                 val identity = store.get(targetId) ?: error("设备不存在")
+                require(identity.groupId.isEmpty()) { "请在当前工作台打开设备组资源" }
                 require(canOpenAnother(identity.id)) { "已保留 4 个工作台，请先关闭暂不用的设备页面" }
                 connectionGeneration.incrementAndGet(); store.select(identity.id); pendingIdentity.set(null); devicesVisible = false
                 val launched = JSONObject(openWorkbench()); require(launched.optBoolean("ok")) { launched.optString("error") }

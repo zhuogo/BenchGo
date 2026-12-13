@@ -1,7 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const STARTUP_STAGES = new Set(['started', 'enrollment-starting', 'splash-visible', 'enrollment-ready', 'shell-loading', 'shell-loaded', 'host-starting', 'host-ready', 'host-connected', 'host-analytics-ready', 'welcome-state-ready', 'workspace-visible', 'workspace-ready', 'failed']);
+const STARTUP_STAGES = new Set([
+  'started', 'splash-visible', 'enrollment-starting', 'enrollment-lock-acquired', 'enrollment-runtime-checked',
+  'enrollment-plugin-ready', 'enrollment-profile-checked', 'enrollment-ready', 'shell-loading', 'shell-loaded',
+  'host-release-ready', 'host-environment-ready', 'host-starting', 'host-process-started', 'host-ready', 'host-connected', 'host-analytics-ready', 'welcome-state-ready',
+  'workspace-visible', 'workspace-ready', 'failed',
+]);
 const STARTUP_LABELS = {
   'enrollment-ready': '正在载入工作台…',
   'host-starting': '正在启动服务…',
@@ -38,28 +43,41 @@ export function createWelcomeWindow({ BrowserWindow, nativeTheme, platform, opti
 export function createStartupTiming(directory, { now = () => performance.now(), startedAt = new Date().toISOString() } = {}) {
   const start = now(), stages = [], seen = new Set();
   const processStartedAt = new Date(performance.timeOrigin).toISOString();
-  let finished = false, writes = Promise.resolve();
+  let finished = false, pending, writes;
   const persist = () => {
     const { stage, elapsedMs } = stages.at(-1);
-    const value = JSON.stringify({
+    pending = JSON.stringify({
       processStartedAt, processElapsedMs: Math.round(start) + elapsedMs,
       startedAt, pid: process.pid, status: finished ? stage : 'starting', elapsedMs, stages,
     }, null, 2);
-    writes = writes.then(async () => { await mkdir(directory, { recursive: true }); await writeFile(join(directory, 'benchgo-startup.json'), value, { mode: 0o600 }); }).catch(() => {});
+    writes ??= (async () => {
+      while (pending) {
+        const value = pending;
+        pending = undefined;
+        try {
+          await mkdir(directory, { recursive: true });
+          await writeFile(join(directory, 'benchgo-startup.json'), value, { mode: 0o600 });
+        } catch { /* A diagnostics write cannot delay or fail startup. */ }
+      }
+      writes = undefined;
+    })();
   };
-  const mark = stage => {
-    if (finished || !STARTUP_STAGES.has(stage) || seen.has(stage)) return;
-    seen.add(stage);
-    const elapsedMs = Math.max(0, Math.round(now() - start));
-    stages.push({ stage, elapsedMs, durationMs: elapsedMs - (stages.at(-1)?.elapsedMs ?? 0) });
+  const mark = (stage, final = false) => {
+    if (finished || !STARTUP_STAGES.has(stage)) return;
+    if (!seen.has(stage)) {
+      seen.add(stage);
+      const elapsedMs = Math.max(0, Math.round(now() - start));
+      stages.push({ stage, elapsedMs, durationMs: elapsedMs - (stages.at(-1)?.elapsedMs ?? 0) });
+    } else if (!final) return;
+    finished = final;
     persist();
   };
   mark('started');
   return {
-    mark,
+    mark: stage => mark(stage),
     finish(stage = 'workspace-ready') {
       if (finished || !['workspace-ready', 'failed'].includes(stage)) return;
-      mark(stage); finished = true; persist();
+      mark(stage, true);
     },
     flush: () => writes,
   };

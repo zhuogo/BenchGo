@@ -1,0 +1,65 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T07:19:39.645Z",
+  "by": "codex",
+  "reason": "核对 Link 生产浏览器构建与 Android 内置资源",
+  "base": "8f5a989d947e",
+  "result": "033d0b828b05",
+  "changes": [
+    {
+      "op": "update",
+      "id": "link.web-loading",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "link.web-loading",
+        "type": "rule",
+        "title": "Link 网页按需加载",
+        "summary": "Link 首包延后加载语法与其它动态模块，保留直连、中继和 Android 路径。",
+        "parent": "link.connect",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "使用路径固定的入口和带内容散列的分块。各网页入口只公开对应的构建资源，继续执行原有授权检查。构建和热加载收敛生成目录，Android 安装包继续完整内置资源。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-03 用户要求落实 P0–P1 性能与瘦身诊断。"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-12-03T06:55:29.672Z",
+              "hash": "7b59e7ad06894b1459b05a7a41a6c8e44c08c85cdf0a1f19051d0687faa78a71",
+              "path": "plugins/link/scripts/build-web.mjs"
+            },
+            {
+              "checkedAt": "2026-12-03T06:55:29.672Z",
+              "hash": "91cc55146bbaaa4c21cca58ef3f3ad5f84d2f7f594364279fd19f569901b8ab5",
+              "path": "plugins/link/src/transport/web-assets.mjs",
+              "symbol": "linkWebAsset"
+            },
+            {
+              "checkedAt": "2026-12-03T06:55:29.672Z",
+              "hash": "97d20bcae491d07c892c3e0eadda25437a6b8997acddef3a75517b1bfcf18411",
+              "path": "scripts/desktop/sync-browser-artifacts.mjs",
+              "symbol": "syncDesktopArtifacts"
+            },
+            {
+              "checkedAt": "2026-12-03T06:55:29.672Z",
+              "hash": "fb79819805ca34aafc0ec14b0bcf39caaa4b8b57e3b4d0733352d1d697730c49",
+              "path": "plugins/link/mobile/android/app/build.gradle",
+              "symbol": "prepareLinkAssets"
+            }
+          ],
+          "note": "Link 使用固定 ESM 入口和内容散列分块，沿用既有中继路径。首屏静态 JS 1,882,455 字节，较 4.80 MiB 基线减少约 63%。共 79 个分块，构建与插件内置资源逐文件一致，直连、中继、设备中心与跨设备测试 54 项通过。Gradle 从生成目录完整复制模块资源。",
+          "status": "implemented"
+        }
+      }
+    }
+  ]
+}

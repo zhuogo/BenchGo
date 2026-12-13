@@ -49,7 +49,9 @@ test('base composition keeps optional service objects out of Cordis disposer col
   };
   const noop = () => {};
   const imports = {
+    createRestartAdmission: () => ({}), mountFeedbackRoute: noop,
     mkdir: async () => {}, mountInteractivePrompt: noop, mountLiveReasoning: noop, mountModelRetryDefaults: noop, hostScope: noop,
+    createRestartAdmission: noop, mountFeedbackRoute: noop,
     createSettingsManagement: () => ({ register: () => () => {}, close: async () => { managementClosed++; } }),
     mountWorkbench: mockMount('benchgoWorkbench'), mountEfficiency: mockMount('benchgoEfficiency'),
     mountSkills: noop, mountPreviewAssets: noop, mountUsage: noop, mountUpdates: noop,
@@ -75,7 +77,7 @@ test('module probe route survives pending or failed preview initialization', asy
     ctx.provide('connection', {fetch: {register(route) {
       routes.set(route.path, route); return () => routes.delete(route.path);
     }}});
-    let releasePreview, startPreview;
+    let releasePreview, startPreview, usageMounted = false, updatesMounted = false;
     const started = new Promise(resolve => { startPreview = resolve; });
     const pending = new Promise(resolve => { releasePreview = resolve; });
     const previewError = new Error('preview manifest unavailable');
@@ -83,6 +85,8 @@ test('module probe route survives pending or failed preview initialization', asy
     const imports = new Proxy({
       createSettingsManagement: () => ({close: noop}),
       mountPreviewAssets: async () => { startPreview(); await pending; if (fail) throw previewError; },
+      mountUsage: async () => { usageMounted = true; },
+      mountUpdates: async () => { updatesMounted = true; },
     }, {get: (value, key) => value[key] ?? noop});
     const module = {exports: {}};
     runInNewContext(transformSync(readFileSync(new URL('../src/plugin.mjs', import.meta.url), 'utf8'), {format: 'cjs', platform: 'node'}).code,
@@ -91,6 +95,7 @@ test('module probe route survives pending or failed preview initialization', asy
     const ready = fiber.await().catch(error => error);
     try {
       await started;
+      assert(usageMounted && updatesMounted, 'usage and updates start while preview is pending');
       const route = routes.get('/api/benchgo/modules');
       assert(route, 'the module probe must not wait for preview resources');
       const response = await route.fetch(new Request('https://benchgo.test/api/benchgo/modules'));

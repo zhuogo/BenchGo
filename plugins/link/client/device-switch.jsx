@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { UIIcon } from '../../base/client/iconsax.jsx';
 import { readJsonResponse } from '../../base/client/http-response.mjs';
 import { deviceIcon, deviceKind, deviceStatus, workbenchUrl } from './device-state.mjs';
-import { connectDeviceSwitch, defaultWorkbench, defaultWorkbenchDevice, deviceSwitchFrameMessage, deviceSwitchState, saveDefaultWorkbench } from './device-switch.mjs';
+import { connectDeviceSwitch, defaultWorkbench, defaultWorkbenchDevice, deviceSwitchFrameMessage, deviceSwitchState, saveDefaultWorkbench, setWorkbenchActive } from './device-switch.mjs';
 import { observeHostTheme, sendWorkbenchTheme, themedWorkbenchUrl } from './device-theme.mjs';
 
 const switchStyle = `.dsh-device-switch{display:flex;align-items:center;justify-content:flex-end;flex:0 1 156px;min-width:0;margin-inline-start:auto;-webkit-app-region:no-drag;color:var(--dsw-alias-label-secondary,#666);font:12px/1.4 var(--dsw-font-family,system-ui)}
@@ -53,10 +53,9 @@ async function ownerRequest(action, args = {}) {
 }
 
 /** Render the same sidebar control in the owner and its retained remote workbenches. */
-export function DeviceSwitch() {
+export function DeviceSwitch({ resourceMode = false, iconOnly = false } = {}) {
   const root = useRef(null), frames = useRef(new Map()), bridge = useRef(null), gate = useRef(false), mounted = useRef(true), refreshing = useRef(null);
-  const initialized = useRef(false), pendingResource = useRef(null), activeFrame = useRef(null), previousWorkbench = useRef(null);
-  const resourceReady = useRef(new Set());
+  const initialized = useRef(false), activeFrame = useRef(null), previousWorkbench = useRef(null);
   const sidebarStates = useRef(new Map());
   const [devices, setDevices] = useState([]), [activeId, setActiveId] = useState(null), [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(''), [failure, setFailure] = useState(null), [urls, setUrls] = useState({}), [ready, setReady] = useState([]), [delegated, setDelegated] = useState(null);
@@ -91,7 +90,7 @@ export function DeviceSwitch() {
     const changed = () => { if (document.visibilityState !== 'hidden') void refresh(); };
     document.addEventListener('benchgo:devices-changed', changed); document.addEventListener('visibilitychange', changed); window.addEventListener('focus', changed);
     bridge.current = connectDeviceSwitch({ onChange: setDelegated, onSidebarToggle: () => root.current?.closest('.cmd-shell-frame')?.querySelector('[data-sidebar-toggle]')?.click() });
-    return () => { mounted.current = false; clearTimeout(pendingResource.current?.timer); pendingResource.current = null; bridge.current?.dispose(); document.removeEventListener('benchgo:devices-changed', changed); document.removeEventListener('visibilitychange', changed); window.removeEventListener('focus', changed); };
+    return () => { mounted.current = false; bridge.current?.dispose(); document.removeEventListener('benchgo:devices-changed', changed); document.removeEventListener('visibilitychange', changed); window.removeEventListener('focus', changed); };
   }, [owner]);
   useEffect(() => {
     if (!owner || !groupEnabled) return;
@@ -102,7 +101,7 @@ export function DeviceSwitch() {
   }, [owner, groupEnabled]);
   useEffect(() => {
     if (!owner) return;
-    const available = new Set(devices.map(device => device.id));
+    const available = new Set(devices.filter(device => !device.groupMember && !device.groupAsset).map(device => device.id));
     if (activeId && !available.has(activeId)) setActiveId(null);
     if (previousWorkbench.current && !available.has(previousWorkbench.current)) previousWorkbench.current = null;
     setFailure(current => current?.deviceId && !available.has(current.deviceId) ? null : current);
@@ -138,45 +137,41 @@ export function DeviceSwitch() {
       return next;
     });
     setReady(items => items.filter(id => id !== deviceId));
-    resourceReady.current.delete(deviceId);
     sidebarStates.current.delete(deviceId);
     if (previousWorkbench.current === deviceId) previousWorkbench.current = null;
     if (activeFrame.current !== deviceId) return;
 
-    pendingResource.current?.finish(message, false);
     const previous = previousWorkbench.current;
     const fallback = ready.includes(previous) && state.items.some(item => item.id === previous) ? previous : null;
     setActiveId(fallback);
     setFailure({ deviceId, message });
     selected(fallback ?? state.items[0].id);
   };
-  const choose = async (device, { requestedResource, admitted = () => true, reopen = false } = {}) => {
-    if (!device?.id || gate.current || state.busy) {
-      if (requestedResource) throw Error('工作台正在连接，请重试');
+  const choose = async (device, { reopen = false, returnLocal = false } = {}) => {
+    if (!device?.id || gate.current || state.busy) return;
+    setOpen(false);
+    if (delegated) { bridge.current?.select(device.id); return; }
+    if ((device.groupMember || device.groupAsset) && !(returnLocal && device.kind === 'local')) {
+      document.dispatchEvent(new CustomEvent('benchgo:device-manage', { detail: { deviceId: device.id, hostId: device.hostId } }));
       return;
     }
-    setOpen(false);
-    if (delegated) { bridge.current?.select(device.id); selected(device.id); return; }
-    if (!requestedResource) pendingResource.current?.finish('已切换工作台，请重新打开资源', false);
     if (device.kind === 'local') {
       saveDefaultWorkbench(device, window);
-      pendingResource.current = requestedResource ?? null;
       setActiveId(null); selected(device.id);
       clearFailure(device.id);
       return;
     }
-    if (device.id === state.active.id && !requestedResource && !reopen) { selected(device.id); return; }
+    if (device.id === state.active.id && !reopen) { selected(device.id); return; }
     gate.current = true; setBusy(device.id);
     try {
       const needsEntry = reopen || !Object.hasOwn(urls, device.id);
       if (needsEntry) {
         const value = await ownerRequest('select', { deviceId: device.id });
         if (typeof value.url !== 'string' || !value.url) throw new Error('设备未返回工作台地址');
-        if (!mounted.current || !admitted()) throw Error('来源工作台已切换，请重试');
+        if (!mounted.current) return;
         const entry = new URL(workbenchUrl(value.url, location.origin));
         entry.hash = new URLSearchParams({ deviceParentOrigin: location.origin }).toString();
         const url = themedWorkbenchUrl(entry.href);
-        resourceReady.current.delete(device.id);
         setReady(items => items.filter(id => id !== device.id));
         sidebarStates.current.delete(device.id);
         setUrls(current => ({ ...current, [device.id]: url }));
@@ -187,11 +182,9 @@ export function DeviceSwitch() {
           saveDefaultWorkbench(device, window);
           clearFailure(device.id);
         }
-        pendingResource.current = requestedResource ?? null;
         setActiveId(device.id); selected(device.id); void refresh();
       }
     } catch (reason) {
-      if (requestedResource) throw reason;
       if (!mounted.current) return;
       const message = reason.name === 'TimeoutError' ? '设备连接超时，请检查网络后重试' : reason.message;
       setFailure({ deviceId: device.id, message });
@@ -209,32 +202,10 @@ export function DeviceSwitch() {
   }, [owner, devices]);
   const publish = id => {
     const url = urls[id]; if (!url) return;
-    frames.current.get(id)?.contentWindow?.postMessage({ type: 'benchgo:device-switch:init', devices: state.items, activeId: id, busy, error, desktopSidebar: true }, new URL(url).origin);
+    frames.current.get(id)?.contentWindow?.postMessage({ type: 'benchgo:device-switch:init', devices: state.items, activeId: id, busy, error, desktopSidebar: true, workbenchActive: id === activeId }, new URL(url).origin);
   };
-  const openPendingResource = id => {
-    const request = pendingResource.current;
-    if (id !== activeFrame.current || request?.targetId !== id || request.sent) return;
-    if (id === null) {
-      request.sent = true;
-      document.dispatchEvent(new CustomEvent('benchgo:device-resource', { detail: { requestId: request.requestId, resource: request.resource } }));
-      return;
-    }
-    if (!resourceReady.current.has(id) || !urls[id]) return;
-    const frame = frames.current.get(id)?.contentWindow;
-    if (!frame) return;
-    request.sent = true;
-    frame.postMessage({ type: 'benchgo:resource:open', requestId: request.requestId, resource: request.resource }, new URL(urls[id]).origin);
-  };
-  useEffect(() => { if (owner) openPendingResource(activeId); }, [owner, activeId, urls]);
   useEffect(() => {
     if (!owner) return;
-    const complete = (targetId, result) => {
-      const request = pendingResource.current;
-      if (request?.sent && request.targetId === targetId && result?.requestId === request.requestId) {
-        request.finish(typeof result.error === 'string' ? result.error : undefined);
-      }
-    };
-    const localComplete = event => complete(null, event.detail);
     const receive = event => {
       const message = deviceSwitchFrameMessage(event, Object.entries(urls).map(([id, url]) => ({ id, url, window: frames.current.get(id)?.contentWindow })));
       if (!message) return;
@@ -247,52 +218,23 @@ export function DeviceSwitch() {
         }
         setReady(items => items.includes(message.id) ? items : [...items, message.id]);
       }
-      else if (message.type === 'benchgo:resource:ready') { resourceReady.current.add(message.id); openPendingResource(message.id); }
-      else if (message.type === 'benchgo:resource:opened') complete(message.id, event.data);
-      else if (message.type === 'benchgo:device-switch:resource') {
-        const { hostId, requestId, resource } = event.data;
-        const admitted = () => mounted.current && activeFrame.current === message.id && frames.current.get(message.id)?.contentWindow === event.source;
-        const source = state.items.find(item => item.id === message.id && item.groupMember === true);
-        if (!admitted() || !source
-          || typeof requestId !== 'string' || !/^[0-9a-f]{32}$/.test(requestId) || typeof hostId !== 'string'
-          || !['projects', 'sessions'].includes(resource?.kind) || resource.intent && (resource.kind !== 'projects' || resource.intent !== 'newSession')
-          || typeof resource.resourceId !== 'string' || !resource.resourceId || resource.resourceId.length > 200) return;
-        const target = state.items.find(item => item.hostId === hostId && item.groupMember === true);
-        const reply = error => { if (frames.current.get(message.id)?.contentWindow === event.source) event.source.postMessage({ type: 'benchgo:device-switch:resource-result', requestId, error }, event.origin); };
-        if (!target) { reply('目标已不在当前设备组中，请刷新后重试'); return; }
-        if (pendingResource.current) { reply('工作台正在打开资源，请重试'); return; }
-        const reference = { kind: resource.kind, resourceId: resource.resourceId, ...(resource.kind === 'sessions' && resource.native === true ? { native: true } : {}), ...(resource.intent ? { intent: resource.intent } : {}) };
-        const request = { requestId, resource: reference, targetId: target.kind === 'local' ? null : target.id, sent: false,
-          finish(error, restore = true) {
-            if (pendingResource.current !== request) return;
-            clearTimeout(request.timer);
-            pendingResource.current = null;
-            if (error && restore && activeFrame.current === request.targetId && frames.current.get(source.id)?.contentWindow === event.source) {
-              saveDefaultWorkbench(source, window);
-              setActiveId(source.id);
-              selected(source.id);
-            }
-            reply(error);
-          },
-        };
-        void choose(target, { admitted, requestedResource: request }).then(() => {
-          if (pendingResource.current === request) request.timer = setTimeout(() => request.finish('目标工作台未响应，请重试'), 15_000);
-        }, reason => reply(reason.name === 'TimeoutError' ? '设备连接超时，请检查网络后重试' : reason.message));
-      }
       else if (message.type === 'benchgo:sidebar:state' && typeof message.collapsed === 'boolean') {
         sidebarStates.current.set(message.id, message.collapsed);
         if (message.id === activeId) document.dispatchEvent(new CustomEvent('benchgo:desktop-sidebar-state', { detail: { collapsed: message.collapsed } }));
       }
       else if (message.type === 'benchgo:device-switch:select' && message.id === activeId) {
         const device = state.items.find(item => item.id === message.deviceId);
-        void choose(device);
+        void choose(device, { returnLocal: device?.kind === 'local' });
       }
     };
     window.addEventListener('message', receive);
-    window.addEventListener('benchgo:device-resource-opened', localComplete);
     for (const id of Object.keys(urls)) publish(id);
-    return () => { window.removeEventListener('message', receive); window.removeEventListener('benchgo:device-resource-opened', localComplete); };
+    return () => window.removeEventListener('message', receive);
   }, [owner, urls, devices, activeId, busy, error, ready]);
+  useEffect(() => {
+    if (owner) setWorkbenchActive(document, !activeId);
+  }, [owner, activeId]);
+  useEffect(() => () => { if (owner) setWorkbenchActive(document, true); }, [owner]);
   useEffect(() => {
     if (!owner) return;
     document.dispatchEvent(new CustomEvent('benchgo:desktop-sidebar-state', { detail: { collapsed: activeId ? sidebarStates.current.get(activeId) : null } }));
@@ -324,26 +266,25 @@ export function DeviceSwitch() {
     return () => clearTimeout(timeout);
   }, [owner, activeId, loadingWorkbench]);
   if ((!owner && !delegated) || !state.multiple) return null;
+  const showTrigger = embedded || !resourceMode || state.items.some(device => device.kind !== 'local' && !device.groupMember && !device.groupAsset);
   const show = () => { setOpen(true); if (!delegated) void refresh(); };
   return <>
     <style>{switchStyle}</style>
-    <div className="dsh-device-switch" ref={root}>
+    <div className="dsh-device-switch" data-icon-only={iconOnly || undefined} ref={root} style={showTrigger ? undefined : { display: 'none' }}>
       <Menu open={state.open} onClose={() => setOpen(false)} portal autoFocus compact align="end" listClassName="dsh-device-switch-menu" selectedId={state.active.id} onSelect={id => void choose(state.items.find(item => item.id === id))}
-        items={[{ type: 'label', id: 'device-heading', text: '切换设备' }, ...state.items.map(device => ({ id: device.id, disabled: !!state.busy, icon: <span data-device-available={['online', 'connected'].includes(device.status)}><UIIcon name={deviceIcon(device)} size={16} /></span>, label: <span className="dsh-device-switch-copy"><strong>{device.name}</strong><small>{[deviceKind(device), state.active.id === device.id ? '当前工作台' : deviceStatus(device)].filter(Boolean).join(' · ')}</small></span> }))]}
+        items={[{ type: 'label', id: 'device-heading', text: state.items.some(item => item.groupMember) ? '设备' : '切换设备' }, ...state.items.map(device => ({ id: device.id, disabled: !!state.busy, icon: <span data-device-available={['online', 'connected'].includes(device.status)}><UIIcon name={deviceIcon(device)} size={16} /></span>, label: <span className="dsh-device-switch-copy"><strong>{device.name}</strong><small>{[deviceKind(device), state.active.id === device.id ? '当前工作台' : deviceStatus(device), device.groupMember || device.groupAsset ? '管理' : ''].filter(Boolean).join(' · ')}</small></span> }))]}
         anchor={<Tooltip label={state.error || '切换设备 · ' + state.active.name} disabled={state.open}><button type="button" className="dsh-device-switch-trigger" data-connection-error={state.error ? '' : undefined} aria-haspopup="menu" aria-expanded={state.open} aria-label={'当前工作台：' + state.active.name + (state.error ? '，设备切换失败' : '')} aria-busy={!!state.busy} disabled={!!state.busy} onClick={() => open ? setOpen(false) : show()} onKeyDown={event => { if (['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); show(); } }}>
-          <UIIcon name={deviceIcon(state.active)} size={15} /><span>{state.busy ? '正在连接…' : state.active.name}</span><UIIcon name="chevronDown" size={11} />
+          <UIIcon name={deviceIcon(state.active)} size={15} />{!iconOnly && <><span>{state.busy ? '正在连接…' : state.active.name}</span><UIIcon name="chevronDown" size={11} /></>}
         </button></Tooltip>}>
         {state.error && <p className="dsh-device-switch-error" role="alert">{state.error.replace(/[。！？]$/, '')}。可重新选择设备重试。</p>}
       </Menu>
     </div>
     {owner && createPortal(<div className="dsh-device-switch-stage" hidden={!activeId}>{Object.entries(urls).map(([id, url]) => <iframe key={id} ref={node => { if (node) frames.current.set(id, node); else frames.current.delete(id); }} src={url} title={(devices.find(item => item.id === id)?.name || '设备') + '工作台'} hidden={activeId !== id} onLoad={event => {
-      resourceReady.current.delete(id);
       setReady(items => items.filter(item => item !== id));
       sendWorkbenchTheme(event.currentTarget, url);
       event.currentTarget.contentWindow?.postMessage({ type: 'benchgo:device-switch:probe' }, new URL(url).origin);
-      event.currentTarget.contentWindow?.postMessage({ type: 'benchgo:resource:probe' }, new URL(url).origin);
     }} onError={() => failWorkbench(id, '设备工作台加载失败，请检查连接后重试')} allow="clipboard-read; clipboard-write; microphone" referrerPolicy="no-referrer" />)}
-      {loadingWorkbench && <div className="dsh-device-switch-loading"><Loading compact label="正在打开设备工作台…" /><button type="button" disabled={!!busy} onClick={() => void choose(state.items[0])}>返回本机</button></div>}
+      {loadingWorkbench && <div className="dsh-device-switch-loading"><Loading compact label="正在打开设备工作台…" /><button type="button" disabled={!!busy} onClick={() => void choose(state.items[0], { returnLocal: true })}>返回本机</button></div>}
     </div>, document.body)}
   </>;
 }

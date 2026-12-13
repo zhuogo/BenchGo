@@ -1,3 +1,4 @@
+import { officialTooltipSource } from './official-tooltip-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -23,7 +24,7 @@ test('shared loading centers a single accessible phrase and beats graphemes in s
   ` }, bundle: true, write: false, format: 'iife', jsx: 'automatic',
     alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')) },
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
-    loader: { '.css': 'text', '.svg': 'text' }, plugins: [sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
+    outdir:join(root,'artifacts/unused-loading'), loader: { '.css': 'text', '.module.css':'local-css', '.svg': 'text' }, plugins: [sharedUiStyles(),officialTooltipSource()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const browser = await chromium.launch({ headless: true, executablePath });
   try {
     const page = await browser.newPage({ viewport: { width: 960, height: 900 } });
@@ -53,6 +54,6 @@ test('shared loading centers a single accessible phrase and beats graphemes in s
     await page.evaluate(() => window.mode('loading'));
     assert.equal(await resource.locator('.bg-loading-character').first().evaluate(node => getComputedStyle(node).animationName), 'none');
     assert.equal(await resource.getByRole('status').getAttribute('aria-label'), '正在读取任务');
-    assert.equal(await resource.locator('.bg-loading-text').getAttribute('aria-hidden'), 'true');
+    assert(await resource.locator('.bg-loading-text').evaluate(node => !!node.closest('[aria-hidden=true]')));
   } finally { await browser.close(); }
 });

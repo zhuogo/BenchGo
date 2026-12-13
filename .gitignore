@@ -13,10 +13,12 @@ node_modules/
 /eval/superagent-evening-20261105/attention-1-diagnosis-20261106/
 /eval/superagent-evening-20261105/attention-1-diagnosis-20261106b/
 /eval/superagent-evening-20261105/attention-1-diagnosis-20261106c/
+!/benchgo-web/
 /benchgo-web/*
 !/benchgo-web/site/
 /benchgo-web/site/*
 !/benchgo-web/site/changelog.html
+!/benchgo-web/site/download.html
 !/benchgo-web/site/navigation.html
 !/benchgo-web/site/site.json
 /[Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]

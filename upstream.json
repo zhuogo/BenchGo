@@ -1,9 +1,10 @@
 {
   "repository": "https://github.com/deepseek-ai/deepseek-harness.git",
   "branch": "master",
-  "commit": "841f76d3c51966375ebed9b25512ebce4ac02079",
-  "version": "0.2.3-alpha.3",
+  "commit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
+  "version": "0.3.0-rc.1",
+  "windowsCuaIntegrity": "sha512-vjgyF5Jpnbzt7RMrX0M4MB4x8tvLAc2dgN1J+i59jY0SRPIg78eqhrV4nzkxaBEfB6z32LjSWkffZT9otu+TbA==",
   "desktopPath": "deepseek-harness/apps/desktop",
-  "checkedAt": "2026-11-29",
+  "checkedAt": "2026-12-12",
   "sourceModified": false
 }

@@ -1,7 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import { auxiliaryCapabilities, auxiliaryModelPatch, auxiliaryCapabilityPatch, validateModelSettings } from './model-settings.mjs';
-import css from './model-settings.css';
 import effortCss from '../../base/client/model-effort-picker.css';
 import { Disclosure } from '../../shared/client/ui/collapsible.jsx';
 import { Button } from '../../shared/client/ui/button.jsx';
@@ -88,8 +87,10 @@ export function ModelSettings({ config, onChange, ModelFields, IconButton, valid
     });
     handle.focus({ preventScroll: true });
     handle.setPointerCapture(event.pointerId);
+    let scroller = list.parentElement;
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
     drag.current = { handle, pointer: event.pointerId, rows, list, listTop: list.getBoundingClientRect().top,
-      scroller: list.closest('.ba-studio-body'), index, target: index, move,
+      scroller, index, target: index, move,
       startY: event.clientY - visualTop + rows[index].top, pointerY: event.clientY, frame: 0 };
     card.dataset.dragging = 'true';
     list.dataset.sorting = 'true';
@@ -172,11 +173,11 @@ export function ModelSettings({ config, onChange, ModelFields, IconButton, valid
   const description = (items, role) => issues[role] ? '配置待完善，请补全下方项目' : !items.length && role !== 'router' ? '跟随身份模型 Router' : summary(items);
   const title = (label, icon, role) => <span className="ba-model-section-title"><UIIcon name={icon} size={18} />{label}{role !== 'router' && <span className="ba-model-optional">可选</span>}</span>;
   const issue = role => issues[role] && <p className="ba-model-validation" role="alert">{issues[role]}</p>;
-  return <div className="ba-model-settings" ref={root}><style>{css + effortCss}</style><span className="ba-model-announcement" role="status">{announcement}</span>
+  return <div className="ba-model-settings" ref={root}><style>{effortCss}</style><span className="ba-model-announcement" role="status">{announcement}</span>
     <Disclosure className="ba-model-section" open={isOpen('router', primaryModels)} onOpenChange={open => setExpanded(value => ({ ...value, router: open }))} title={title('身份模型 Router', 'atom', 'router')} description={description(primaryModels, 'router')}><section aria-label="身份模型 Router 配置"><div className="ba-group-head"><p>负责对话与调度，按顺序尝试首选和备用。</p><Button variant="ghost" size="sm" type="button" onClick={() => onChange({ models: [...primaryModels, { providerId: '', modelId: '' }] })}><UIIcon name="plus" size={16} />添加模型</Button></div>
       {!primaryModels.length && <div className="ba-model-empty"><UIIcon name="atom" size={28} /><strong>为助手选择一个模型</strong><p>添加首选文本模型后，即可开始对话。</p></div>}
       {queue(primaryModels, next => onChange({ models: next }), 'router')}{issue('router')}
-      <p className="ba-model-footnote"><InfoIcon /><span>保存后用于后续请求；会话中手动选择的模型优先。</span></p>
+      <p className="ba-model-footnote"><InfoIcon /><span>保存后用于后续对话请求。</span></p>
     </section></Disclosure>
     <Disclosure className="ba-model-section" open={isOpen('worker', workerModels)} onOpenChange={open => setExpanded(value => ({ ...value, worker: open }))} title={title('工作模型 Worker', 'cpu', 'worker')} description={description(workerModels, 'worker')}><section aria-label="工作模型 Worker 配置"><div className="ba-group-head"><p>{workerModels.length ? '用于新建任务执行；已有执行按冻结配置继续。' : externalWorker ? '外部 Harness 需要配置一个兼容的 API 模型。' : '当前跟随 Router 的首选和备用模型。'}</p><Button variant="ghost" size="sm" type="button" disabled={externalWorker && workerModels.length > 0} onClick={() => onChange({ workerModels: [...workerModels, { providerId: '', modelId: '' }] })}><UIIcon name="plus" size={16} />{workerModels.length ? '添加备用' : '配置工作模型'}</Button></div>
       {queue(workerModels, next => onChange({ workerModels: next }), 'worker')}{issue('worker')}

@@ -178,7 +178,7 @@ test('startup executes the packaged enrollment entry and propagates failures bef
   const code = plugin.transform(source, '/main.js').code;
   assert.doesNotMatch(code, /import \{ initializePluginProfile \} from/);
   const functionSource = code.slice(code.indexOf('async function ensureBenchgoPlugin'), code.indexOf('\nlet closeBenchgoStartup'));
-  const run = new (Object.getPrototypeOf(async function () {}).constructor)('join', 'benchgoPathToFileURL', 'resourcesPath', 'console', `${functionSource}; return ensureBenchgoPlugin(resourcesPath);`);
+  const run = new (Object.getPrototypeOf(async function () {}).constructor)('join', 'benchgoPathToFileURL', 'resourcesPath', 'console', 'benchgoStartupTiming', `${functionSource}; return ensureBenchgoPlugin(resourcesPath);`);
   for (const [name, body] of [
     ['valid', 'export async function initializePluginProfile({ resources }) { return { resources, owner: "packaged-entry" }; }'],
     ['invalid', 'export async function initializePluginProfile() { throw new Error("registration failed"); }'],
@@ -186,8 +186,12 @@ test('startup executes the packaged enrollment entry and propagates failures bef
     const resources = join(root, name);
     await mkdir(join(resources, 'benchgo'), { recursive: true });
     await writeFile(join(resources, 'benchgo/plugin-bundle.mjs'), body);
-    await writeFile(join(resources, 'benchgo/workbench-desktop.mjs'), 'export async function beginDesktopWorkbench({ resources, initialize }) { return initialize({ resources }); }');
-    if (name === 'valid') assert.deepEqual(await run(join, pathToFileURL, resources, console), { resources, owner: 'packaged-entry' });
+    await writeFile(join(resources, 'benchgo/workbench-desktop.mjs'), 'export async function beginDesktopWorkbench({ resources, initialize, mark }) { mark?.("enrollment-lock-acquired"); return initialize({ resources }); }');
+    if (name === 'valid') {
+      const stages = [];
+      assert.deepEqual(await run(join, pathToFileURL, resources, console, { mark: stage => stages.push(stage) }), { resources, owner: 'packaged-entry' });
+      assert.deepEqual(stages, ['enrollment-lock-acquired']);
+    }
     else {
       const errors = [];
       await assert.rejects(run(join, pathToFileURL, resources, { error: (...args) => errors.push(args) }), /registration failed/);
@@ -204,6 +208,8 @@ test('startup timing records bounded phases and total elapsed time without slowi
   t.after(() => rm(directory, { recursive: true, force: true }));
   let milliseconds = 100;
   const timing = createStartupTiming(directory, { now: () => milliseconds, startedAt: '2026-11-10T13:00:00.000Z' });
+  milliseconds = 110;
+  timing.mark('enrollment-runtime-checked');
   milliseconds = 125;
   timing.mark('host-starting');
   timing.mark('host-starting');
@@ -221,7 +227,8 @@ test('startup timing records bounded phases and total elapsed time without slowi
   assert.equal(saved.processStartedAt, new Date(performance.timeOrigin).toISOString());
   assert.deepEqual(saved.stages, [
     { stage: 'started', elapsedMs: 0, durationMs: 0 },
-    { stage: 'host-starting', elapsedMs: 25, durationMs: 25 },
+    { stage: 'enrollment-runtime-checked', elapsedMs: 10, durationMs: 10 },
+    { stage: 'host-starting', elapsedMs: 25, durationMs: 15 },
     { stage: 'host-ready', elapsedMs: 80, durationMs: 55 },
     { stage: 'workspace-ready', elapsedMs: 100, durationMs: 20 },
   ]);

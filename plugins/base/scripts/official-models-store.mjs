@@ -22,7 +22,7 @@ export function officialModelsStore() {
     this.accountRow = row
     this.accountGeneration = generation
     if (this.accountLoad) return
-    const pending = Promise.resolve().then(() => this.ctx.remote.session.modelCatalog()).then(catalog => {
+    const pending = Promise.resolve().then(() => this.ctx.remote.models.catalog()).then(catalog => {
       if (this.accountLoad !== pending || generation !== this.generation || !catalog.ok) return
       this.accountAvailable = catalog.value.groups.some(group => group.id === 'deepseek-account' && group.models.length > 0)
       if (this.store.getSnapshot().status !== 'ready') return
@@ -45,7 +45,7 @@ export function officialModelsStore() {
 
   /** Latest load wins; an older response never overwrites a newer one. */`);
       source = once(source, `    if (rows.some(row => row.entry.provider === 'deepseek-account')) {
-      const catalog = await this.ctx.remote.session.modelCatalog()
+      const catalog = await this.ctx.remote.models.catalog()
       for (const row of rows) {
         if (row.entry.provider === 'deepseek-account') row.accountAvailable = catalog.ok
           && catalog.value.groups.some(group => group.id === 'deepseek-account' && group.models.length > 0)

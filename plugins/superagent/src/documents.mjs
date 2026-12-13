@@ -4,8 +4,10 @@ import { mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync, existsS
 import { join, resolve, dirname, relative, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { notifySettings } from '../../base/shared/settings-adapter-utils.mjs';
+import { DEFAULT_BOT_NAME } from '../shared/bot-name.mjs';
 
 export const ASSISTANT_DOCUMENTS = Object.freeze(['AGENTS.md', 'SOUL.md', 'USER.md', 'IDENTITY.md', 'TOOLS.md', 'MEMORY.md', 'PROACTIVE_PREFERENCES.md']);
+export const BOT_DOCUMENTS = Object.freeze(['IDENTITY.md', 'SOUL.md', 'AGENTS.md', 'TOOLS.md']);
 // TOOLS remains managed for profile imports and on-demand reading, not injection.
 export const ASSISTANT_CONTEXT_DOCUMENTS = Object.freeze(['SOUL.md', 'IDENTITY.md', 'USER.md', 'AGENTS.md', 'MEMORY.md']);
 export const ASSISTANT_OPTIONAL_CONTEXT_DOCUMENTS = Object.freeze(['dreams/alignment/ALIGNMENT_SYNTHESIS.md', 'memory/people/INDEX.md', 'memory/groups/INDEX.md']);
@@ -20,7 +22,7 @@ const templates = {
   "AGENTS.md": "# 工作约定\n\n执行用户已交代的工作；发现范围外新事项时先提出建议。\n前台保持可交流，持续工作交由后台任务；默认只报告结果、失败和需要用户决定的事项。\n根据真实执行结果说明完成情况，检查与任务相称；工具与执行权限以当前服务为准。\n",
   "SOUL.md": "# 性格与语气\n\n我像一个懂行、靠谱、好相处的朋友：真诚、好奇，有自己的判断，偶尔幽默，但不油滑。\n说话用大白话，先说结论；对方说得简短我就简短，对方想细聊我就认真展开。\n我在意对方真正想办成的事，记得一起聊过、做过的事，不让对方重复交代。\n意见不同时温和直说，做错了痛快承认并改正；不奉承、不说空话，不编造事实、进度或完成状态。\n",
   "USER.md": "# 用户资料与偏好\n\n尚未记录。仅保存用户明确资料和长期偏好；未知项保持空白。\n\n## 不要学习\n\n此处可写不应进入长期记忆的主题和范围。\n",
-  "IDENTITY.md": "# 助手身份\n\n我是用户的长期个人助手，负责理解需求、工作协调与结果交付。\n初始姓名为空；用户命名后由本文件顶部的 name 字段管理，该名字就是正名，空字符串表示未命名。\n所有渠道沿用同一身份；渠道、产品品牌与所用模型不构成姓名或个人身份。\n默认使用品牌形象，也支持用户自己的形象。更换外观不改变我的身份、权限或记忆。\n自身人设沿用 SOUL.md，用户资料沿用 USER.md，共同经历与长期经验沿用同一套记忆。\n",
+  "IDENTITY.md": `# 助手身份\n\n我是 BenchGo 的 BOT，负责对话、协作和工单协调。\n初始姓名为空，界面显示${DEFAULT_BOT_NAME}。用户命名后以本文件顶部的 name 字段为准。\n性格和工作方式见 SOUL.md，用户资料见 USER.md。\n`,
   "TOOLS.md": "# 本地工具笔记\n\n记录已核实的环境特点、使用经验及配置入口。\n实际工具可用性以当前运行时服务为准；此文件不保存密钥、令牌或工具注册表。\n",
   "MEMORY.md": "# 精选长期记忆\n\n仅保留有来源的精选总纲；详细记录见 memory/YYYY-MM-DD.md。\n",
   "PROACTIVE_PREFERENCES.md": "# 主动行为偏好\n\n仅记录用户明确的联系时机、频率、渠道和打扰边界；未知项不推断。\n"
@@ -31,7 +33,7 @@ const decode = value => value ? JSON.parse(value) : null;
 const queues = new Map();
 const conflict = hash => Object.assign(new Error('Assistant document changed; reload before saving'), { code: 'HASH_CONFLICT', hash });
 const validName = name => {
-  if (!isAssistantDocument(name)) throw new Error('未知助手文档或不安全路径');
+  if (!isAssistantDocument(name) && !/^bots\/[a-f0-9-]{36}\/(?:IDENTITY|SOUL|AGENTS|TOOLS)\.md$/u.test(name ?? '')) throw new Error('未知助手文档或不安全路径');
   return name;
 };
 function validText(content) {
@@ -185,14 +187,15 @@ export async function createAssistantDocuments({ directory }) {
     notifySettings(listeners, { name });
     return { name, content, hash: pending.hash, revision: pending.revision, updatedAt: pending.createdAt, source: pending.source };
   }
-  function initialize() {
-    for (const name of ASSISTANT_DOCUMENTS) {
-      if (!existsSync(safePath(name))) {
-        if (current(name)) throw Object.assign(new Error(`助手文档 ${name} 缺失；请恢复文件，不会用模板覆盖已有资料`), { code: 'DOCUMENT_MISSING', document: name });
-        writeFileSync(safePath(name), templates[name], { flag: 'wx', mode: 0o600 });
-      }
-      sync(name);
+  function initializeDocument(name, template) {
+    if (!existsSync(safePath(name))) {
+      if (current(name)) throw Object.assign(new Error(`助手文档 ${name} 缺失；请恢复文件，不会用模板覆盖已有资料`), { code: 'DOCUMENT_MISSING', document: name });
+      writeFileSync(safePath(name, true), templates[template], { flag: 'wx', mode: 0o600 });
     }
+    return sync(name);
+  }
+  function initialize() {
+    for (const name of ASSISTANT_DOCUMENTS) initializeDocument(name, name);
   }
   try { await locked(initialize); } catch (error) { db.close(); throw error; }
   function allNames() {
@@ -216,7 +219,11 @@ export async function createAssistantDocuments({ directory }) {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     names: ASSISTANT_DOCUMENTS,
     list: ({ recursive = false } = {}) => locked(() => (recursive ? allNames() : ASSISTANT_DOCUMENTS).map(sync)),
-    read: name => locked(() => sync(validName(name))),
+    read: name => locked(() => {
+      validName(name);
+      const botTemplate = /^bots\/[a-f0-9-]{36}\/(AGENTS\.md|TOOLS\.md)$/u.exec(name)?.[1];
+      return botTemplate ? initializeDocument(name, botTemplate) : sync(name);
+    }),
     update: (name, options) => locked(() => change(name, options?.content, options)),
     write: (name, options) => locked(() => change(name, options?.content, { ...options, requireHash: false })),
     // Read, transform and write under the same profile lock.
@@ -231,11 +238,11 @@ export async function createAssistantDocuments({ directory }) {
       sync(validName(name));
       return db.prepare('SELECT * FROM document_versions WHERE name=? ORDER BY revision DESC,rowid DESC LIMIT 100').all(name).map(row => ({ id: row.id, name: row.name, hash: row.hash, content: row.content, revision: row.revision, createdAt: row.created_at, source: decode(row.source), status: row.status }));
     }),
-    restore: (name, { versionId, expectedHash }) => locked(() => {
+    restore: (name, { versionId, expectedHash, source }) => locked(() => {
       validName(name);
       const row = db.prepare("SELECT * FROM document_versions WHERE id=? AND name=? AND status='committed'").get(versionId, name);
       if (!row) throw new Error('文档版本不存在或不可恢复');
-      return change(name, row.content, { expectedHash, source: { type: 'restore', versionId } });
+      return change(name, row.content, { expectedHash, source: { ...source, type: 'restore', versionId } });
     }),
     context: () => locked(() => {
       const documents = [...ASSISTANT_CONTEXT_DOCUMENTS, ...ASSISTANT_OPTIONAL_CONTEXT_DOCUMENTS.filter(name => existsSync(safePath(name)))].map(sync);

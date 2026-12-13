@@ -141,6 +141,8 @@ export async function runHost({ home = process.argv[2] } = {}) {
   if (!installation) throw new Error('未登记工作台，不能启动第二个实例');
   process.env.DSH_CLIENT_VERSION ||= installation.releaseVersion || installation.engineVersion;
   const releaseLease = await acquireWorkbenchLease({ home: paths.home, kind: 'web' });
+  const retention = new AbortController();
+  let retentionTimer;
   let releaseProfile, application, control, cleanupPending, ownerWritten = false;
   const token = randomBytes(32).toString('hex');
   const closeControl = async () => {
@@ -149,6 +151,8 @@ export async function runHost({ home = process.argv[2] } = {}) {
     await new Promise(done => control.close(done));
   };
   const cleanup = () => cleanupPending ??= (async () => {
+    clearTimeout(retentionTimer);
+    retention.abort();
     if (ownerWritten) {
       const owner = await readFile(paths.ownerFile, 'utf8').then(JSON.parse).catch(error => { if (error.code !== 'ENOENT') throw error; });
       if (owner?.pid === process.pid && owner.token === token) await rm(paths.ownerFile, { force: true });
@@ -160,6 +164,8 @@ export async function runHost({ home = process.argv[2] } = {}) {
   try {
     await assertWorkbenchDataAvailable();
     releaseProfile = await acquireWorkbenchProfileLock({ profile: paths.profile });
+    const { getInstallState, prunePluginReleases } = await shared('plugin-install.mjs');
+    const plugin = await getInstallState(paths.profile);
     application = installation.primaryRuntime ? await desktopApplication(installation, paths, exited) : await webApplication(installation, paths);
     const stop = createStopCoordinator(application);
     let stopping = false;
@@ -189,6 +195,13 @@ export async function runHost({ home = process.argv[2] } = {}) {
     await rename(temporary, paths.ownerFile); ownerWritten = true;
     process.on('SIGTERM', onSignal); process.on('SIGINT', onSignal);
     process.stdout.write('BenchGo 工作台已就绪（仅本机访问）\n');
+    if (plugin.managed && plugin.enabled) {
+      retentionTimer = setTimeout(() => {
+        void prunePluginReleases({ profile: paths.profile, runtime: installation.runtime, runningVersion: plugin.version, signal: retention.signal })
+          .catch(error => process.stderr.write(redact('BenchGo 插件版本回收将在下次启动时重试：' + error.message) + '\n'));
+      }, 10_000);
+      retentionTimer.unref();
+    }
     return { url: application.url, control, cleanup };
   } catch (error) {
     await application?.shutdown().catch(() => {});

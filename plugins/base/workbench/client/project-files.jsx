@@ -255,11 +255,20 @@ function mountFileTreeEvents(service) {
       return;
     }
     dragged = target;
-    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.effectAllowed = target.kind === 'file' ? 'copyMove' : 'move';
     event.dataTransfer.setData(dragType, 'move');
   }
   function dropTarget(event) {
     if (!dragged || !event.dataTransfer?.types.includes(dragType)) return;
+    const input = event.target.closest('[data-composer-input]');
+    if (input && dragged.kind === 'file' && input.isContentEditable && !input.closest('[inert]')
+      && input.closest('[data-conversation-session]')?.dataset.conversationSession === dragged.sessionId) {
+      // A recycled file row or a new checkout must not inherit the old gesture.
+      const source = readRow(dragged.row.firstElementChild);
+      if (dragged.row.isConnected && source?.path === dragged.path && source.sessionId === dragged.sessionId
+        && sameWorkspace(source, dragged) && service.canReference(dragged)) return { kind: 'reference', row: input };
+      return;
+    }
     // Leave file rows alone. The empty tree area can act as the project root.
     const target = readRow(event.target, true);
     return canMove(dragged, target) ? target : undefined;
@@ -269,7 +278,7 @@ function mountFileTreeEvents(service) {
     if (!target) { clearHighlight(); return; }
     event.preventDefault();
     event.stopPropagation();
-    event.dataTransfer.dropEffect = 'move';
+    event.dataTransfer.dropEffect = target.kind === 'reference' ? 'copy' : 'move';
     if (highlighted === target.row) return;
     clearHighlight();
     highlighted = target.row;
@@ -281,6 +290,7 @@ function mountFileTreeEvents(service) {
     if (!target) return;
     event.preventDefault();
     event.stopPropagation();
+    if (target.kind === 'reference') return service.reference(source);
     void service.run(source, 'move', { destination: target.path });
   }
   function dragLeave(event) {
@@ -324,6 +334,22 @@ export function mountProjectFileActions(ctx) {
       subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
       snapshot: () => dialog,
       close(value) { if (dialog === value) updateDialog(undefined); },
+      canReference(target) {
+        const workspace = rootFor(target.sessionId);
+        return Boolean(workspace && menu.resolve && inProject(target) && sameWorkspace({ workspace }, target));
+      },
+      reference({ sessionId, path }) {
+        // Use the official action so editability, binding identity and draft
+        // persistence follow the same rules as “Add to chat”. No path leaves the page.
+        const resolution = menu.resolve({ kind: 'file', value: { sessionId, path } });
+        try {
+          const action = resolution.source.getSnapshot().find(item => item.id === 'reference.file/addToChat');
+          if (action && !action.disabled) resolution.select(action.id);
+          else menu.notify('当前对话无法添加文件引用', false);
+        } finally {
+          resolution.dispose();
+        }
+      },
       openMenu(kind, { sessionId, path }, button, event) {
         const rectangle = button?.getBoundingClientRect();
         menu.open({ kind, value: { sessionId, path } }, rectangle

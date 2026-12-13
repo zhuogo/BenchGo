@@ -9,7 +9,7 @@ const { build } = require('esbuild');
 const chunks = ['editor', 'mermaid', 'locale', 'terminal'];
 const sharedImports = new Set([
   'ws', 'yaml', '@deepseek-ai/dsh-settings', '@deepseek-ai/dsh-tools',
-  '@deepseek-ai/dsh-session/surface', '@deepseek-ai/dsh-llm',
+  '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-llm',
   '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-subagent',
 ]);
 const builtins = new Set(builtinModules.map(name => name.replace(/^node:/, '')));
@@ -77,6 +77,15 @@ export async function prepareSidebarRuntime({ output, source = dirname(require.r
     absWorkingDir: source, entryPoints: [entry], bundle: true, packages: 'external', platform: 'node',
     format: 'esm', target: 'node22', write: false, metafile: true, legalComments: 'eof',
     plugins: [{ name: 'benchgo-sidebar-pure-schema', setup(builder) {
+      builder.onLoad({ filter: /[\\/]lib[\\/]index\.js$/ }, async ({ path }) => {
+        if (path !== entry) return;
+        const surfaceImport = 'import { foldSurface, isSurfaceEligibleType } from "@deepseek-ai/dsh-session/surface";';
+        if (original.split(surfaceImport).length !== 2) throw new Error('Review sidebar session imports');
+        return { contents: original.replace(surfaceImport, [
+          'import { foldSurface } from "@deepseek-ai/dsh-session-store";',
+          'import { isSurfaceEligibleType } from "@deepseek-ai/dsh-session";',
+        ].join('\n')) + '\nexport { repoRoots as projectGitRoots, status as projectGitStatus, diff as projectGitDiff };', loader: 'js', resolveDir: dirname(path) };
+      });
       // Preserve this vendor's exact pure validator. Host services remain external
       // so Cordis, sessions and model services keep the official module identity.
       builder.onResolve({ filter: /^@deepseek-ai\/(?:schemastery|cosmokit)(?:\/.*)?$/ }, async args => {

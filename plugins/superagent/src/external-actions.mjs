@@ -103,19 +103,24 @@ export function createExternalActionService({ store, registry, getContext, reque
 }
 
 /** Only registered channels can submit; normal source replies remain in the owned delivery pipeline. */
-export function registerChannelExternalActions(registry, { getAdapter, channelIds, getCapabilities = id => getAdapter(id)?.capabilities }) {
+export function registerChannelExternalActions(registry, { getAdapter, channelIds, readTrigger, getCapabilities = id => getAdapter(id)?.capabilities }) {
   const disposers = [];
   for (const channel of channelIds) {
     if (!getCapabilities(channel)?.externalActions?.includes('external-send') || typeof getAdapter(channel)?.prepareExternalSend !== 'function') continue;
     disposers.push(registry.register({ id: `channel:${channel}:send`, label: `${channel} 另行发送`, category: 'external-send', inputSchema: channelExternalSendInputSchema,
-      prepare: (input, context) => getAdapter(channel).prepareExternalSend(input, { principal: context.principal }),
+      prepare(input, context) {
+        const source = typeof input?.targetTriggerId === 'string' && readTrigger?.(input.targetTriggerId)?.source;
+        const adapter = getAdapter(channel, source?.channel === channel ? source.connectionId : undefined);
+        if (typeof adapter?.prepareExternalSend !== 'function') throw fail('ACTION_ADAPTER_UNAVAILABLE', '渠道受控发送不可用');
+        return adapter.prepareExternalSend(input, { principal: context.principal });
+      },
       async validate(action, context) {
-        const adapter = getAdapter(channel);
+        const adapter = getAdapter(channel, action.submission.source?.connectionId);
         if (typeof adapter?.prepareExternalSend !== 'function') throw fail('ACTION_ADAPTER_UNAVAILABLE', '渠道受控发送不可用');
         const latest = await adapter.prepareExternalSend(action.submission.input, { principal: context.principal });
         if (actionHash(latest) !== actionHash({ origin: action.origin, target: action.target, content: action.content, submission: action.submission })) throw fail('ACTION_CONTENT_CHANGED', '渠道目标、内容或配置已变化，请重新批准');
       },
-      submit: (action, { signal, idempotencyKey }) => getAdapter(channel).send({ source: action.submission.source, text: action.submission.text, signal, idempotencyKey }),
+      submit: (action, { signal, idempotencyKey }) => getAdapter(channel, action.submission.source?.connectionId).send({ source: action.submission.source, text: action.submission.text, signal, idempotencyKey }),
     }));
   }
   return () => disposers.forEach(dispose => dispose());

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write';
 import { createProfileIntegrityGuard, validateProfilePatch } from '../shared/profile-integrity.mjs';
+import { migrateHarnessBundles, migrateHarnessCompatibility } from '../shared/plugin-install.mjs';
 
 const original = Buffer.from('\uFEFF# user settings\r\n- id: llm-pi-ai\r\n  config:\r\n    enabled: true\r\n');
 const updated = Buffer.from('# changed settings\n- id: llm-pi-ai\n  config:\n    enabled: false\n');
@@ -18,6 +19,65 @@ async function fixture(t, bytes = original) {
   return { root, path, paths: [path], directory };
 }
 const createGuard = options => createProfileIntegrityGuard({ ...options, withFileLock, writeFileAtomic });
+
+test('Harness 0.3 keeps optional bundle choices and removes only retired bindings', () => {
+  const rewind = '@deepseek-ai/dsh-client-ui-rewind', chat = '@deepseek-ai/dsh-deepseek-chat-import';
+  const manifest = { dsh: { profile: { bundles: [chat, rewind, 'local', '@deepseek-ai/dsh-client-ui-environment'] } },
+    dependencies: { [rewind]: 'old', [chat]: 'keep', local: 'file:../local' } };
+  migrateHarnessBundles(manifest);
+  migrateHarnessBundles(manifest);
+  assert.deepEqual(manifest.dsh.profile.bundles, ['local', '@deepseek-ai/dsh-client-ui-exec-host']);
+  assert.deepEqual(manifest.dependencies, { [chat]: 'keep', local: 'file:../local' });
+});
+
+test('Harness 0.3 archives compatibility exceptions and only retires rewind', async t => {
+  const f = await fixture(t), profile = dirname(f.path), path = join(profile, 'compatibility.json');
+  const keep = { '@deepseek-ai/dsh-client-ui-rewind-helper@1': ['0.1.0'] };
+  const bytes = Buffer.from(JSON.stringify({ ...keep, '@deepseek-ai/dsh-client-ui-rewind@0.3.0-alpha.1': ['0.3.0-alpha.1'] }));
+  await writeFile(path, bytes);
+  await migrateHarnessCompatibility(profile, { writeFileAtomic });
+  await migrateHarnessCompatibility(profile, { writeFileAtomic });
+  assert.deepEqual(JSON.parse(await readFile(path)), keep);
+  const backups = join(profile, '.benchgo', 'before-harness-0.3');
+  assert.deepEqual(await readFile(join(backups, (await readdir(backups))[0])), bytes);
+});
+
+test('startup keeps the original patch, preserves !!js and migrates nested SSH settings only once', async t => {
+  const bytes = Buffer.from(`# custom profile
+- id: agent-loop
+  config: { agents: [], maxParallelToolCalls: 3 }
+- insert:
+    - name: '@deepseek-ai/dsh-client-ui-rewind'
+    - name: '@deepseek-ai/dsh-environment-ssh'
+      id: environment-ssh
+      config: { npmRegistry: 'https://example.org', downloadTimeoutMs: 100 }
+- id: deepseek-chat-import
+  disabled: !!js clientDisabled
+`);
+  const f = await fixture(t, bytes);
+  await createGuard({ ...f, migrateHarness: true });
+  const migrated = await readFile(f.path);
+  assert.match(migrated.toString(), /!!js clientDisabled/);
+  assert.match(migrated.toString(), /# custom profile/);
+  const [agent, insert, chat] = validateProfilePatch(migrated);
+  assert.deepEqual(agent.config, { maxParallelToolCalls: 3 });
+  assert.deepEqual(insert.insert, [{ name: '@deepseek-ai/dsh-exec-host-ssh', id: 'exec-host-ssh',
+    config: { bootstrap: { ripgrep: { sources: ['https://example.org'], downloadTimeoutMs: 100 } } } }]);
+  assert.equal(chat.id, 'deepseek-chat-import');
+  await createGuard({ ...f, migrateHarness: true });
+  assert.deepEqual(await readFile(f.path), migrated);
+  const backup = join(f.directory, 'before-harness-0.3');
+  const files = await readdir(backup);
+  assert.equal(files.length, 1);
+  assert.deepEqual(await readFile(join(backup, files[0])), bytes);
+});
+
+test('a custom launcher cannot silently lose configured agents on upgrade', async t => {
+  const bytes = Buffer.from('- id: agent-loop\n  config: { agents: [{ id: existing }] }\n');
+  const f = await fixture(t, bytes);
+  await assert.rejects(createGuard({ ...f, migrateHarness: true }), { code: 'PROFILE_MIGRATION_REQUIRED' });
+  assert.deepEqual(await readFile(f.path), bytes);
+});
 
 test('accepts patch lists and inert !!js expressions without executing them', () => {
   globalThis.profileIntegrityExecuted = false;

@@ -1,0 +1,48 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-06T07:37:35.077Z",
+  "by": "codex",
+  "reason": "记录工作台侧栏实现与隔离 Windows 实机验收",
+  "base": "07c3c0f81b40",
+  "result": "3ddd9c4bca11",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.base.sidebar",
+      "fields": [
+        "implementation"
+      ],
+      "before": {
+        "id": "workbench.base.sidebar",
+        "type": "rule",
+        "title": "工作台侧栏与活动栏",
+        "summary": "以 BenchGo 标志提供统一的工作台入口，独立浏览 BOT、项目和最近对话。",
+        "parent": "workbench.base",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "constraint": "BOT、项目和最近独立折叠与滚动。展开的项目置顶，标题与操作固定在项目列表上方。活动栏以图标切换功能，普通桌面窗口沿边缘上下拖动，全屏固定。",
+          "when": "用户打开 BenchGo 工作台"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-06 批准的 BenchGo 侧栏交互预览与实现任务"
+          }
+        ]
+      }
+    },
+    {
+      "op": "add",
+      "id": "workbench.base.sidebar.check"
+    },
+    {
+      "op": "link",
+      "relation": {
+        "from": "workbench.base.sidebar.check",
+        "to": "workbench.base.sidebar",
+        "type": "verifies"
+      }
+    }
+  ]
+}

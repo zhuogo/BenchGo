@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -58,11 +59,12 @@ test('two completed official Workers accept concurrent native prompts without cr
   const { Context } = await load('@deepseek-ai/cordis');
   const { default: LlmRuntime, LlmAdapter, createUserMessage } = await load('@deepseek-ai/dsh-llm');
   const ctx = new Context(), reached = new Set(), bothRunning = Promise.withResolvers(), release = Promise.withResolvers();
+  await ctx.plugin(SessionDataProvider);
   let worker, engine, warm;
   t.after(async () => { release.resolve(); await worker?.stop(); await engine?.dispose(); await warm?.dispose(); await ctx.fiber.dispose(); await store.close(); await rm(directory, { recursive: true, force: true }); });
   await ctx.plugin(LlmRuntime);
-  for (const name of ['session', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop'])
-    await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default, name === 'agent-loop' ? { agents: [] } : undefined);
+  for (const name of ['session-store', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop'])
+    await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default);
   await ctx.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   await ctx.plugin((await loadRolePackage('llm/token-meter', '@deepseek-ai/dsh-token-meter')).default);
   await installRoleHost(ctx);
@@ -161,11 +163,12 @@ test('Router messages recover and redirect the same official Worker without an e
   const { Context } = await load('@deepseek-ai/cordis');
   const { default: LlmRuntime, LlmAdapter } = await load('@deepseek-ai/dsh-llm');
   const ctx = new Context(), firstRequest = Promise.withResolvers(), release = Promise.withResolvers();
+  await ctx.plugin(SessionDataProvider);
   let warm, runtime;
   t.after(async () => { release.resolve(); await runtime?.stop(); await warm?.dispose(); await ctx.fiber.dispose(); await store.close(); await rm(directory, { recursive: true, force: true }); });
   await ctx.plugin(LlmRuntime);
-  for (const name of ['session', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop'])
-    await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default, name === 'agent-loop' ? { agents: [] } : undefined);
+  for (const name of ['session-store', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop'])
+    await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default);
   await ctx.plugin(await loadRolePackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native'));
   await ctx.plugin((await loadRolePackage('llm/token-meter', '@deepseek-ai/dsh-token-meter')).default);
   await installRoleHost(ctx);

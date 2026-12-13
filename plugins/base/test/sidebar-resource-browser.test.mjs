@@ -43,7 +43,7 @@ test('cross-device sidebar persists scope and renders device states while retain
     const host={layout:{panelInfo:source({activePanelId:null})},sessions:{list:source(sessions),using:id=>unexpectedLocal('rename',id)},workspaces:{list:source(workspaces),delete:id=>unexpectedLocal('deleteProject',id),archiveSession:id=>unexpectedLocal('archive',id),unarchiveSession:id=>unexpectedLocal('unarchive',id)},uiSession:{sessionStatus:source(statuses)},remoteAccess:{source:()=>source(true)},uiWorkspace:{openSession:id=>window.navigationCalls.push({kind:'session',id}),pinSession:id=>unexpectedLocal('pin',id),unpinSession:id=>unexpectedLocal('unpin',id),forkSession:id=>unexpectedLocal('fork',id)}};
     window.scenario=mode=>{sessions.ids=mode==='data'?ids:[];sessions.byId=mode==='data'?Object.fromEntries(ids.map((id,i)=>[id,{id,title:'测试对话 '+i,blank:false,updatedAt:40-i}])):{};workspaces.phase=mode==='loading'?'loading':'ready';workspaces.items=mode==='data'?workspaceItems:[];setFixtureState({projects:[],sessions:[],loaded:mode!=='loading',error:mode==='error'?'连接失败，请重试':''});};
     window.scenario('data');
-    const panels=<nav className="cmd-sidebar-panels">{['工具','定时任务'].map(label=><button type="button" key={label}>{label}</button>)}</nav>;
+    const panels=<nav className="cmd-sidebar-panels">{[['plugins','扩展'],['schedules','定时任务']].map(([id,label])=><button className="fixture_panelRow" type="button" key={id} aria-label={label}><span data-cmd-panel={id}/><span className="fixture_panelTitle">{label}</span></button>)}</nav>;
     const styles=<style>{tokens}{themeBase}{surfaces}{hostCss}</style>;
     const NoViews=()=>null;
     const useFactorySlot=(name,fallback)=>name==='views'?NoViews:fallback;
@@ -67,17 +67,18 @@ test('cross-device sidebar persists scope and renders device states while retain
     if(remote)createRoot(remote).render(<Remote/>);
   ` }, bundle: true, write: false, outdir: join(root, 'artifacts/unused-sidebar-menu'), format: 'iife', jsx: 'automatic',
     alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')),
+      '@deepseek-ai/dsh-api-workspace-controller/default-workspace': join(root, 'deepseek-harness/packages/api/workspace-controller/src/default-workspace.ts'),
       '@deepseek-ai/dsh-util-workspace-path': join(root, 'deepseek-harness/packages/util/workspace-path/src/index.ts') },
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text' },
     plugins: [{ name: 'sidebar-fixture', setup(build) {
       build.onLoad({ filter: /[\\/]plugins[\\/]base[\\/]client[\\/]index\.jsx$/ }, async ({ path }) => {
         // Mount the real sidebar without loading unrelated application entry points.
-        const keep = ['shared/client/ui/index', 'shared/client/ui/tooltip', 'shared/client/ui/confirmation', 'sidebar-state.mjs', 'resource-navigation.jsx', 'resource-navigation-store.mjs', 'resource-state.mjs', 'resource-creation.jsx', 'session-device-picker.jsx', 'device-launcher.jsx', 'device-switch.jsx', "from 'react'", 'icons.json', 'dsh-client-ui-primitives', 'iconsax.jsx', 'modules.mjs', 'session-info.mjs', 'session-status.mjs', 'http-response.mjs'];
+        const keep = ['workbench-sidebar.jsx', 'workbench-destination.mjs', 'workbench-rail-tooltip.jsx', 'shared/client/ui/index', 'shared/client/ui/tooltip', 'shared/client/ui/confirmation', 'segmented-control.jsx', 'sidebar-state.mjs', 'resource-navigation.jsx', 'resource-navigation-store.mjs', 'resource-state.mjs', 'resource-creation.jsx', 'session-device-picker.jsx', 'device-launcher.jsx', 'device-switch.jsx', 'client/brand.jsx', "from 'react'", 'icons.json', 'dsh-client-ui-primitives', 'iconsax.jsx', 'modules.mjs', 'session-info.mjs', 'session-status.mjs', 'http-response.mjs', 'perf-trace.mjs'];
         const source = (await readFile(path, 'utf8')).split('\n').filter(line => !line.startsWith('import ') || keep.some(value => line.includes(value))).join('\n');
-        return { loader: 'jsx', resolveDir: dirname(path), contents: source + '\nconst AssistantSidebarEntry = () => null; export {Projects}; export function setFixtureState(value){update(value);}' };
+        return { loader: 'jsx', resolveDir: dirname(path), contents: source + '\nconst AssistantSidebarEntry = () => null; const PersonalSidebarEntry = () => null; const ASSISTANT_PANEL = "benchgo-assistant"; export {Projects}; export function setFixtureState(value){update(value);}' };
       });
-      build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
+      build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
       build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `
         export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx';
         export {Modal} from './deepseek-harness/packages/client/ui-primitives/src/client/Modal.tsx';
@@ -91,7 +92,7 @@ test('cross-device sidebar persists scope and renders device states while retain
   const screenshots=process.env.BENCHGO_SIDEBAR_SCREENSHOTS||await mkdtemp(join(tmpdir(),'benchgo-sidebar-'));await mkdir(screenshots,{recursive:true});
   try {
     const page=await browser.newPage({viewport:{width:1200,height:850},reducedMotion:'reduce'});page.setDefaultTimeout(6000);
-    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    const errors=[];page.on('pageerror',e=>errors.push(e.stack||e.message));
     const receiver=(await readFile(join(root,'plugins/link/client/resource-navigation.jsx'),'utf8')).split('export function installResourceReceiver')[1];
     let mode='data',scope={mode:'current',deviceIds:[]},saved=0,queries=0,deviceApiCalls=0,selectCalls=0,failSave=false,holdProject=false,releaseProject,holdResources=false,directoryState='held',releaseDirectory;
     const resourceGates=new Set(),resourceQueries=[];
@@ -180,19 +181,28 @@ test('cross-device sidebar persists scope and renders device states while retain
     const refresh=async()=>{const finished=deviceSnapshot();await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await finished;};
     const releaseResources=()=>{holdResources=false;for(const release of resourceGates)release();resourceGates.clear();};
     const waitForHeldBatch=async(expected=4)=>{const end=Date.now()+6000;while(resourceGates.size<expected&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,10));assert(resourceGates.size>=expected&&resourceGates.size<=4,'resource reads keep their bounded worker pool');};
-    await page.getByRole('button',{name:'显示范围',exact:true}).waitFor().catch(error=>{ throw Error(errors.join('\n') || error.message); });assert.equal(queries,0,'current scope never queries other devices');
+    await page.getByRole('button',{name:'显示范围',exact:true}).waitFor().catch(error=>{
+      const line = Number(errors[0]?.match(/<anonymous>:(\d+):/)?.[1]);
+      throw Error(line ? errors[0]+'\n'+script.split('\n').slice(line-3,line+2).join('\n') : errors.join('\n') || error.message);
+    });assert.equal(queries,0,'current scope never queries other devices');
     // Local project ownership does not depend on the optional device directory.
     // In particular, choosing All before that request completes must never
     // remove every project and Recent row from an otherwise healthy workspace.
     await page.getByRole('button',{name:'显示范围',exact:true}).click();await page.getByRole('menuitem',{name:'所有已连接设备',exact:true}).click();
     await page.getByRole('button',{name:'本机项目',exact:true}).waitFor();
-    assert.equal(await page.locator('#cmd-recent-section').getByText('测试对话 0',{exact:true}).isVisible(),true);
+    assert.equal(await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('测试对话 0',{exact:true}).isVisible(),true);
+    const dragSession = row => row.evaluate(element => {
+      const transfer = new DataTransfer();
+      element.dispatchEvent(new DragEvent('dragstart', { dataTransfer: transfer, bubbles: true }));
+      return transfer.getData('application/x-dsh-session');
+    });
+    assert.equal(await dragSession(page.locator('.cmd-sidebar-recent .cmd-session-row').filter({ hasText: '测试对话 0' }).first()), 'session-0');
     await page.screenshot({path:join(screenshots,'device-directory-loading-all.png')});
     directoryState='failed';releaseDirectory();
     await page.getByRole('button',{name:'重新连接设备',exact:true}).waitFor();
     assert.equal(await page.getByText('设备目录暂不可用，请重试',{exact:true}).count(),0,'startup read failures have no inline error paragraph');
     assert.equal(await page.getByRole('button',{name:'本机项目',exact:true}).isVisible(),true);
-    assert.equal(await page.locator('#cmd-recent-section').getByText('测试对话 0',{exact:true}).isVisible(),true);
+    assert.equal(await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('测试对话 0',{exact:true}).isVisible(),true);
     assert.equal(await page.locator('.cmd-resource-group').count(),1,'the local group remains available during device directory failures');
     await page.screenshot({path:join(screenshots,'device-directory-failed-all.png')});
     await page.evaluate(()=>document.body.setAttribute('data-ds-dark-theme',''));await page.setViewportSize({width:500,height:700});
@@ -200,7 +210,7 @@ test('cross-device sidebar persists scope and renders device states while retain
     await page.evaluate(()=>document.body.removeAttribute('data-ds-dark-theme'));await page.setViewportSize({width:1200,height:850});
     holdCapabilities=true;directoryState='ready';await page.clock.runFor(1001);
     await page.getByText('远端项目',{exact:true}).waitFor();await page.getByText('第二设备项目',{exact:true}).waitFor();
-    await page.locator('#cmd-recent-section').getByText('远端最近',{exact:true}).waitFor();
+    await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('远端最近',{exact:true}).waitFor();
     await page.getByRole('button',{name:'对话操作：远端最近',exact:true}).click();
     await page.locator('.cmd-actions-popover').getByText(/正在读取所属设备的会话操作能力/).waitFor();
     assert.equal(await page.getByRole('menuitem',{name:'置顶会话',exact:true}).isDisabled(),true);
@@ -221,7 +231,7 @@ test('cross-device sidebar persists scope and renders device states while retain
     mode='error';await refresh();
     await page.locator('.cmd-resource-connection[data-resource-state=connecting]').first().waitFor();
     assert.equal(await page.getByText('远端项目',{exact:true}).isVisible(),true,'failed remote reads keep previously loaded project summaries');
-    assert.equal(await page.locator('#cmd-recent-section').getByText('远端最近',{exact:true}).isVisible(),true);
+    assert.equal(await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('远端最近',{exact:true}).isVisible(),true);
     assert.equal(await page.getByRole('button',{name:'本机项目',exact:true}).isVisible(),true);
     await page.screenshot({path:join(screenshots,'remote-resource-failed-all.png')});
     assert.equal(await page.getByText('设备资源查询失败，请重试',{exact:true}).count(),0,'resource reconnects have no visible failure paragraph');
@@ -240,15 +250,12 @@ test('cross-device sidebar persists scope and renders device states while retain
     devices.find(device=>device.id==='remote').status='unknown';
     {const reset=deviceSnapshot();await page.evaluate(()=>document.dispatchEvent(new Event('benchgo:devices-changed')));await reset;}
     saved=0;queries=0;
+    const projectHeader=page.locator('.cmd-sidebar-projects > header');
     const assertNavigation=async()=>{
-      const geometry=await page.evaluate(()=>{
-        const row=document.querySelector('.cmd-sidebar-navigation').getBoundingClientRect();
-        const buttons=[...document.querySelectorAll('.cmd-sidebar-navigation button')].map(button=>{const r=button.getBoundingClientRect();return {left:r.left,right:r.right,center:r.y+r.height/2};});
-        return {left:row.left,right:row.right,buttons,inToolbar:!!document.querySelector('.cmd-sidebar-nav .cmd-resource-scope')};
-      });
-      assert.equal(geometry.inToolbar,false);assert.equal(geometry.buttons.length,3);
-      const widths=geometry.buttons.map(button=>button.right-button.left);assert(widths[1]>widths[0]&&widths[0]>widths[2],JSON.stringify(geometry));
-      geometry.buttons.forEach((button,i)=>{assert(button.left>=geometry.left&&button.right<=geometry.right,JSON.stringify(geometry));assert(Math.abs(button.center-geometry.buttons[0].center)<1,JSON.stringify(geometry));if(i)assert(geometry.buttons[i-1].right<=button.left,JSON.stringify(geometry));});
+      const buttons=projectHeader.getByRole('button');
+      assert.deepEqual(await buttons.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')||node.textContent.trim())),['项目','显示范围','添加项目目录']);
+      const boxes=await buttons.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+      assert(boxes.every((box,i)=>Math.abs(box.y+box.height/2-boxes[0].y-boxes[0].height/2)<1 && (!i||boxes[i-1].right<=box.left)),JSON.stringify(boxes));
     };
     for(const width of [240,280,400]){await page.locator('aside').evaluate((node,width)=>node.style.width=width+'px',width);await assertNavigation();}
     await page.locator('aside').evaluate(node=>node.style.width='280px');
@@ -265,12 +272,13 @@ test('cross-device sidebar persists scope and renders device states while retain
     releaseResources();await firstSnapshot;
     await page.locator('.cmd-resource-group-title').filter({hasText:'开发设备'}).locator('small').filter({hasText:'可连接'}).waitFor();
     mode='data';
-    await page.getByText('远端项目',{exact:true}).waitFor();await page.locator('#cmd-recent-section').getByText('远端最近',{exact:true}).waitFor();assert.equal(scope.mode,'all');assert.equal(saved,1);
-    await page.locator('#cmd-recent-section').getByText('第二设备最近',{exact:true}).waitFor();
-    assert.equal(await page.locator('#cmd-project-section').getByText('default-workspace',{exact:true}).count(),0,'default workspaces belong to Recent on every device');
-    assert.equal(await page.locator('#cmd-recent-section .cmd-resource-group-title').count(),0,'Recent has no device grouping or disclosure');
-    const recentTitles=(await page.locator('#cmd-recent-section .cmd-session > span').allTextContents()).filter(title=>title.trim());
+    await page.getByText('远端项目',{exact:true}).waitFor();await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('远端最近',{exact:true}).waitFor();assert.equal(scope.mode,'all');assert.equal(saved,1);
+    await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('第二设备最近',{exact:true}).waitFor();
+    assert.equal(await page.locator('.cmd-sidebar-projects .cmd-sidebar-section-body').getByText('default-workspace',{exact:true}).count(),0,'default workspaces belong to Recent on every device');
+    assert.equal(await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body .cmd-resource-group-title').count(),0,'Recent has no device grouping or disclosure');
+    const recentTitles=(await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body .cmd-session > span').allTextContents()).filter(title=>title.trim());
     assert.deepEqual(recentTitles.slice(0,3),['远端最近','测试对话 0','测试对话 1']);
+    assert.equal(await dragSession(page.locator('.cmd-sidebar-recent .cmd-session-row').filter({ hasText: '远端最近' }).first()), '');
     assert(recentTitles.indexOf('第二设备最近')>recentTitles.indexOf('测试对话 4')&&recentTitles.indexOf('第二设备最近')<recentTitles.indexOf('测试对话 5'),'devices share one activity order');
     assert.equal(recentTitles.length,42,'opaque matching session ids remain separate across devices');
     await page.screenshot({path:join(screenshots,'light-data.png')});
@@ -284,7 +292,7 @@ test('cross-device sidebar persists scope and renders device states while retain
     await localContent.waitFor({state:'hidden'});
     assert.equal(await remoteGroup.getAttribute('aria-expanded'),'true');
     assert.equal(await page.getByRole('button',{name:'远端项目',exact:true}).isVisible(),true);
-    assert.equal(await page.locator('#cmd-recent-section .cmd-session').count(),recentTitles.length);
+    assert.equal(await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body .cmd-session').count(),recentTitles.length);
     await remoteGroup.click();
     assert.equal(await remoteGroup.getAttribute('aria-expanded'),'false');
     await localGroup.press('Space');
@@ -355,7 +363,7 @@ test('cross-device sidebar persists scope and renders device states while retain
     await page.getByRole('button',{name:'保存',exact:true}).click();
     await page.getByRole('dialog',{name:'重命名会话',exact:true}).waitFor({state:'detached'});
     await remoteRow('远端改名').waitFor();
-    assert.equal(await page.locator('#cmd-recent-section').getByText('测试对话 2',{exact:true}).count(),1,'renaming remote session-2 never changes the local session with that id');
+    assert.equal(await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('测试对话 2',{exact:true}).count(),1,'renaming remote session-2 never changes the local session with that id');
     failSessionAction=true;
     await remoteRow('远端改名').getByRole('button',{name:'归档对话',exact:true}).click();
     await page.getByRole('alert').filter({hasText:'所属设备操作失败，请重试'}).waitFor();
@@ -386,7 +394,7 @@ test('cross-device sidebar persists scope and renders device states while retain
     assert(sessionActions.every(row=>row.deviceId==='remote'&&row.expectedHostId==='target-host'&&row.expectedAuthorizationId==='target-pair'&&row.native===false&&row.id.startsWith('session-')&&/^sa:\d+:[\w-]+$/.test(row.requestId)),'each write binds the displayed host, pairing and opaque session to its request identity');
     assert.equal(new Set(sessionActions.map(row=>row.requestId)).size,sessionActions.length);
     assert.deepEqual(await page.evaluate(()=>window.localMutationCalls),[]);
-    assert.equal(await page.locator('#cmd-recent-section').getByText('测试对话 3',{exact:true}).count(),1);
+    assert.equal(await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('测试对话 3',{exact:true}).count(),1);
     mutations.clear();await refresh();await remoteRow('项目对话 2').waitFor();await remoteRow('项目对话 3').waitFor();
     await remoteProject.getByRole('button',{name:'加载更多对话',exact:true}).click();
     await page.waitForFunction(()=>[...document.querySelectorAll('.cmd-resource-group')].find(node=>node.querySelector('.cmd-resource-group-title')?.textContent.includes('开发设备'))?.querySelectorAll('.cmd-session').length===35);
@@ -441,7 +449,7 @@ test('cross-device sidebar persists scope and renders device states while retain
     assert.equal(await localBottom.isVisible(), true);
     assert.equal(await localPanel.isVisible(), true);
     assert.equal(await bottomHeight(), '220px');
-    const openRemote=async()=>{await page.locator('#cmd-recent-section').getByText('远端最近',{exact:true}).click();await page.locator('.cmd-resource-stage iframe').waitFor();await page.waitForFunction(()=>document.querySelector('.cmd-resource-stage-status')?.hidden);};
+    const openRemote=async()=>{await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('远端最近',{exact:true}).click();await page.locator('.cmd-resource-stage iframe').waitFor();await page.waitForFunction(()=>document.querySelector('.cmd-resource-stage-status')?.hidden);};
     const assertLocalRestored=async()=>{await page.locator('.cmd-resource-stage').waitFor({state:'detached'});assert.equal(await page.getByLabel('本机草稿',{exact:true}).inputValue(),'未发送的本机草稿');assert.equal(await page.getByLabel('本机草稿',{exact:true}).isEditable(),true);};
     await openRemote();
     assert.equal(await localBottom.isVisible(), false);
@@ -449,7 +457,7 @@ test('cross-device sidebar persists scope and renders device states while retain
     assert.equal(await bottomHeight(), '0px');
     assert.equal(await page.frameLocator('.cmd-resource-stage iframe').locator('body').innerText(),'目标设备工作台');assert.deepEqual(await page.frameLocator('.cmd-resource-stage iframe').locator('body').evaluate(()=>window.calls),[{kind:'official',id:'session-0'}]);assert.equal(await page.locator('.cmd-sidebar-content').isVisible(),true);
     assert.equal(await page.locator('.cmd-resource-stage header').count(),0);
-    await page.locator('#cmd-recent-section .cmd-session').filter({hasText:'测试对话 0'}).click();await assertLocalRestored();
+    await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body .cmd-session').filter({hasText:'测试对话 0'}).click();await assertLocalRestored();
     assert.equal(await localBottom.isVisible(), true);
     assert.equal(await localBottom.getAttribute('aria-pressed'), 'true');
     assert.equal(await localPanel.isVisible(), true);
@@ -478,15 +486,15 @@ test('cross-device sidebar persists scope and renders device states while retain
     for(const expanded of [false,true]){await folder.click();assert.equal(await folder.getAttribute('aria-expanded'),String(expanded));await assertRemoteRetained('active remote project disclosure');}
     const deviceGroup=page.locator('.cmd-resource-group-title').filter({hasText:'开发设备'});
     for(const expanded of [false,true]){await deviceGroup.click();assert.equal(await deviceGroup.getAttribute('aria-expanded'),String(expanded));await assertRemoteRetained('active device disclosure');}
-    for(const id of ['cmd-project-section','cmd-recent-section'])for(let i=0;i<2;i++){await page.locator('[aria-controls="'+id+'"]').click();await assertRemoteRetained('sidebar section disclosure');}
-    await page.getByRole('button',{name:'搜索对话',exact:true}).click();await page.getByRole('textbox',{name:'搜索对话内容',exact:true}).fill('没有匹配的会话');
+    for(const name of ['项目','最近'])for(let i=0;i<2;i++){await page.getByRole('button',{name,exact:true}).click();await assertRemoteRetained('sidebar section disclosure');}
+    await page.getByRole('textbox',{name:'搜索 BOT、项目和对话',exact:true}).fill('没有匹配的会话');
     assert.equal(await page.locator('.cmd-session').count(),0);await assertRemoteRetained('search hides active row');
-    await page.getByRole('button',{name:'关闭搜索',exact:true}).click();
+    await page.getByRole('button',{name:'清除搜索',exact:true}).click();
     for(const name of ['当前设备（工作台主机）','所有已连接设备']){await page.getByRole('button',{name:'显示范围',exact:true}).click();await page.getByRole('menuitem',{name,exact:true}).click();await assertRemoteRetained('resource scope hides active device');}
     await page.getByText('远端项目',{exact:true}).waitFor();
     await openRemote();await page.getByRole('button',{name:'在 本机项目 新聊天',exact:true}).click();await assertLocalRestored();
     assert.deepEqual(await page.evaluate(()=>window.navigationCalls.at(-1)),{kind:'new',id:'local-project'});
-    await openRemote();await page.getByRole('button',{name:'工具',exact:true}).click();await assertLocalRestored();
+    await openRemote();await page.getByRole('button',{name:'扩展',exact:true}).click();await assertLocalRestored();
     for(const name of ['最近新聊天','创建新聊天']){
       await openRemote();await page.getByRole('button',{name,exact:true}).click();
       await assertLocalRestored();
@@ -553,7 +561,7 @@ test('cross-device sidebar persists scope and renders device states while retain
     await remoteComposer.getByRole('button',{name:'选择设备',exact:true}).waitFor({state:'detached'});
     const targetFrame=page.frames().find(frame=>new URL(frame.url()).searchParams.get('device')==='second');
     assert.deepEqual(await targetFrame.evaluate(()=>window.calls),[{kind:'new',id:undefined},{kind:'send',text:'首条消息'}]);
-    await page.getByRole('button',{name:'创建新聊天',exact:true}).click();await assertLocalRestored();
+    await page.getByRole('button',{name:'最近新聊天',exact:true}).click();await assertLocalRestored();
     // Idle/background navigation reads must not own the live remote document.
     await openRemote();assertRemoteRetained=await captureRemote();
     // The next scheduled refresh keeps the sidebar stable while requests are in flight.
@@ -585,13 +593,13 @@ test('cross-device sidebar persists scope and renders device states while retain
     mode='data';holdResources=false;
     await page.evaluate(()=>{window.sidebarHidden=false;});await refresh();
     releaseResources();await page.evaluate(()=>Promise.resolve());
-    await page.locator('#cmd-recent-section').getByText('远端最近',{exact:true}).waitFor();
+    await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('远端最近',{exact:true}).waitFor();
     assert.equal(await page.locator('.cmd-resource-connection').count(),0,'cancelled late errors cannot replace the successful visible refresh');
     await assertRemoteRetained('returning from background');
 
     // Loaded coverage reaches the real hook and is refreshed in one bounded request.
     recentCount=95;await refresh();
-    const recent=page.locator('#cmd-recent-section');
+    const recent=page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body');
     await recent.getByText('远端最近 29',{exact:true}).waitFor();
     for(const last of [59,89]){
       await recent.getByRole('button',{name:'加载更多 · 开发设备',exact:true}).click();
@@ -627,7 +635,7 @@ test('cross-device sidebar persists scope and renders device states while retain
       await refresh();
       if(state==='empty')await page.getByText('暂无最近对话',{exact:true}).waitFor();
       else if(state==='error'||state==='offline')await page.locator('.cmd-resource-connection[data-resource-state=connecting]').first().waitFor();
-      else await page.locator('#cmd-recent-section').getByText('远端最近',{exact:true}).waitFor();
+      else await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('远端最近',{exact:true}).waitFor();
       await assertRemoteRetained('resource list '+state);
       for(const theme of ['light','dark']){
         await page.evaluate(dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),theme==='dark');
@@ -639,7 +647,7 @@ test('cross-device sidebar persists scope and renders device states while retain
     mode='revoked';await refresh();
     await assertLocalRestored();
     await page.getByRole('button',{name:'开发设备 · 授权失效，请在设备中心重新核验',exact:true}).first().waitFor();
-    assert.equal(await page.locator('#cmd-recent-section').getByText('远端最近',{exact:true}).count(),0);
+    assert.equal(await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('远端最近',{exact:true}).count(),0);
     assert.equal(await page.getByText('远端项目',{exact:true}).count(),0);
     assert.equal(await page.getByText('第二设备项目',{exact:true}).isVisible(),true);
     const rejectedQueries=resourceQueries.length;await page.clock.runFor(5001);
@@ -648,7 +656,7 @@ test('cross-device sidebar persists scope and renders device states while retain
     mode='data';devices.find(device=>device.id==='remote').authorizationId='renewed-pair';
     await page.evaluate(()=>document.dispatchEvent(new Event('benchgo:devices-changed')));
     await page.getByText('远端项目',{exact:true}).waitFor();
-    await page.locator('#cmd-recent-section').getByText('远端最近',{exact:true}).waitFor();
+    await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('远端最近',{exact:true}).waitFor();
 
     // The existing local confirmation now controls a target-bound project removal.
     const deleteRemote=page.getByRole('button',{name:'删除 开发设备 的项目 远端项目',exact:true});
@@ -703,7 +711,7 @@ test('cross-device sidebar persists scope and renders device states while retain
     await localGroup.waitFor({state:'detached'});assert.equal(await page.getByRole('button',{name:'本机项目',exact:true}).isVisible(),true);
     await page.getByRole('button',{name:'显示范围',exact:true}).click();await page.getByRole('menuitem',{name:'指定设备',exact:true}).click();
     await page.getByLabel('当前主机',{exact:false}).uncheck();await page.keyboard.press('Escape');assert.deepEqual(scope.deviceIds,['remote']);
-    await page.reload();await page.addScriptTag({content:bundle.outputFiles.find(f=>f.path.endsWith('.js')).text});await page.locator('#cmd-recent-section').getByText('远端最近',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'对话操作：测试对话 0',exact:true}).count(),0,'selected scope restores without showing local resources');
+    await page.reload();await page.addScriptTag({content:bundle.outputFiles.find(f=>f.path.endsWith('.js')).text});await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('远端最近',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'对话操作：测试对话 0',exact:true}).count(),0,'selected scope restores without showing local resources');
     failSave=true;await page.getByRole('button',{name:'显示范围',exact:true}).click();await page.getByRole('menuitem',{name:'当前设备（工作台主机）',exact:true}).click();await page.locator('.cmd-resource-save-error').waitFor();assert.equal(scope.mode,'selected');failSave=false;await page.getByRole('button',{name:'重试保存',exact:true}).click();await page.locator('.cmd-resource-save-error').waitFor({state:'detached'});assert.equal(scope.mode,'current');
     // A sidebar first mounted in a hidden tab still discovers and reconnects when shown.
     scope={mode:'all',deviceIds:[]};await page.reload();deviceApiCalls=0;
@@ -711,11 +719,11 @@ test('cross-device sidebar persists scope and renders device states while retain
     await page.addScriptTag({content:bundle.outputFiles.find(f=>f.path.endsWith('.js')).text});
     await page.getByRole('button',{name:'显示范围',exact:true}).waitFor();assert.equal(deviceApiCalls,0);
     await page.evaluate(()=>{window.sidebarHidden=false;document.dispatchEvent(new Event('visibilitychange'));});
-    await page.locator('#cmd-recent-section').getByText('远端最近',{exact:true}).waitFor();
+    await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('远端最近',{exact:true}).waitFor();
     activeArchive=true;
     const archiveStart=sessionActions.length;
     await page.setViewportSize({width:1200,height:850});
-    const archiveRow=page.locator('#cmd-recent-section .cmd-session-row').filter({hasText:'远端最近'});
+    const archiveRow=page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body .cmd-session-row').filter({hasText:'远端最近'});
     const archiveButton=archiveRow.getByRole('button',{name:'归档对话',exact:true});
     await archiveButton.click();
     const archiveDialog=page.getByRole('dialog',{name:'停止并归档？',exact:true});
@@ -741,7 +749,33 @@ test('cross-device sidebar persists scope and renders device states while retain
     await refresh();
     await archiveButton.waitFor();
     await page.evaluate(()=>window.enableAssistant());
-    await page.waitForFunction(()=>!document.querySelector('#cmd-recent-section .cmd-session-row:has(.cmd-resource-device-badge) button[aria-label="归档对话"]')?.disabled);
+    const workbenchTab=page.getByRole('tab',{name:'工作台 · Work',exact:true}), collaborationTab=page.getByRole('tab',{name:'协作 · Super',exact:true});
+    const search=await page.getByRole('textbox',{name:'搜索 BOT、项目和对话',exact:true}).boundingBox(), work=await workbenchTab.boundingBox();
+    assert(work.y+work.height<=search.y && search.width>0);
+    const workbenchScroll=page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body');
+    const scrollBefore=await workbenchScroll.evaluate(node=>{node.scrollTop=120;return node.scrollTop;});
+    assert(scrollBefore>0);
+    const draftBefore=await page.getByLabel('本机草稿').inputValue();
+    await workbenchTab.press('ArrowRight');
+    await page.getByRole('tabpanel',{name:'协作 · Super',exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'定时任务',exact:true}).count(),1);
+    assert.equal(await page.getByRole('button',{name:'扩展',exact:true}).count(),1);
+    assert.equal(await page.getByRole('button',{name:'新建 BOT',exact:true}).count(),1);
+    await page.getByRole('textbox',{name:'搜索 BOT 名称'}).click();
+    await page.getByRole('textbox',{name:'搜索 BOT 名称'}).fill('BOT');
+    await page.getByRole('textbox',{name:'搜索 BOT 名称'}).press('Escape');
+    assert(await page.getByRole('textbox',{name:'搜索 BOT 名称'}).evaluate(node=>node===document.activeElement && !node.value));
+    await collaborationTab.focus();
+    assert.equal(await collaborationTab.getAttribute('aria-selected'),'true');
+    assert.equal(await collaborationTab.evaluate(node=>node===document.activeElement),true);
+    assert.equal(await page.getByLabel('本机草稿').inputValue(),draftBefore);
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await collaborationTab.press('Home');
+    await page.getByRole('tabpanel',{name:'工作台 · Work',exact:true}).waitFor();
+    assert.equal(await workbenchScroll.evaluate(node=>node.scrollTop),scrollBefore);
+    assert.equal(await page.locator('#cmd-sidebar-workbench').evaluate(node=>getComputedStyle(node).transitionDuration),'0s');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.waitForFunction(()=>!document.querySelector('.cmd-sidebar-recent .cmd-sidebar-section-body .cmd-session-row:has(.cmd-resource-device-badge) button[aria-label="归档对话"]')?.disabled);
     worker.active=false;
     const workerDialog=page.getByRole('dialog',{name:'归档？',exact:true});
     const skipPrompt=workerDialog.getByRole('switch',{name:'不再提示',exact:true});
@@ -792,7 +826,7 @@ test('cross-device sidebar persists scope and renders device states while retain
     await page.getByRole('button',{name:'本机项目',exact:false}).first().click();
     await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
     assert.equal(deviceApiCalls,0,'paired workbench never requests owner device APIs');
-    assert.equal(await page.locator('#cmd-recent-section').getByText('测试对话 0',{exact:true}).count(),1);
+    assert.equal(await page.locator('.cmd-sidebar-recent .cmd-sidebar-section-body').getByText('测试对话 0',{exact:true}).count(),1);
     await page.screenshot({path:join(screenshots,'remote-authorized-workbench.png')});
     assert.deepEqual(errors,[]);
   }finally{await browser.close();if(!process.env.BENCHGO_SIDEBAR_SCREENSHOTS)await rm(screenshots,{recursive:true,force:true});}

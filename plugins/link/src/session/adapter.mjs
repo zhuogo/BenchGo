@@ -113,7 +113,7 @@ export function createSessionAdapter(ctx, { deletedIds = async () => [] } = {}) 
     catch (error) { throw record.error ?? error; }
   };
   const catalog = async record => {
-    const result = await invoke(record, 'session', 'modelCatalog', {});
+    const result = await invoke(record, 'models', 'catalog', {});
     return result.groups.flatMap(group => group.models.map(model => ({ provider: group.id, model: model.id, label: `${group.name} · ${model.name}` })));
   };
   const rows = async (record, availableProjects = projects()) => {
@@ -238,6 +238,9 @@ export function createSessionAdapter(ctx, { deletedIds = async () => [] } = {}) 
     if (action === 'send') return invoke(record, 'session', 'prompt', { request: { sessionId: input.id, requestId: string(input.requestId, 'request id'), mode: 'queue', content: [{ type: 'text', text: string(input.text, 'text', 20_000) }] } });
     if (action === 'cancel') return invoke(record, 'session', 'cancel', { request: { sessionId: input.id } });
     if (action === 'respond') { await waitForEvents(record); return respond(record, input); }
+    return readHistory(record, input);
+  };
+  const readHistory = async (record, input, readOnly = false) => {
     const opening = await snapshot(record, input.id);
     let page = opening;
     if (input.before !== undefined) {
@@ -252,11 +255,13 @@ export function createSessionAdapter(ctx, { deletedIds = async () => [] } = {}) 
     });
     const attempt = opening.assistantStream?.activeAttempt;
     if (input.before === undefined && attempt) { const text = liveText(attempt.stream); if (text) messages.push({ id: `live:${attempt.attemptId}`, role: 'assistant', text }); }
+    const session = (await rows(record)).find(row => row.id === input.id);
+    const history = { messages, running: Boolean(attempt || session?.running), hasMore: page.hasMore, cursor: page.records[0]?.event.seq ?? 0 };
+    if (readOnly) return history;
     const interactions = pendingView(record, input.id);
     const continued = opening.projections?.values?.userQuestions?.active ?? [];
     for (const question of continued.filter(question => question.state === 'continued')) interactions.push({ id: `continued:${question.callId}`, kind: 'question', title: '需要你的回答', questions: question.questions });
-    const session = (await rows(record)).find(row => row.id === input.id);
-    return { messages, interactions, running: Boolean(attempt || session?.running), hasMore: page.hasMore, cursor: page.records[0]?.event.seq ?? 0 };
+    return { ...history, interactions };
   };
   const withPeer = async (device, operation) => {
     const record = await getPeer(device);
@@ -265,6 +270,12 @@ export function createSessionAdapter(ctx, { deletedIds = async () => [] } = {}) 
     finally { record.active--; if (peers.get(record.id) === record) touch(record); }
   };
   const dispatch = (input, device) => withPeer(device, record => handle(record, input, device));
+  const executionHistory = async input => {
+    const peer = ctx.connection.createPeer({ principal: { kind: 'owner' }, interactions: 'none' });
+    const abort = new AbortController();
+    try { return await readHistory({ peer, abort, pending: new Map() }, input, true); }
+    finally { abort.abort(); await peer.dispose(); }
+  };
   const list = (device, availableProjects) => withPeer(device, record => rows(record, availableProjects));
   const managementOperations = () => {
     const workspace = ctx.get?.('workspaceController'), session = ctx.get?.('sessionController');
@@ -326,7 +337,7 @@ export function createSessionAdapter(ctx, { deletedIds = async () => [] } = {}) 
     for (const owner of owners) { await guard(); guard.authorize(); await ctx.get('commander').remove(owner.id); }
     return { deleted: true };
   });
-  return { dispatch, list, managementOperations, managementScope, manage, revoke: drop, close: async () => { await Promise.all([...peers.keys()].map(drop)); creates.clear(); } };
+  return { dispatch, executionHistory, list, managementOperations, managementScope, manage, revoke: drop, close: async () => { await Promise.all([...peers.keys()].map(drop)); creates.clear(); } };
 }
 
 export function validateAnswer(answer, questions) {

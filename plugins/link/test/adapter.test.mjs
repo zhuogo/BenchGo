@@ -28,7 +28,7 @@ function fixture() {
       async invoke(call) {
         calls.push(call);
         if (call.method === 'list') return { items: [{ sessionId: 'session', projections: { values: { title: 'Session' } }, running: true }, { sessionId: 'private', running: false }] };
-        if (call.method === 'modelCatalog') return { groups: [{ id: 'provider', name: 'Provider', models: [{ id: 'model', name: 'Model' }] }] };
+        if (call.method === 'catalog') return { groups: [{ id: 'provider', name: 'Provider', models: [{ id: 'model', name: 'Model' }] }] };
         if (call.method === 'create') { project.sessionIds.push(call.args.request.sessionId); return { sessionId: call.args.request.sessionId }; }
         if (call.method === 'page') return { records: opening.records.slice(0, 1), hasMore: false };
         if (call.namespace === 'userQuestions' && call.method === 'answer') return true;
@@ -76,7 +76,7 @@ test('internal session summaries skip model catalog and accept a request-local p
   f.ctx.workspaceRegistry.list = () => { throw new Error('Snapshot must be reused'); };
   const invoke = f.ctx.typertGateway.invoke;
   f.ctx.typertGateway.invoke = call => {
-    if (call.method === 'modelCatalog') throw new Error('Catalog unavailable');
+    if (call.method === 'catalog') throw new Error('Catalog unavailable');
     return invoke(call);
   };
   assert.deepEqual(await f.adapter.list(f.device, [f.project]), expected);

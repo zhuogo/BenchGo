@@ -16,9 +16,12 @@ function loadHarness(ctx, directory) {
   ctx.provide('benchgoTooling', {
     installer: fixtureInstaller,
     routeService: fixtureRouteService,
-    pickerCatalog: { async models(tool) {
-      return tool === 'codex' ? [{ provider: 'commander-codex', id: encodeRouteModelId('test-api', 'test/model'), name: 'API Test', inputModalities: ['text'] }] : [];
-    } },
+    pickerCatalog: {
+      async models(tool) {
+        return tool === 'codex' ? [{ provider: 'commander-codex', id: encodeRouteModelId('test-api', 'test/model'), name: 'API Test', inputModalities: ['text'] }] : [];
+      },
+      async model(tool, id) { return (await this.models(tool)).find(row => row.id === id); },
+    },
   });
   return ctx.plugin(plugin);
 }

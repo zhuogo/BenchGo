@@ -45,7 +45,7 @@ export function createAssessmentRunner({ database, llm, readPolicy, authorize, r
       if (externalReference) context.externalReference = externalReference;
       return { candidateId: row.id, trigger: { id: row.triggerId, threadId, ...target }, context, gate: row.gate, tasks };
     })), signal);
-    const assistantContext = readAssistantContext ? await abortable(readAssistantContext(), signal) : undefined;
+    const assistantContext = readAssistantContext ? await abortable(readAssistantContext(threadId), signal) : undefined;
     // The device center is routing context only; an unreadable directory never blocks local work.
     const devices = readDevices ? await abortable(Promise.resolve().then(() => readDevices(signal)).catch(() => []), signal) : [];
     const decisions = await abortable(assess({ llm, model: policy.model, models: policy.models, routingConfig: policy.routingConfig, rules: policy.rules, projects: policy.projects, devices, candidates: cards, signal, assistantContext, readSource: createAssessmentSourceReader({ database, candidates: cards }) }), signal);

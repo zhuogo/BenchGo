@@ -23,6 +23,26 @@ function omitRegion(source, suffix) {
   return lines.join('\n');
 }
 
+function replaceBetween(source, start, end, replacement = '') {
+  const left = source.indexOf(start), right = source.indexOf(end, left + start.length);
+  if (left < 0 || right < 0 || source.indexOf(start, left + start.length) >= 0) throw new Error('Workbench dependency section changed; review the built-in adapter');
+  return source.slice(0, left) + replacement + source.slice(right);
+}
+
+function removeBottomWorkbench(source) {
+  let result = omitRegion(omitRegion(source, 'src/client/sidebar/bottom-toggle.tsx'), 'src/client/sidebar/dock-fallback.tsx');
+  result = replaceReviewed(result, '\t\t\tctx.effect(() => registerBottomToggle(ctx, sidebarStore), "dsh-better-sidebar: bottom-workbench toggle");', '');
+  result = replaceReviewed(result, 'const bottomOpen = record.bottomOpen === true;', 'const bottomOpen = false;');
+  result = replaceReviewed(result, 'surface !== void 0 && seed.target !== "bottom" && descriptor.bottomOnly !== true', 'surface !== void 0 && descriptor.bottomOnly !== true');
+  // The right sidebar is the only tab destination. Keep the session feeds and
+  // editor unload guard, while removing the dock and its layout effects.
+  result = replaceBetween(result, '\t\t\t\tconst activeSessionId = store.getSnapshot().sessionId;\n\t\t\t\tconst targetsInactiveSession =', '\n\t\t\t};\n\t\t\t/**\n\t\t\t* Apply a store mutation in the session it names.');
+  result = replaceBetween(result, '\t\t\tconst cwd = useSessionRoot(ctx, sessionId, { visible: state?.bottomOpen === true });', '\t\t//#region src/client/native/tab-adapter.tsx',
+    '\t\t\tuseHostFeeds({ ctx, store, sessionList, sessionId });\n\t\t\treturn null;\n\t\t}\n\t\t//#endregion\n');
+  result = replaceBetween(result, '\t\t\t\t{\n\t\t\t\t\tid: "terminal-bottom",', '\t\t\t\t{\n\t\t\t\t\tid: "diff",');
+  return result;
+}
+
 function omitTabSettings(source) {
   const start = source.indexOf('//#region src/client/builtins/tabs.tsx'), end = source.indexOf('//#endregion', start);
   if (start < 0 || end < 0) throw new Error('Workbench tab descriptors changed');
@@ -52,7 +72,7 @@ function builtinSidebar(source) {
   for (const region of ['SideCardSection.module.css.mjs', 'src/client/open-with-settings.tsx', 'src/client/plugins-shared.ts', 'src/client/plugins-tabs.ts', 'src/client/plugins-viewers.ts', 'src/client/add-plugin-modal.tsx', 'src/client/SideCardSection.tsx']) result = omitRegion(result, region);
   // The retired catalog's copy is no longer shipped in either locale.
   result = result.replace(/^\s*(?:plugin[A-Z]\w*|addPlugins\w*): "(?:\\.|[^"\\])*",?\r?\n/gm, '');
-  result = projectFileTree(result);
+  result = projectFileTree(removeBottomWorkbench(result));
   return result.replaceAll('[dsh-better-sidebar]', '[BenchGo 工作台]').replaceAll('dsh-better-sidebar: ', 'BenchGo workbench: ');
 }
 

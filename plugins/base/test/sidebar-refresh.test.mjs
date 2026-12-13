@@ -72,6 +72,8 @@ test('project registration closes the dialog while session initialization and si
   let error = '';
   const selected = runInNewContext('((project, device) => {' + body + '\n})', {
     navigation: { activeId: 'host', refreshProjects: device => effects.push(['refresh', device.id]) },
+    changeSearch: query => assert.equal(query, ''),
+    setSections: apply => assert.equal(apply({}).projects, true),
     setAddingProject: value => effects.push(['dialog', value]),
     newLocalSession: (id, propagate) => { effects.push(['session', id, propagate]); return session.promise; },
     refresh: () => { effects.push(['state']); return sidebar.promise; },

@@ -9,7 +9,7 @@ import { UIIcon } from './iconsax.jsx';
 
 function useProjectBridge(device, projectPicker = false) {
   const frame = useRef(null), [url, setUrl] = useState('');
-  const identity = JSON.stringify([device.id, device.hostId, device.authorizationId]);
+  const identity = JSON.stringify([device.id, device.hostId, device.authorizationId, device.groupMember]);
   const bridge = useMemo(() => createProjectBridge({ deviceId: device.id, expectedDevice: device, projectPicker, onEntry: setUrl, getFrame: () => frame.current }), [identity, projectPicker]);
   useEffect(() => () => bridge.dispose(), [bridge]);
   return { frame, url, bridge };

@@ -49,13 +49,13 @@ async function settingsFixture() {
           if (name === 'settings.header') return t('title');
           if (name === 'settings.close') return t('close');
           if (name === 'settings.trigger') return t('trigger');
-          if (name === 'settings.general.item') return <DeveloperToolsRow useDeveloperTools={select => select(false)} setEnabled={async () => {}} t={t}/>;
-          if (name === 'settings.section' && filter.only === 'general') return <GeneralSection renderSlot={renderSlot}/>;
+          if (name === 'settings.general.group') return <DeveloperToolsRow useDeveloperTools={select => select(false)} setEnabled={async () => {}} t={t}/>;
+          if (name === 'settings.section' && filter.only === 'general') return <GeneralSection t={t} useGroups={select=>select([{id:'display',label:t('general.nav')}])} renderSlot={renderSlot}/>;
           if (name === 'settings.section' && filter.only === 'harness-tools') return <ToolSettingsSection ctx={ctx}/>;
           return filter?.fallback ?? null;
         };
         const renderFactorySlot = (name, {id}) => name === 'settings.section.view' ? renderSlot('settings.section', {}, {only:id}) : null;
-        return <><style>{hostCss}{mobileCss}</style><main><h1>BenchGo</h1><SettingsRoot wide
+        return <><style>{hostCss}{mobileCss}</style><main><h1>BenchGo</h1><div data-plus-center="" style={{height:'90vh'}}/><SettingsRoot wide useDocumentPortal={()=>React.Fragment}
           renderSlot={renderSlot} renderFactorySlot={renderFactorySlot} t={t} reconnect={() => {}}
           useStore={read => read({open, activeId})} actions={actions} useSections={read => read(rows)}
           useConnectionState={read => read('connected')} useOnboardingSteps={read => read([])}
@@ -71,6 +71,7 @@ async function settingsFixture() {
       react: dirname(require.resolve('react/package.json')),
       'react-dom': dirname(require.resolve('react-dom/package.json')),
       '@deepseek-ai/dsh-client-ui-primitives': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
+      '@deepseek-ai/dsh-client-ui-primitives/client': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts'),
     },
     plugins: [{
       name: 'official-inline-theme',
@@ -150,7 +151,7 @@ test('Harness settings render four states without per-tool model controls', { sk
       }
     });
 
-    const settingsDialog = page.locator('[data-shortcut-modal="settings"]');
+    const settingsDialog = page.locator('[data-plus-center] > .cmd-settings-page');
     const openSettings = async () => {
       await page.goto('http://localhost/');
       await page.getByRole('button', { name: '设置', exact: true }).click();
@@ -159,7 +160,7 @@ test('Harness settings render four states without per-tool model controls', { sk
       const generalBounds = await settingsDialog.boundingBox();
       await nav.getByRole('button', { name: 'Harness 工具' }).click();
       await page.locator('.cmd-tool-settings').waitFor();
-      assert.deepEqual(await settingsDialog.boundingBox(), generalBounds, 'switching sections keeps the settings dialog in place');
+      assert.deepEqual(await settingsDialog.boundingBox(), generalBounds, 'switching sections keeps the settings page in place');
     };
     const shot = async name => {
       if (screenshots) await page.screenshot({ path: join(screenshots, name + '.png'), animations: 'disabled' });
@@ -204,7 +205,7 @@ test('Harness settings render four states without per-tool model controls', { sk
     assert.equal(await settingsSection.getByRole('button', { name: '工具选项', exact: true }).count(), 0);
     assert.equal(await settingsSection.locator('[data-config-field]').count(), 0);
     await columns(3);
-    assert.equal((await settingsDialog.boundingBox()).width, 1040, 'wide screens use the shared desktop dialog width');
+    assert.equal((await settingsDialog.boundingBox()).width, (await page.locator('[data-plus-center]').boundingBox()).width, 'the page fills the workbench center');
     await card('Grok Build').getByText('当前安装缺少会话权限').waitFor();
     await shot('desktop-3-columns-light');
     await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''));
@@ -213,7 +214,7 @@ test('Harness settings render four states without per-tool model controls', { sk
     await shot('desktop-3-columns-dark');
     await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'));
 
-    for (const [width, count, name] of [[820, 2, 'desktop-2-columns-light'], [390, 1, 'narrow-1-column-light']]) {
+    for (const [width, count, name] of [[900, 2, 'desktop-2-columns-light'], [390, 1, 'narrow-1-column-light']]) {
       await page.setViewportSize({ width, height: 850 });
       await columns(count);
       await shot(name);

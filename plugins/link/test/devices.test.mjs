@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:https';
 import { once } from 'node:events';
+import { pathToFileURL } from 'node:url';
 import { openDeviceRegistry, normalizeTarget } from '../src/devices/registry.mjs';
 import { loadIdentity } from '../src/transport/tls.mjs';
 import { createDeviceProxy } from '../src/devices/proxy.mjs';
@@ -117,7 +118,7 @@ test('group removal clears local SSH credentials and allows re-adding with the s
     assert.throws(() => restored.get('fresh'), /设备不存在/);
   }
 });
-test('the device center opens an SSH-registered workbench despite its unavailable group relay', async t => {
+test('group resources use the SSH registration while device selection stays in the current workbench', async t => {
   const directory = await temp(t), identity = await loadIdentity(directory);
   const hostId = 'sha256:' + identity.pin;
   const localId = 'sha256:' + Buffer.alloc(32, 2).toString('base64');
@@ -125,13 +126,15 @@ test('the device center opens an SSH-registered workbench despite its unavailabl
   relay.listen(0, '127.0.0.1');
   await once(relay, 'listening');
   t.after(() => relay.close());
-  const members = [{ id: hostId, name: '服务器', routes: [{ kind: 'relay', url: 'https://127.0.0.1:' + relay.address().port, relayTarget: hostId }] }];
-  const group = { localId, enabled: () => true, members: () => members, token: () => 'group-token' };
+  const members = [{ id: hostId, name: '服务器', generation: 'current', routes: [{ kind: 'relay', url: 'https://127.0.0.1:' + relay.address().port, relayTarget: hostId }] }];
+  const group = { localId, enabled: () => true, members: () => members, member: id => members.find(row => row.id === id), snapshot: () => ({ id: 'group' }), token: () => 'group-token' };
+  let resourceCalls = 0;
   const server = createServer({ key: identity.key, cert: identity.cert }, (req, res) => {
     assert.equal(req.headers.authorization, 'Bearer group-token');
-    assert.equal(req.url, '/link/api/workbench');
-    res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'dsh_link_workbench=test' });
-    res.end(JSON.stringify({ url: '/link/workbench/', hostId, authorizationId: localId }));
+    assert.equal(req.url, '/link/api/rpc');
+    resourceCalls++;
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ hostId, authorizationId: localId, value: { id: 'project-on-ssh' } }));
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -148,10 +151,13 @@ test('the device center opens an SSH-registered workbench despite its unavailabl
     }),
   });
   t.after(() => center.close());
-  const opened = await center.api({ action: 'select', deviceId: 'ssh-id' });
-  assert.equal(opened.device.currentPath, 'ssh');
-  assert.equal(opened.device.authorizationId, localId);
-  assert.equal(new URL(opened.url).hostname, '127.0.0.1');
+  await assert.rejects(center.api({ action: 'select', deviceId: 'ssh-id' }), { code: 'GROUP_RESOURCE_REQUIRED' });
+  assert.equal(center.devices().activeId, 'local');
+  const opened = await center.api({ action: 'groupResource', deviceId: 'ssh-id', expectedHostId: hostId,
+    expectedAuthorizationId: localId, command: { action: 'projectDetails', projectId: 'project-on-ssh' } });
+  assert.equal(opened.authorizationId, localId);
+  assert.equal(opened.value.id, 'project-on-ssh');
+  assert.equal(resourceCalls, 1);
 });
 test('pairing two hosts through one relay keeps their credentials and aliases independent', async t => {
   const directory = await temp(t);
@@ -235,12 +241,21 @@ test('device center exposes only explicit local host administration fields', asy
 });
 test('local centre requires one-use entry and same-origin JSON, without third-party cookies', async t => {
   const directory = await temp(t);
-  const center = await createDeviceCenter({ directory, webRoot: new URL('../dist/web/', import.meta.url), managerFactory: () => null }); t.after(() => center.close());
+  const webRoot = join(directory, 'web'), chunk = 'workbench/web-assets/voice-ABCDEFGH.js';
+  await mkdir(join(webRoot, 'workbench/web-assets'), { recursive: true });
+  await writeFile(join(webRoot, 'index.html'), '<html><head></head><body></body></html>');
+  await writeFile(join(webRoot, chunk), 'export const loaded = true;');
+  const center = await createDeviceCenter({ directory, webRoot: pathToFileURL(webRoot + '/'), managerFactory: () => null }); t.after(() => center.close());
   const entry = center.launch('http://127.0.0.1:12345').url;
   const unauthorized = await fetch(center.origin + '/api/devices', { method: 'POST' }); assert.equal(unauthorized.status, 401);
   const login = await fetch(entry, { redirect: 'manual' }); assert.equal(login.status, 303); const base = new URL(login.headers.get('location'), center.origin);
   assert.equal((await fetch(entry)).status, 401);
   const page = await fetch(base); assert.equal(page.status, 200); assert.match(await page.text(), /device-config.js/);
+  const module = await fetch(new URL(chunk, base));
+  assert.equal(module.status, 200);
+  assert.match(module.headers.get('content-type'), /^text\/javascript/u);
+  assert.equal(await module.text(), 'export const loaded = true;');
+  assert.equal((await fetch(new URL(chunk, center.origin))).status, 401);
   const call = (origin, body) => fetch(new URL('api/devices', base), { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   assert.equal((await call('http://evil.test', { action: 'list' })).status, 403);
   const result = await (await call(center.origin, { action: 'list' })).json(); assert.equal(result.devices[0].id, 'local'); assert.equal(result.capabilities.ssh, false);

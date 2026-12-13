@@ -40,7 +40,7 @@ export function inspectPetImage(bytes) {
   return { width, height, extension, mimeType };
 }
 
-export function createAssistantPet({ store, readMediaArtifact, catalogLoader = () => import('../shared/pet-catalog.mjs') }) {
+export function createAssistantPet({ store, botId, readMediaArtifact, catalogLoader = () => import('../shared/pet-catalog.mjs') }) {
   const directory = join(store.paths.directory, 'pet'), draftPath = join(directory, 'draft.json');
   let expressionEvent = null;
   async function readDraft() {
@@ -51,7 +51,7 @@ export function createAssistantPet({ store, readMediaArtifact, catalogLoader = (
   async function catalog() {
     const [module, config, saved] = await Promise.all([catalogLoader(), store.getConfig(), readDraft()]);
     const draft = saved && appearanceHash(saved.pet) !== appearanceHash(config.pet) ? saved : null;
-    return { ...structuredClone(module.PET_CATALOG), actions: petActionLibrary, draft,
+    return { ...structuredClone(module.PET_CATALOG), actions: petActionLibrary, draft, revision: config.revision,
       appearanceToken: token(config.pet, draft), expressionEvent: event() };
   }
   async function builtin(value = {}) {
@@ -110,7 +110,9 @@ export function createAssistantPet({ store, readMediaArtifact, catalogLoader = (
       return await decoder.rotate().png().toBuffer();
     } catch (error) { if (error.status) throw error; throw fail('静态图片无法解码'); }
   }
-  const imageUrl = assetId => 'api/commander/assistant/pet-asset?id=' + assetId;
+  const imageUrl = assetId => 'api/commander/assistant/pet-asset?id=' + assetId + (botId ? `&botId=${encodeURIComponent(botId)}` : '');
+  const previewUrl = draft => !draft.src?.startsWith('data:image/svg+xml;charset=utf-8,') ? draft.src
+    : `api/commander/assistant/pet-asset?preview=${encodeURIComponent(draft.draftId)}${botId ? `&botId=${encodeURIComponent(botId)}` : ''}`;
   async function writeImage(bytes) {
     const { extension } = inspectPetImage(bytes), assetId = randomUUID() + '.' + extension;
     await mkdir(directory, { recursive: true });
@@ -311,7 +313,17 @@ export function createAssistantPet({ store, readMediaArtifact, catalogLoader = (
   }
   const event = () => expressionEvent && Date.now() - expressionEvent.createdAt < 10000 ? expressionEvent : null;
   async function fetchAsset(request) {
-    try { const { bytes, mimeType } = await asset(new URL(request.url).searchParams.get('id')); return new Response(bytes, { headers: { 'content-type': mimeType, 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' } }); }
+    try {
+      const { searchParams } = new URL(request.url);
+      if (searchParams.has('preview')) {
+        const draft = await readDraft();
+        if (draft?.draftId !== searchParams.get('preview') || draft.pet?.kind !== 'builtin') throw fail('预览已更新');
+        const { src } = await builtin(draft.pet);
+        return new Response(decodeURIComponent(src.split(',')[1]), { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+      }
+      const { bytes, mimeType } = await asset(searchParams.get('id'));
+      return new Response(bytes, { headers: { 'content-type': mimeType, 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' } });
+    }
     catch { return new Response('资源不可用', { status: 404 }); }
   }
   const serial = operation => (...args) => {
@@ -320,6 +332,6 @@ export function createAssistantPet({ store, readMediaArtifact, catalogLoader = (
     queues.set(directory, current);
     return current.finally(() => { if (queues.get(directory) === current) queues.delete(directory); });
   };
-  return { catalog, upload: serial(upload), uploadPackage: serial(uploadPackage), exportPackage: serial(exportPackage), preview: serial(preview),
+  return { catalog, upload: serial(upload), uploadPackage: serial(uploadPackage), exportPackage: serial(exportPackage), preview: serial(preview), previewUrl,
     apply: serial(apply), restore: serial(restore), discard: serial(discard), express, fetchAsset, event, taskCompleted };
 }

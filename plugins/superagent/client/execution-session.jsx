@@ -1,13 +1,82 @@
-import React, { useEffect, useLayoutEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../shared/client/ui/button.jsx';
 import { CustomSelect } from '../../shared/client/custom-select.jsx';
 import { AssistantConversation } from './conversation.jsx';
 import { ResourceState } from './resource-state.jsx';
 import { executionSessionNavigation } from './execution-session-navigation.mjs';
+import { readExecutionResource } from '../../link/client/resource-state.mjs';
 export { openExecutionSession } from './execution-session-navigation.mjs';
 
 export function ExecutionSessionPanel(props) {
+  const { hostId, executionId, sessionId, authorizationId, taskId, runId, groupHostGeneration } = props.execution;
+  if (props.execution.remote) return <RemoteExecutionSession key={JSON.stringify([hostId, executionId, sessionId, authorizationId, taskId, runId, groupHostGeneration])} {...props} />;
   return props.execution.nativeWorker ? <NativeExecutionSession {...props} /> : <OfficialExecutionSession {...props} />;
+}
+
+function RemoteExecutionSession({ execution, onClose, onOpenTask }) {
+  const [record, setRecord] = useState(null), [older, setOlder] = useState(null);
+  const [error, setError] = useState(null), [retry, setRetry] = useState(0), [loadingOlder, setLoadingOlder] = useState(false);
+  const read = (signal, before) => readExecutionResource(execution, { before, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
+  const lifetime = useRef(null);
+  useEffect(() => {
+    const controller = new AbortController(); lifetime.current = controller;
+    return () => { controller.abort(); lifetime.current = null; };
+  }, [execution]);
+  useEffect(() => {
+    const request = new AbortController();
+    let timer;
+    const load = async () => {
+      try {
+        const next = await read(request.signal);
+        request.signal.throwIfAborted();
+        setRecord(previous => ({ ...next,
+          messages: [...new Map([...(previous?.messages || []).filter(message => !message.id.startsWith('live:')), ...next.messages]
+            .map(message => [message.id, message])).values()],
+          cursor: previous?.cursor ?? next.cursor, hasMore: previous?.hasMore ?? next.hasMore }));
+        setError(null);
+        if (next.running) timer = setTimeout(load, 2500);
+      } catch (reason) {
+        if (request.signal.aborted) return;
+        if ([401, 403, 404].includes(reason.status)) { setRecord(null); setOlder(null); }
+        setError(reason);
+      }
+    };
+    void load();
+    return () => { request.abort(); clearTimeout(timer); };
+  }, [execution, retry]);
+  const returnToTask = () => { onClose(); if (execution.onReturn) execution.onReturn(); else onOpenTask(execution.taskId); };
+  const loadOlder = async () => {
+    const controller = lifetime.current;
+    if (loadingOlder || !controller) return;
+    setLoadingOlder(true);
+    try {
+      const page = await read(controller.signal, older?.cursor ?? record.cursor);
+      controller.signal.throwIfAborted();
+      setOlder(previous => ({ ...page, messages: [...page.messages, ...(previous?.messages || [])] }));
+      setError(null);
+    } catch (reason) {
+      if (controller.signal.aborted) return;
+      if ([401, 403, 404].includes(reason.status)) { setRecord(null); setOlder(null); }
+      setError(reason);
+    }
+    finally { if (!controller.signal.aborted) setLoadingOlder(false); }
+  };
+  const device = execution.deviceName || execution.deviceId;
+  const messages = [...new Map([...(older?.messages || []), ...(record?.messages || [])].map(message => [message.id, message])).values()];
+  return <section className="ba-execution-session" aria-label="远端执行会话">
+    <header className="ba-execution-heading"><div><h2>{execution.title || '执行会话'}</h2><p>{device} · 只读</p></div><Button variant="ghost" type="button" onClick={returnToTask}>返回原工单</Button></header>
+    {error && <ResourceState kind="error" title={`无法读取 ${device} 的执行会话`} description={error.message} actionLabel="重试" onAction={() => setRetry(value => value + 1)} />}
+    {!error && !record && <ResourceState kind="loading" title={`正在读取 ${device} 的执行会话`} />}
+    <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+      {(older?.hasMore ?? record?.hasMore) && <Button variant="ghost" type="button" disabled={loadingOlder} onClick={() => void loadOlder()}>加载更早记录</Button>}
+      {record?.truncated && <p className="ba-execution-note" role="status">目标设备仅保留了部分执行记录。</p>}
+      {messages.map(message => <div className="ba-execution-note" key={message.id}>
+        <strong>{({ user: '指令', assistant: 'Worker', tool: '工具结果' })[message.role] || '执行记录'}</strong>
+        <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{message.text}</p>
+      </div>)}
+      {record && !error && !messages.length && <ResourceState title="暂未收到执行输出" description="可以返回原工单查看派发与执行状态。" />}
+    </div>
+  </section>;
 }
 
 function NativeExecutionSession({ execution, api, onClose, onOpenTask }) {
@@ -51,7 +120,7 @@ function OfficialExecutionSession({ ctx, execution, api, SessionProvider, render
     const load = async () => {
       controller = new AbortController();
       try {
-        const value = await api('executionSessions', {}, controller.signal);
+        const value = await api('executionSessions', { taskId: execution.taskId }, controller.signal);
         if (!disposed) { setCatalog(value.sessions || []); setError(''); }
       } catch (cause) { if (!disposed && !controller.signal.aborted) setError(cause.message || '请稍后重试'); }
       finally { if (!disposed) timer = setTimeout(() => { if (!document.hidden) void load(); else timer = setTimeout(load, 2500); }, 2500); }

@@ -19,8 +19,10 @@ const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH || [chromium.executa
 
 async function fixture() {
   const bundle = await build({ stdin: { resolveDir: root, loader: 'jsx', contents: `
-    import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
-    import {Studio} from './plugins/superagent/client/index.jsx';
+    import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {createPortal} from 'react-dom';
+    import {Studio, mountAssistantModelSettings} from './plugins/superagent/client/index.jsx';
+    import {assistantConfigSync} from './plugins/superagent/client/config-sync.mjs';
+    import {SettingsRoot} from './deepseek-harness/packages/client/ui-settings-general/src/client/SettingsRoot.tsx';
     import {petDesignIntent} from './plugins/superagent/client/pet-state.mjs';
     import {assistantModelCatalog} from './plugins/base/client/model-catalog.mjs';
     import {installIconSprite} from './deepseek-harness/packages/client/ui-theme/src/client/icon-sprite.ts';
@@ -33,19 +35,36 @@ async function fixture() {
     document.addEventListener('benchgo:assistant-thread', event => { window.designNavigation.push({threadId:event.detail, intent:petDesignIntent.getSnapshot()}); });
     window.invalidateAssistantCatalog=assistantModelCatalog.invalidate;
     installIconSprite({effect:effect=>effect(),on(){}},undefined);
+    const slots=new Map();
+    mountAssistantModelSettings({slots:{
+      inject(_name, register){register();},
+      register({name,inject},Component){slots.set(name,()=> <Component {...inject()}/>);},
+    }});
+    const settingsRows = [{id:'general',label:'通用设置'}, {id:'models',label:'模型'}];
+    const SettingsPortal = ({children})=>createPortal(children,document.body);
     function App(){
       const [snapshot,setSnapshot]=useState({config:initial,memories});
       const [requestedTab,setRequestedTab]=useState(location.hash.slice(1)||undefined);
+      const [activeId,select]=useState('models'), [settingsOpen,setSettingsOpen]=useState(false);
       window.openResource=setRequestedTab;
-      window.acceptConfig=config=>{window.config=config;setSnapshot({config,memories});};
-      return <div className='ba-root'><style>{tokens}{themeBase}{hostCss}{css}{documentCss}</style><main className='ba-main'><Studio requestedTab={requestedTab} snapshot={snapshot} ctx={{layout:{selectPanel(){}}}} execute={operation=>operation()} refresh={async()=>window.acceptConfig(window.config)} threadId='main'/></main></div>;
+      window.acceptConfig=config=>{window.config=config;assistantConfigSync.accept(config,assistantConfigSync.begin());setSnapshot({config,memories});};
+      return <div className='ba-root'><style>{tokens}{themeBase}{hostCss}{css}{documentCss}</style><main className='ba-main'><Studio requestedTab={requestedTab} snapshot={snapshot} ctx={{layout:{selectPanel(){}}}} execute={operation=>operation()} refresh={async()=>window.acceptConfig(window.config)} threadId='main'/></main>
+        <div style={{position:'absolute',right:8,top:8}}><SettingsRoot wide t={key=>key==='trigger'?'打开设置':key}
+          renderSlot={(slot,_props,filter)=>slot==='settings.header'?'设置':slot==='settings.close'?'关闭设置':filter?.fallback??null}
+          renderFactorySlot={(_slot,props)=>props.id==='models'?slots.get('settings.models.footer')?.():null}
+          reconnect={()=>{}} useStore={read=>read({open:settingsOpen,activeId})} actions={{select,open:()=>setSettingsOpen(true),close:()=>setSettingsOpen(false)}}
+          useSections={read=>read(settingsRows)} useDocumentPortal={()=>SettingsPortal} useConnectionState={read=>read('connected')}
+          useDesktopUpdate={read=>read({})} openDesktopUpdate={()=>{}}
+          useOnboardingSteps={read=>read([])} useSessions={read=>read({phase:'ready',byId:{main:{retainedBy:{mainView:1},blank:false}}})} useShortcuts={read=>read([])}/></div>
+      </div>;
     }
     createRoot(document.getElementById('root')).render(<App/>);
   ` }, bundle: true, write: false, outdir: join(root, 'artifacts', 'unused-studio-ui-test'), format: 'iife', jsx: 'automatic',
     nodePaths: [join(root, 'plugins/base/node_modules'), join(root, 'deepseek-harness/apps/web/node_modules')],
     alias: { react: dirname(require.resolve('react/package.json')), 'react-dom': dirname(require.resolve('react-dom/package.json')),
       '@deepseek-ai/dsh-util-workspace-path': join(root, 'deepseek-harness/packages/util/workspace-path/src/index.ts'),
-      '@deepseek-ai/dsh-api-gateway/client': requireOfficial.resolve('@deepseek-ai/dsh-api-gateway/client') },
+      '@deepseek-ai/dsh-api-gateway/client': requireOfficial.resolve('@deepseek-ai/dsh-api-gateway/client'),
+      '@deepseek-ai/dsh-client-ui-primitives/client': join(root, 'deepseek-harness/packages/client/ui-primitives/src/client/index.ts') },
     loader: { '.css': 'text', '.module.css': 'local-css', '.svg': 'text', '.woff2': 'dataurl', '.woff': 'dataurl', '.ttf': 'dataurl' }, plugins: [{ name: 'official-studio-primitives-source', setup(build) {
       // Use the pinned official components directly when workspace lib outputs are absent.
       build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'primitives', namespace: 'official-source' }));
@@ -60,14 +79,93 @@ async function fixture() {
         export {LinkIconRegular} from './deepseek-harness/packages/client/ui-primitives/src/client/LinkIcon.tsx';
       ` }));
     } }, { name: 'studio-test-export', setup(build) {
-      build.onLoad({ filter: /superagent[\\/]client[\\/]index\.jsx$/ }, async ({ path }) => ({ contents: `${await readFile(path, 'utf8')}\nexport { Studio };`, loader: 'jsx', resolveDir: dirname(path) }));
+      build.onLoad({ filter: /superagent[\\/]client[\\/]index\.jsx$/ }, async ({ path }) => ({ contents: `${await readFile(path, 'utf8')}\nexport { Studio, mountAssistantModelSettings };`, loader: 'jsx', resolveDir: dirname(path) }));
     } }, sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const script = bundle.outputFiles.find(file => file.path.endsWith('.js')).text;
   const styles = bundle.outputFiles.filter(file => file.path.endsWith('.css')).map(file => file.text).join('\n');
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${styles}body{margin:0;font-family:var(--dsw-font-family,Arial,sans-serif);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}#root{height:100vh}.ba-root{min-width:0!important}</style></head><body><div id="root"></div><script>${script.replaceAll('</script', '<\\/script')}</script></body></html>`;
 }
 
-test('Studio preserves drafts and scroll, validates collapsed models, recovers saves and offers focused themed navigation', { skip: !executablePath && 'Chromium/Edge is required' }, async () => {
+async function openModels(page) {
+  await page.getByRole('button', { name: '打开设置', exact: true }).click();
+  await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: '模型', exact: true }).click();
+  await page.getByRole('heading', { name: '协作模型', exact: true }).waitFor();
+}
+
+test('BOT model settings choose exact IDs and save or clear on the owning host', { skip: !executablePath && 'Chromium/Edge is required' }, async () => {
+  const browser = await chromium.launch({ headless: true, executablePath });
+  try {
+    const html = await fixture();
+    const page = await browser.newPage({ viewport: { width: 390, height: 960 } });
+    page.setDefaultTimeout(7000);
+    const local = { id: 'local', name: '同名 BOT', threadId: 'local-chat', local: true, hostName: '本机' };
+    const remote = { id: 'remote', name: '同名 BOT', threadId: 'remote-chat', local: false, hostName: '远端',
+      hostId: 'remote-host', hostGeneration: 'gen-1' };
+    const target = { botId: remote.id, hostId: remote.hostId, hostGeneration: remote.hostGeneration };
+    const preferred = { providerId: 'Remote:Exact', modelId: 'Model:Exact/01' };
+    const alternative = { ...preferred, modelId: 'Model:Other/02' };
+    const calls = [];
+    let preference;
+    await page.route('**/*', async route => {
+      if (route.request().url() === 'http://localhost/') return route.fulfill({ contentType: 'text/html', body: html });
+      if (!route.request().url().endsWith('/api/commander/assistant')) return route.abort();
+      const input = route.request().postDataJSON();
+      if (input.action === 'state') return route.fulfill({ json: { config: { revision: 1, models: [] } } });
+      if (input.action === 'listBots') return route.fulfill({ json: [local, { ...remote, modelPreference: preference }] });
+      if (input.action === 'catalog') return route.fulfill({ json: { providers: [], models: [] } });
+      if (input.action === 'botModelCatalog') {
+        assert.deepEqual(input, { action: 'botModelCatalog', ...target });
+        return route.fulfill({ json: { botId: remote.id, providers: [{ id: preferred.providerId, name: '远端供应商' }],
+          models: [preferred, alternative].map(model => ({ id: model.modelId, provider: model.providerId, name: '同名模型' })) } });
+      }
+      if (input.action === 'setBotModel') {
+        calls.push(input);
+        if (input.revision !== (preference?.revision ?? 0))
+          return route.fulfill({ status: 409, json: { error: '偏好已更新', code: 'REVISION_CONFLICT', revision: preference.revision } });
+        preference = { model: input.model, revision: input.revision + 1 };
+        return route.fulfill({ json: { botId: remote.id, ...preference } });
+      }
+      return route.fulfill({ json: {} });
+    });
+    const open = async () => {
+      await openModels(page);
+      await page.getByRole('button', { name: /^BOT 模型偏好/ }).click();
+      await page.getByRole('button', { name: 'BOT', exact: true }).click();
+      await page.getByRole('option', { name: /同名 BOT.*远端/ }).click();
+    };
+    const selectModel = async label => {
+      await page.getByRole('button', { name: '偏好模型', exact: true }).click();
+      await page.getByRole('option', { name: label }).click();
+    };
+    const save = page.getByRole('button', { name: '保存偏好', exact: true });
+    const picker = page.getByRole('button', { name: '偏好模型', exact: true });
+    await page.goto('http://localhost/');
+    await open();
+    await page.getByRole('status', { name: '正在读取 BOT 模型目录' }).waitFor({ state: 'hidden' });
+    assert.equal(await picker.innerText(), '继承 Router 默认');
+    await selectModel(/Model:Exact\/01/);
+    preference = { model: alternative, revision: 1 };
+    await save.click();
+    await page.getByText('已读取最新设置，请重新选择，或取消修改以查看当前偏好。', { exact: true }).waitFor();
+    assert.equal(await save.isDisabled(), true);
+    await selectModel(/Model:Exact\/01/);
+    await save.click();
+    await page.getByText('已保存', { exact: true }).waitFor();
+    await page.reload();
+    await open();
+    await page.getByText('远端供应商 / Model:Exact/01', { exact: true }).waitFor();
+    await selectModel('继承 Router 默认');
+    await save.click();
+    await page.getByText('已保存', { exact: true }).waitFor();
+    assert.deepEqual(calls, [
+      { action: 'setBotModel', ...target, model: preferred, revision: 0 },
+      { action: 'setBotModel', ...target, model: preferred, revision: 1 },
+      { action: 'setBotModel', ...target, model: null, revision: 2 },
+    ]);
+  } finally { await browser.close(); }
+});
+
+test('Studio and global model settings preserve drafts, scroll, validation and save recovery', { skip: !executablePath && 'Chromium/Edge is required' }, async () => {
   const browser = await chromium.launch({ headless: true, executablePath });
   const screenshots = process.env.BENCHGO_STUDIO_SCREENSHOTS;
   if (screenshots) await mkdir(screenshots, { recursive: true });
@@ -136,25 +234,18 @@ test('Studio preserves drafts and scroll, validates collapsed models, recovers s
         }
       };
       await page.getByRole('heading', { name: '身份', exact: true }).waitFor();
-      assert.equal(await page.getByRole('tab', { name: '模型', exact: true }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: '模型', exact: true }).count(), 0);
       await page.getByPlaceholder('未命名（可选）').fill('保留身份草稿');
-      if (width > 760) {
-        await page.getByRole('navigation', { name: '资源分区', exact: true }).getByRole('button', { name: /^身份/ }).focus();
-        await page.keyboard.press('Tab');
-        assert.match(await page.locator(':focus').innerText(), /^模型/);
-        await page.keyboard.press('Enter');
-      } else {
-        await page.getByRole('button', { name: '资源分区', exact: true }).focus();
-        await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
-      }
-      await page.getByRole('heading', { name: '模型', exact: true }).waitFor();
+      await openModels(page);
+      const roleSettings = page.getByRole('region', { name: '协作模型', exact: true });
+      const settings = page.getByRole('dialog', { name: '设置', exact: true });
       const workerToggle = page.getByRole('button', { name: /工作模型 Worker/ });
       const auxiliaryToggle = page.getByRole('button', { name: /^辅助模型/ });
       assert.equal(await workerToggle.getAttribute('aria-expanded'), 'false');
       assert.equal(await auxiliaryToggle.getAttribute('aria-expanded'), 'false');
       assert.match(await workerToggle.innerText(), /跟随身份模型 Router/);
       assert.match(await auxiliaryToggle.innerText(), /跟随身份模型 Router/);
-      assert.equal(await page.getByRole('button', { name: '保存更改', exact: true }).count(), 0, 'a clean page has no save bar');
+      assert.equal(await roleSettings.getByRole('button', { name: '保存更改', exact: true }).count(), 0, 'a clean page has no save bar');
       await checkLayout('models-default');
       const chooseModel = (scope = page) => scope.getByRole('button', { name: '选择工具与模型', exact: true });
       const dialog = page.getByRole('dialog', { name: '工具与模型' });
@@ -191,7 +282,7 @@ test('Studio preserves drafts and scroll, validates collapsed models, recovers s
       await workerToggle.click();
       await page.getByRole('button', { name: '配置工作模型', exact: true }).click();
       await workerToggle.click();
-      await page.getByRole('button', { name: /^(保存更改|重试保存)$/ }).click();
+      await roleSettings.getByRole('button', { name: /^(保存更改|重试保存)$/ }).click();
       const localError = page.locator('.ba-identity-error').filter({ hasText: /工作模型|Worker/ });
       await localError.waitFor();
       assert(await localError.evaluate(element => {
@@ -204,13 +295,14 @@ test('Studio preserves drafts and scroll, validates collapsed models, recovers s
       await chooseModel(worker).waitFor();
       await checkLayout('models-invalid');
       await worker.getByRole('button', { name: '移除模型', exact: true }).click();
-      await page.getByRole('button', { name: '保存更改', exact: true }).click();
+      await roleSettings.getByRole('button', { name: '保存更改', exact: true }).click();
       const saveError = page.getByRole('alert').filter({ hasText: '模型配置暂时无法保存，请重试。' });
       await saveError.waitFor();
       assert(await saveError.evaluate(element => element === document.activeElement), 'save failure receives keyboard focus');
       assert(await saveError.evaluate(element => { const rect = element.getBoundingClientRect(); return rect.top >= 0 && rect.bottom <= innerHeight; }), 'save failure must be visible without searching elsewhere');
       assert.equal(await chooseModel().last().locator('strong').innerText(), '第二模型');
       await checkLayout('models-save-error');
+      await page.getByRole('button', { name: '关闭设置', exact: true }).click();
       await choose('保险库');
       await page.getByText('还没有凭据', { exact: true }).waitFor();
       assert.equal(await page.getByRole('heading', { name: '保险库', exact: true }).count(), 1);
@@ -218,9 +310,9 @@ test('Studio preserves drafts and scroll, validates collapsed models, recovers s
       await checkLayout('vault');
       await choose('身份');
       assert.equal(await page.getByPlaceholder('未命名（可选）').inputValue(), '保留身份草稿');
-      await choose('模型');
+      await openModels(page);
       assert.equal(await chooseModel().last().locator('strong').innerText(), '第二模型');
-      await page.getByRole('button', { name: /^(保存更改|重试保存)$/ }).click();
+      await roleSettings.getByRole('button', { name: /^(保存更改|重试保存)$/ }).click();
       await page.getByText('已保存', { exact: true }).waitFor();
       const saved = calls.find(call => call.action === 'config');
       assert.deepEqual(saved.patch, { models: [{ providerId: 'Provider:Exact', modelId: 'Model:Second/2' }] });
@@ -270,12 +362,13 @@ test('Studio preserves drafts and scroll, validates collapsed models, recovers s
       assert.deepEqual(await order(), ['第二模型', '首个模型']);
       assert.equal(await handles.nth(1).evaluate(element => element === document.activeElement), true);
       await handles.nth(1).press('ArrowUp');
-      await page.getByRole('button', { name: '保存更改', exact: true }).click();
+      await roleSettings.getByRole('button', { name: '保存更改', exact: true }).click();
       await page.getByText('已保存', { exact: true }).waitFor();
       assert.deepEqual(calls.filter(call => call.action === 'config').at(-1).patch, { models: [
         { providerId: 'Provider:Exact', modelId: 'Model:First/1' }, { providerId: 'Provider:Exact', modelId: 'Model:Second/2' },
       ] });
-      await choose('保险库'); await choose('模型');
+      await settings.getByRole('button', { name: '通用设置', exact: true }).click();
+      await settings.getByRole('button', { name: '模型', exact: true }).click();
       assert.deepEqual(await order(), ['首个模型', '第二模型']);
       if (await workerToggle.getAttribute('aria-expanded') === 'false') await workerToggle.click();
       await worker.getByRole('button', { name: '配置工作模型', exact: true }).click();
@@ -309,7 +402,7 @@ test('Studio preserves drafts and scroll, validates collapsed models, recovers s
       await highEffort.click();
       await checkLayout('worker-catalog-ready');
       await dialog.getByRole('button', { name: '应用', exact: true }).click();
-      await page.getByRole('button', { name: '保存更改', exact: true }).click();
+      await roleSettings.getByRole('button', { name: '保存更改', exact: true }).click();
       await page.getByText('已保存', { exact: true }).waitFor();
       assert.deepEqual(calls.filter(call => call.action === 'config').at(-1).patch, {
         workerHarness: 'codex', workerModels: [{ providerId: 'Provider:API', modelId: 'Exact:Native/1', options: { reasoningEffort: 'high' } }],
@@ -317,6 +410,8 @@ test('Studio preserves drafts and scroll, validates collapsed models, recovers s
       await chooseModel(worker).click();
       assert.equal(await highEffort.getAttribute('aria-checked'), 'true');
       await dialog.getByRole('button', { name: '取消', exact: true }).click();
+      await page.keyboard.press('Escape');
+      await settings.waitFor({ state: 'hidden' });
       await choose('身份');
       assert.equal(await page.getByPlaceholder('未命名（可选）').inputValue(), '保留身份草稿');
       await choose('记忆');
@@ -549,7 +644,8 @@ test('model settings keep controls aligned through loading, errors and data, wit
     for (const width of [1440, 390]) {
       const page = await browser.newPage({ viewport: { width, height: 960 } });
       page.setDefaultTimeout(7000);
-      let releaseCatalog, attempts = 0, connected = true, reasoningAvailable = true, savedConfig;
+      let releaseCatalog, attempts = 0, connected = true, reasoningAvailable = true;
+      let savedConfig = { revision: 1, models: [{ providerId: 'Provider:Exact', modelId: 'Model:First/1' }] };
       const pending = new Promise(resolve => { releaseCatalog = resolve; });
       await page.route('**/*', async route => {
         if (route.request().url() === 'http://localhost/') return route.fulfill({ contentType: 'text/html', body: html });
@@ -578,8 +674,7 @@ test('model settings keep controls aligned through loading, errors and data, wit
         return route.abort();
       });
       await page.goto('http://localhost/');
-      if (width > 760) await page.getByRole('navigation', { name: '资源分区', exact: true }).getByRole('button', { name: '模型', exact: true }).click();
-      else { await page.getByRole('button', { name: '资源分区', exact: true }).click(); await page.getByRole('option', { name: / · 模型$/ }).click(); }
+      await openModels(page);
       const trigger = (scope = page) => scope.getByRole('button', { name: '选择工具与模型', exact: true });
       const dialog = page.getByRole('dialog', { name: '工具与模型' });
       const field = name => dialog.getByRole('button', { name, exact: true });
@@ -694,6 +789,15 @@ test('model settings keep controls aligned through loading, errors and data, wit
       await router.getByRole('button', { name: '移除模型', exact: true }).click();
       await page.getByText('为助手选择一个模型', { exact: true }).waitFor();
       await check('empty');
+      const discard = page.getByRole('dialog', { name: '放弃未保存的修改？', exact: true });
+      await page.getByRole('button', { name: '取消修改', exact: true }).click();
+      await discard.waitFor();
+      await page.keyboard.press('Escape');
+      await discard.waitFor({ state: 'hidden' });
+      assert(await page.getByRole('dialog', { name: '设置', exact: true }).isVisible());
+      await page.getByRole('button', { name: '取消修改', exact: true }).click();
+      await discard.getByRole('button', { name: '放弃修改', exact: true }).click();
+      await trigger(router).waitFor();
       await page.close();
     }
   } finally { await browser.close(); }

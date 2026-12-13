@@ -8,7 +8,7 @@ import { listen, connectionAddresses, authority, validateConfig } from './transp
 import { createSessionAdapter } from './session/adapter.mjs';
 import { createNativeAdapter } from './session/native.mjs';
 import { createSessionActions } from './session/actions.mjs';
-import { projectResources, resourcePage } from './devices/resources.mjs';
+import { deviceConnectionFailure, projectResources, resourcePage } from './devices/resources.mjs';
 import { createDeviceCenter } from './devices/center.mjs';
 import { openDeviceGroup } from './devices/group.mjs';
 import { createGroupAssets } from './devices/group-assets.mjs';
@@ -24,7 +24,10 @@ import { createLinkSettingsAdapter, LINK_TRANSPORT_NAMESPACE, LINK_RELAY_NAMESPA
 import { settingsSnapshot, settingsFingerprint, assertSettingsExpected, applySettingsOps, notifySettings } from '../../base/shared/settings-adapter-utils.mjs';
 import { captureHostScope, hostScope } from '../../base/shared/host-scope.mjs';
 import { useIntegrationToken } from '../../base/shared/integration-token.mjs';
-import { workspaceProjectAction } from '../../base/src/projects.mjs';
+import { projectActions, workspaceProjectAction } from '../../base/src/projects.mjs';
+import { readRecentWorkspace } from '../../base/src/recent-workspace.mjs';
+import { listResourceFiles, openResourceText, readResourceFile, saveResourceText } from './devices/resource-files.mjs';
+import { createResourceTerminals } from './devices/resource-terminal.mjs';
 
 const executionOperations = ['catalog','submit','get','input','control','ack','archive','unarchive','archives'];
 const workspaceOperations = ['ensure', 'delete'];
@@ -78,10 +81,13 @@ async function mountLinkHost(ctx, config) {
     catch (error) { if (error.code === 'ENOENT') return []; throw error; }
   } });
   const native = createNativeAdapter(ctx);
+  const resourceTerminals = createResourceTerminals(ctx);
   const authorizePairedDevice = device => {
     if (closed || !device || device.id !== 'local' && store.principal(device.id)?.tokenHash !== device.tokenHash) throw Object.assign(new Error('设备授权已失效，请重新配对'), { status: 403, code: 'UNAUTHORIZED' });
   };
   const sessionActions = createSessionActions({ store, official: sessions, native, authorize: authorizePairedDevice });
+  const profileDirectory = () => config.directory ? join(directory, '..') : ctx.get('benchgo').directory;
+  let resourceProjects;
   const cloudAccess = await createCloudAccess(directory, { env: config.env ?? process.env, probe: config.cloudProbe });
   const dispatch = async (input, device) => {
     if (!device?.groupInvitation && !device?.groupSyncOnly) authorizePairedDevice(device);
@@ -145,6 +151,50 @@ async function mountLinkHost(ctx, config) {
       }
       if (input.operation === 'directory' && device.groupMember) return groupDirectory(device);
       if (input.operation === 'manage' && device.groupMember) return groupCenter(input.command, device);
+      if (input.operation === 'usage' && device.groupMember) {
+        if (input.groupId !== group.snapshot()?.id) throw Object.assign(new Error('设备组已变更'), { status: 409 });
+        const usage = usageService();
+        return { hostId: group.localId, usage: usage.readDevice(input.query) };
+      }
+      if (input.operation === 'tasks' && device.groupMember) {
+        if (input.groupId !== group.snapshot()?.id || !group.member(device.id))
+          throw Object.assign(new Error('设备组已变更'), { status: 409 });
+        const assistant = ctx.get?.('assistant');
+        if (!assistant?.readGroupTasks)
+          throw Object.assign(new Error('目标设备的工单服务尚不可用'), { status: 503 });
+        const tasks = await assistant.readGroupTasks(input.query);
+        authorizePairedDevice(device);
+        return { hostId: group.localId, tasks };
+      }
+      if (['bots', 'profile'].includes(input.operation) && device.groupMember) {
+        const member = group.member(device.id), local = group.member(group.localId);
+        if (!member || !local || input.groupId !== group.snapshot()?.id
+          || input.targetGeneration !== local.generation || input.operation === 'profile' && group.authorityMember()?.id !== local.id)
+          throw Object.assign(new Error('设备组或资料所属设备已变更'), { status: 409, code: 'GROUP_CHANGED' });
+        const assistant = ctx.get?.('assistant');
+        const handler = input.operation === 'bots' ? assistant?.groupBotOperation : assistant?.groupProfileOperation;
+        if (!handler) throw Object.assign(new Error('目标设备的 SuperAgent 服务尚不可用'), { status: 503, code: 'GROUP_ASSISTANT_UNAVAILABLE' });
+        const purpose = input.operation, profile = purpose === 'profile';
+        const query = group.unseal(device.id, input.query, `${purpose}-request`);
+        let result;
+        try { result = { value: await handler(query, { hostId: member.id, generation: member.generation, groupId: input.groupId }) }; }
+        catch (error) {
+          result = { error: { message: error.message, code: error.code, status: error.status, hash: error.hash, revision: error.revision } };
+        }
+        authorizePairedDevice(device);
+        if (group.snapshot()?.id !== input.groupId || group.member(local.id)?.generation !== local.generation
+          || profile && group.authorityMember()?.id !== local.id)
+          throw Object.assign(new Error('设备组或资料所属设备已变更'), { status: 409, code: 'GROUP_CHANGED' });
+        return { hostId: local.id, [purpose]: group.seal(device.id, result, `${purpose}-response`) };
+      }
+      if (input.operation === 'taskControl' && device.groupMember) {
+        if (input.groupId !== group.snapshot()?.id || !group.member(device.id))
+          throw Object.assign(new Error('设备组已变更'), { status: 409 });
+        const assistant = ctx.get?.('assistant');
+        if (!assistant?.controlGroupTask)
+          throw Object.assign(new Error('目标设备的工单服务尚不可用'), { status: 503 });
+        return { hostId: group.localId, result: await assistant.controlGroupTask(input.command) };
+      }
       if (input.operation === 'clientDirectory' && device.groupSyncOnly) {
         const client = group.members().find(row => row.id === device.id && row.deviceType === 'mobile');
         if (group.enabled() && client?.removed) return { groupId: group.snapshot().id, revoked: true };
@@ -154,10 +204,139 @@ async function mountLinkHost(ctx, config) {
       throw Object.assign(new Error('不支持的设备组操作'), { status: 422 });
     }
     const archive = input?.action === 'sessionAction' && ['archive', 'unarchive'].includes(input.operation);
-    const sessionId = input?.id && (input.native === true && input.id.startsWith?.('native:') ? input.id.slice(7) : input.id);
+    const nativeSession = input?.id?.startsWith?.('native:') && (input.action !== 'sessionAction' || input.native === true);
+    const sessionId = nativeSession ? input.id.slice(7) : input?.id;
     const owner = sessionId && ctx.get?.('benchgoExecution')?.ownerOfSession?.(sessionId);
     if (owner && !archive && ['send', 'cancel', 'respond', 'sessionAction'].includes(input.action)) throw Object.assign(new Error('远端执行会话只读，请在业务宿主的原工单提交输入或控制'), { status: 403, code: 'EXECUTION_INPUT_REQUIRES_OWNER' });
     if (input?.action === 'sessionAction') return sessionActions.dispatch(input, device);
+    if (input?.action === 'groupResource') {
+      const hostId = group.localId;
+      const verify = () => {
+        authorizePairedDevice(device);
+        if (!device.groupMember || !group.member(device.id) || !group.enabled() || input.groupId !== group.snapshot()?.id
+          || input.hostId !== hostId || input.generation !== group.member(hostId)?.generation)
+          throw Object.assign(new Error('目标资源的设备组授权已变化'), { status: 403, code: 'IDENTITY_CHANGED' });
+      };
+      verify();
+      const { action, path, projectId, requestId, provider, model, id, before, text: message, interactionId, answer, offset } = input.command ?? {};
+      const isExecution = async sessionId => typeof sessionId === 'string' && (ctx.get?.('benchgoExecution')?.ownerOfSession?.(sessionId)
+        || (await ctx.get?.('assistant')?.readSessionRole?.(sessionId))?.role === 'worker');
+      const requireProjectTools = async () => {
+        if (await isExecution(id)) throw Object.assign(new Error('执行会话只读，请回原工单操作'), { status: 403, code: 'EXECUTION_INPUT_REQUIRES_OWNER' });
+        await sessions.managementScope(id, device);
+        verify();
+      };
+      let value;
+      if (action === 'projectDetails') {
+        const recent = projectId === undefined ? await readRecentWorkspace(profileDirectory()) : null;
+        const project = (projectId ?? recent?.id) ? ctx.workspaceRegistry.get(projectId ?? recent.id) : ctx.workspaceRegistry.list().find(row => row.isDefault);
+        if (!project) throw Object.assign(new Error('目标设备没有此项目，请重新选择项目'), { status: 404, code: 'NOT_FOUND' });
+        value = { id: project.id, title: project.title, path: project.path };
+      } else if (action === 'projectSessions') {
+        if (!ctx.workspaceRegistry.get(projectId)) throw Object.assign(new Error('目标设备没有此项目'), { status: 404, code: 'NOT_FOUND' });
+        value = await dispatch({ action: 'resources', kind: 'sessions', projectId, archived: false, offset }, device);
+      } else if (['browse', 'project', 'clone', 'folder', 'deleteProject', 'projectCapabilities'].includes(action)) {
+        resourceProjects ??= projectActions(ctx, { directory: profileDirectory() });
+        if (action === 'deleteProject') {
+          value = await workspaceProjectAction(ctx, { operation: 'delete', id, path }, { directory: profileDirectory(), authorize: verify });
+        } else if (action === 'projectCapabilities') {
+          value = { operations: [...Object.keys(resourceProjects), 'deleteProject'] };
+        } else {
+          const { name, url, operation, directory, destination } = input.command;
+          value = await resourceProjects[action]({ path, name, url, operation, directory, destination });
+        }
+      } else if (action === 'file' || action === 'files') {
+        if (typeof id !== 'string' || !ctx.workspaceRegistry.list().some(project => project.sessionIds.includes(id)))
+          throw Object.assign(new Error('目标会话未注册在此设备的项目中'), { status: 404, code: 'NOT_FOUND' });
+        value = action === 'files' ? await listResourceFiles(ctx, id, path) : await readResourceFile(ctx, id, { path, offset });
+      } else if (action === 'openFileText' || action === 'saveFileText') {
+        await requireProjectTools();
+        value = action === 'openFileText' ? await openResourceText(ctx, id, path)
+          : await saveResourceText(ctx, id, input.command, verify);
+      } else if (action === 'terminalOpen') {
+        await requireProjectTools();
+        value = await resourceTerminals.open(id, device.id, verify);
+      } else if (['terminalRead', 'terminalWrite', 'terminalResize', 'terminalClose'].includes(action)) {
+        value = await resourceTerminals.operate(device.id, input.command);
+      } else if (action === 'gitStatus' || action === 'gitDiff') {
+        await requireProjectTools();
+        const projectGit = ctx.get?.('benchgoWorkbench')?.projectGit;
+        if (!projectGit || !ctx.workspaceFiles || !ctx.fs)
+          throw Object.assign(new Error('目标设备未启用项目 Git'), { status: 422, code: 'UNSUPPORTED' });
+        const signal = AbortSignal.timeout(10_000);
+        const scope = await ctx.workspaceFiles.scopeOf(id, signal);
+        const cwd = scope && ctx.fs.processPathFromHostPath(scope.workspaceRoot);
+        if (!cwd)
+          throw Object.assign(new Error('目标会话的项目 Git 工作目录不可用'), { status: 422, code: 'UNSUPPORTED' });
+        verify();
+        value = await projectGit(cwd, input.command);
+      } else if (['history', 'send', 'cancel', 'respond', 'create', 'models'].includes(action)) {
+        const executionId = typeof id === 'string' && (id.startsWith('native:') ? id.slice(7) : id);
+        const readOnly = await isExecution(executionId);
+        if (readOnly && action !== 'history')
+          throw Object.assign(new Error('执行会话只读，请回原工单操作'), { status: 403, code: 'EXECUTION_INPUT_REQUIRES_OWNER' });
+        if (readOnly && action === 'history') {
+          const result = id.startsWith('native:') ? await native.dispatch({ action, id, before }, { execution: true }) : await sessions.executionHistory({ action, id, before });
+          const { interactions, ...history } = result;
+          value = { ...history, readOnly: true };
+        } else {
+          value = await dispatch({ action, id, projectId, requestId, provider, model, before, text: message, interactionId, answer }, device);
+        }
+      } else throw Object.assign(new Error('不支持此定址资源操作'), { status: 422, code: 'UNSUPPORTED' });
+      verify();
+      return { hostId, authorizationId: device.id, value };
+    }
+    if (input?.action === 'executionSession') {
+      const hostId = 'sha256:' + identity.pin;
+      if (input.groupHostGeneration !== undefined) {
+        const verify = () => {
+          authorizePairedDevice(device);
+          if (!group.enabled() || hostId !== input.hostId
+            || group.member(hostId)?.generation !== input.groupHostGeneration
+            || (device.id !== 'local' && (!device.groupMember || !group.member(device.id)))) {
+            throw Object.assign(new Error('当前设备未获原工单的组内读取授权'), { code: 'IDENTITY_CHANGED', status: 403 });
+          }
+          if (!ctx.get?.('assistant')?.matchesLocalExecutionSession?.(input))
+            throw Object.assign(new Error('原工单下找不到匹配的本机执行会话'), { code: 'EXECUTION_SESSION_UNAVAILABLE', status: 404 });
+        };
+        verify();
+        if (input.file !== undefined) {
+          if (input.native) throw Object.assign(new Error('原生执行会话暂不支持文件预览'), { status: 422, code: 'UNSUPPORTED' });
+          const file = await readResourceFile(ctx, input.sessionId, input.file);
+          verify();
+          return { hostId, authorizationId: device.id, sessionId: input.sessionId, file };
+        }
+        const history = { action: 'history', id: input.native === true ? 'native:' + input.sessionId : input.sessionId, before: input.before };
+        const result = input.native === true ? await native.dispatch(history, { taskRunId: input.runId }) : await sessions.executionHistory(history);
+        verify();
+        const { messages, running, hasMore, cursor, truncated } = result;
+        return { hostId, authorizationId: device.id, taskId: input.taskId, runId: input.runId, sessionId: input.sessionId,
+          messages, running, hasMore, cursor, truncated };
+      }
+      if (![input.authorizationId, input.ownerHostId, input.taskId, input.executionId, input.sessionId].every(value => typeof value === 'string' && value))
+        throw Object.assign(new Error('执行记录缺少设备、工单或会话身份'), { code: 'INVALID_EXECUTION_SESSION', status: 400 });
+      const groupRead = group.enabled() && (device.id === 'local' || device.groupMember && group.member(device.id)) && group.member(input.authorizationId);
+      if (hostId !== input.hostId || device.id !== input.authorizationId && !groupRead)
+        throw Object.assign(new Error('执行设备身份或授权已变化'), { code: 'IDENTITY_CHANGED', status: 403 });
+      const execution = ctx.get?.('benchgoExecution');
+      if (!execution?.matchesSession?.(input))
+        throw Object.assign(new Error('目标设备尚无此工单的执行会话'), { code: 'EXECUTION_SESSION_UNAVAILABLE', status: 404 });
+      if (input.file !== undefined) {
+        if (!groupRead || input.native) throw Object.assign(new Error('当前设备未获得此执行的文件预览权限'), { status: 403, code: 'GROUP_REQUIRED' });
+        const file = await readResourceFile(ctx, input.sessionId, input.file);
+        authorizePairedDevice(device);
+        if (!group.enabled() || !group.member(input.authorizationId))
+          throw Object.assign(new Error('工单原授权已失效'), { code: 'UNAUTHORIZED', status: 403 });
+        return { hostId, authorizationId: device.id, sessionId: input.sessionId, file };
+      }
+      const history = { action: 'history', id: input.native === true ? 'native:' + input.sessionId : input.sessionId, before: input.before };
+      const result = input.native === true ? await native.dispatch(history, { execution: true }) : await sessions.executionHistory(history);
+      authorizePairedDevice(device);
+      if (groupRead && (!group.enabled() || !group.member(input.authorizationId)))
+        throw Object.assign(new Error('工单原授权已失效'), { code: 'UNAUTHORIZED', status: 403 });
+      const { messages, running, hasMore, cursor, truncated } = result;
+      return { hostId, authorizationId: device.id, sessionId: input.sessionId, messages, running, hasMore, cursor, truncated };
+    }
     if (input?.action === 'workspaceAction') {
       const result = await workspaceProjectAction(ctx, input, {
         directory: config.directory ? join(directory, '..') : ctx.get('benchgo').directory,
@@ -287,7 +466,7 @@ async function mountLinkHost(ctx, config) {
     const changed = [...new Set([...revoked, ...joined])];
     if (!changed.length) return;
     await Promise.allSettled([
-      ...revoked.flatMap(id => [sessions.revoke(id), workbench?.revoke(id), sessionActions.revoke(id), ctx.get?.('benchgoExecution')?.revokePrincipal?.(id)]),
+      ...revoked.flatMap(id => [sessions.revoke(id), workbench?.revoke(id), sessionActions.revoke(id), resourceTerminals.revoke(id), ctx.get?.('benchgoExecution')?.revokePrincipal?.(id)]),
       deviceCenter?.then(center => center.invalidateGroup(changed)),
       cloudCenter?.then(center => center.invalidateGroup(changed)),
       groupAssets.revoke(revoked),
@@ -306,13 +485,90 @@ async function mountLinkHost(ctx, config) {
     const prior = row.routes.filter(route => route.kind === 'relay' && !known.has(route.url));
     return [...direct.slice(0, 16 - shared.length), ...shared, ...prior].slice(0, 16);
   };
-  const groupRequest = async (target, input, signal) => (await remoteJson(target, '/link/api/rpc', { action: 'deviceGroup', ...input }, { signal, timeout: 4000 })).value;
+  const groupRequest = async (target, input, signal, timeout = 4000) => (await remoteJson(target, '/link/api/rpc', { action: 'deviceGroup', ...input }, { signal, timeout })).value;
   const groupTarget = row => {
     const routes = groupRoutes(row), first = routes[0];
     if (!first && !row.publicUrl) throw Object.assign(new Error('登记主机暂时没有可用路线'), { status: 503 });
     return { ...first, url: row.publicUrl || first.url, pin: row.publicUrl ? undefined : first.pin, hostId: row.id,
       routes, pairedEndpointFallback: Boolean(row.publicUrl), authorize: () => group.token(row.id) };
   };
+  const usageService = () => {
+    const usage = ctx.get?.('benchgoUsage');
+    if (!usage) throw Object.assign(new Error('用量服务尚未就绪'), { status: 503 });
+    return usage;
+  };
+  function groupReadScope(operation, device) {
+    if (device) authorizePairedDevice(device);
+    if (device && !device.groupMember || !group.enabled()) return;
+    const activeMembers = () => group.members().filter(row => !row.removed);
+    const groupId = group.snapshot().id, members = activeMembers(), authorityId = group.authorityMember()?.id;
+    const assistantOperation = operation === 'bots' || operation === 'profile';
+    const roster = rows => JSON.stringify(rows.map(({ id, generation }) => [id, generation]).sort());
+    const membership = roster(members);
+    const assertCurrent = () => {
+      if (device) authorizePairedDevice(device);
+      if (closed || !group.enabled() || group.snapshot()?.id !== groupId || roster(activeMembers()) !== membership
+        || assistantOperation && group.authorityMember()?.id !== authorityId)
+        throw Object.assign(new Error('设备组已变更，请刷新后重试'), { status: 409, code: 'GROUP_CHANGED' });
+    };
+    const devices = members.map(row => {
+      const entry = { id: row.id, name: row.name, generation: row.generation };
+      if (row.id === group.localId || row.deviceType === 'mobile') return entry;
+      let route;
+      async function call(query, signal, write = false) {
+        assertCurrent();
+        // Channel verification and QR polling wait for the upstream platform on the owning host.
+        const timeout = operation === 'bots' && query?.op === 'connection' ? 40_000 : 4000;
+        const bounded = AbortSignal.any([groupStop.signal, AbortSignal.timeout(timeout + 2000), ...(signal ? [signal] : [])]);
+        const request = target => groupRequest(target, { operation, groupId,
+          ...(assistantOperation ? { targetGeneration: row.generation } : {}),
+          query: assistantOperation ? group.seal(row.id, query, `${operation}-request`) : query }, bounded, timeout);
+        let response;
+        try {
+          if (route) response = await request(route);
+          else if (write) {
+            route = await selectRoute(groupTarget(group.member(row.id)), { signal: bounded, timeout: 1200 });
+            assertCurrent();
+            response = await request(route);
+          } else route = await selectRoute(groupTarget(group.member(row.id)), {
+            signal: bounded, timeout: 1200, accept: async target => { response = await request(target); },
+          });
+        } catch (error) {
+          signal?.throwIfAborted();
+          assertCurrent();
+          if (operation === 'profile' && error.status === 422 && !error.code && error.message === '不支持的设备组操作')
+            throw Object.assign(new Error(`请更新设备「${row.name}」上的 BenchGo 以使用共享档案`, { cause: error }), { code: 'GROUP_ASSISTANT_UNAVAILABLE', status: 503 });
+          if (assistantOperation && ['offline', 'connecting'].includes(deviceConnectionFailure(error).status) && error.code !== 'GROUP_ASSISTANT_UNAVAILABLE')
+            throw Object.assign(new Error(`设备「${row.name}」暂不可达`, { cause: error }), { code: 'GROUP_ASSISTANT_OFFLINE', status: 503 });
+          throw error;
+        }
+        assertCurrent();
+        if (response.hostId !== row.id) throw new Error('响应的设备身份不一致');
+        if (!assistantOperation) return response[operation];
+        const result = group.unseal(row.id, response[operation], `${operation}-response`);
+        if (result.error) throw Object.assign(new Error(result.error.message), result.error);
+        return result.value;
+      }
+      return { ...entry, read: call, ...(assistantOperation ? { call: (query, signal) => call(query, signal, true) } : {}) };
+    });
+    return { groupId, localId: group.localId, authorityId, devices, assertCurrent };
+  }
+  const usageScope = device => groupReadScope('usage', device);
+  async function controlGroupTask(hostId, command, signal) {
+    const groupId = group.snapshot()?.id;
+    const member = group.enabled() && group.member(hostId);
+    if (!member || member.deviceType === 'mobile' || hostId === group.localId)
+      throw Object.assign(new Error('找不到工单的所属设备'), { status: 404 });
+    const bounded = AbortSignal.any([groupStop.signal, AbortSignal.timeout(6000), ...(signal ? [signal] : [])]);
+    const target = await selectRoute(groupTarget(member), { signal: bounded, timeout: 1200 });
+    bounded.throwIfAborted();
+    const current = group.enabled() && group.member(hostId);
+    if (!current || group.snapshot()?.id !== groupId || current.generation !== member.generation)
+      throw Object.assign(new Error('设备组已变更，请刷新后重试'), { status: 409 });
+    const response = await groupRequest(target, { operation: 'taskControl', groupId, command }, bounded);
+    if (response.hostId !== hostId) throw new Error('响应的设备身份不一致');
+    return response.result;
+  }
   const groupAssets = createGroupAssets({ group, store, identity, getCenter: () => getCenter(), targetFor: groupTarget,
     async request(target, input) {
       const selected = await selectRoute(target);
@@ -460,6 +716,7 @@ async function mountLinkHost(ctx, config) {
   const start = () => hostScope(ctx)(async () => {
     identity ??= await loadIdentity(directory);
     workbench = createWorkbench(ctx, store, { webRoot, workbenchRoot: config.workbenchRoot, deviceCenter: groupCenter, resourceNavigation: pairedResourceNavigation,
+      usage: (input, device, signal) => usageService().query(input, usageScope(device), signal),
       hostName: () => group.member(group.localId)?.name ?? store.state.name });
     listener = await listen({ identity, config: { ...store.state }, webRoot, store, dispatch, workbench, runRequest: operation => hostScope(ctx)(operation), routes: connectionRoutes, hostName: () => group.member(group.localId)?.name ?? store.state.name, activeGroup: () => group.enabled() ? group.snapshot().id : undefined, authenticateGroup: (token, path) => {
       const member = group.authenticate(token);
@@ -669,7 +926,7 @@ async function mountLinkHost(ctx, config) {
     managementFlights.set(operation.id, task);
     return task;
   };
-  const pairedResourceNavigation = async (input, device, { signal, origin }) => {
+  const pairedResourceNavigation = async (input, device, { signal }) => {
     const authorize = () => {
       authorizePairedDevice(device);
       if (device.groupMember && (!group.enabled() || !group.member(device.id)))
@@ -678,17 +935,7 @@ async function mountLinkHost(ctx, config) {
     };
     authorize();
     const center = await getCenter();
-    const scope = { includeGroup: device.groupMember === true };
-    if (input.action !== 'select') return center.groupResourceApi({ ...input, signal }, authorize, scope);
-    await center.groupResourceApi({ action: 'devices' }, authorize, scope).then(value => {
-      if (!value.devices.some(row => row.id === input.deviceId && row.kind !== 'local')) throw Object.assign(new Error('此设备不在工作台所属设备组中'), { status: 403 });
-    });
-    if (!cloudGateway) throw Object.assign(new Error('请使用桌面工作台打开其他组成员的资源，或配置云端设备网关'), { status: 409, code: 'CLOUD_DEVICE_GATEWAY_REQUIRED' });
-    const cloud = await getCloudCenter();
-    authorize();
-    const value = await cloud.select(input.deviceId, origin, input.resource);
-    authorize();
-    return value;
+    return center.groupResourceApi({ ...input, signal }, authorize, { includeGroup: device.groupMember === true });
   };
   const groupCenter = async (input, device) => {
     const authorize = () => {
@@ -852,7 +1099,8 @@ async function mountLinkHost(ctx, config) {
       try {
         if (closed) throw new Error('Link 已关闭');
         const input = await request.json();
-        if (!['launch', 'devices', 'select', 'resources', 'resourceScope', 'setResourceScope', 'sessionAction'].includes(input.action)) throw new Error('不支持的设备操作');
+        const resourceAction = ['resources', 'resourceScope', 'setResourceScope', 'sessionAction', 'executionSession', 'groupResource'].includes(input.action);
+        if (!resourceAction && !['launch', 'devices', 'select'].includes(input.action)) throw new Error('不支持的设备操作');
         const requestedParent = input.parentOrigin;
         // The official HTTP bridge uses dsh.internal in request.url; browser
         // Origin and the carrier Host retain the actual admitted page address.
@@ -867,13 +1115,13 @@ async function mountLinkHost(ctx, config) {
           if (input.action === 'select') throw new Error('请在本机切换已保存的设备');
           if (!cloudGateway || page.origin !== cloudAccess.origin) return Response.json({ error: '请配置云端设备网关后重试；本机 BenchGo 可继续管理设备。', code: 'CLOUD_DEVICE_GATEWAY_REQUIRED' }, { status: 409, headers: { 'cache-control': 'no-store' } });
           const center = await getCloudCenter();
-          const value = input.action === 'devices' ? center.devices() : ['resources','resourceScope','setResourceScope','sessionAction'].includes(input.action) ? await center.api({ ...input, signal: request.signal }) : center.launch(page.origin);
+          const value = input.action === 'devices' ? center.devices() : resourceAction ? await center.api({ ...input, signal: request.signal }) : center.launch(page.origin);
           return Response.json(value, { headers: { 'cache-control': 'no-store' } });
         }
         const center = await getCenter();
         if (closed) throw new Error('Link 已关闭');
         if (input.action === 'select' && (typeof input.deviceId !== 'string' || !input.deviceId)) throw new Error('请选择已保存的设备');
-        const value = input.action === 'devices' ? center.devices() : ['resources','resourceScope','setResourceScope','sessionAction'].includes(input.action) ? await center.api({ ...input, signal: request.signal }) : input.action === 'select'
+        const value = input.action === 'devices' ? center.devices() : resourceAction ? await center.api({ ...input, signal: request.signal }) : input.action === 'select'
           ? await center.select(input.deviceId, parent, input.resource) : center.launch(parent);
         return Response.json(value, { headers: { 'cache-control': 'no-store' } });
       } catch (error) { return Response.json({ error: error.message, ...(error.code ? { code: error.code } : {}) }, { status: error.status ?? error.statusCode ?? 400, headers: { 'cache-control': 'no-store' } }); }
@@ -887,6 +1135,7 @@ async function mountLinkHost(ctx, config) {
     closing = (async () => {
       await groupSync?.catch(() => {});
       await group.flush();
+      await resourceTerminals.close();
       const cloudClosing = cloudAccess.close();
       await (await deviceCenter?.catch(() => undefined))?.close();
       await cloudGateway?.close();
@@ -914,7 +1163,11 @@ async function mountLinkHost(ctx, config) {
     },
   }));
   const service = {
-    admin, status, close, configurationSnapshot,
+    admin, status, close, configurationSnapshot, usageScope,
+    taskScope: () => groupReadScope('tasks'),
+    botScope: () => groupReadScope('bots'),
+    profileScope: () => groupReadScope('profile'),
+    controlGroupTask,
     integrationToken,
     integrationEndpoint() {
       const relay = connectedRelay();

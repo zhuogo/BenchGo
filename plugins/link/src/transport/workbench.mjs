@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import { gzipStatic } from './static-encoding.mjs';
+import { linkWebAsset } from './web-assets.mjs';
 
 export const WORKBENCH_PATH = '/link/workbench/';
 const COOKIE = 'dsh_link_workbench';
@@ -54,7 +55,7 @@ async function writeChunk(res, chunk, signal) {
 }
 
 /** Same installed UI and Gateway, admitted exclusively by a paired device. */
-export function createWorkbench(ctx, store, { webRoot, workbenchRoot, deviceCenter, resourceNavigation, hostName = () => store.state.name } = {}) {
+export function createWorkbench(ctx, store, { webRoot, workbenchRoot, deviceCenter, resourceNavigation, usage, hostName = () => store.state.name } = {}) {
   const peers = new Map();
   const resolveAsset = async path => {
     const root = await realpath(frontendRoot(ctx, workbenchRoot));
@@ -170,7 +171,7 @@ export function createWorkbench(ctx, store, { webRoot, workbenchRoot, deviceCent
           await sendResponse(Response.json(value)); return;
         }
         if (!['GET', 'HEAD'].includes(req.method)) throw fail('不支持的方法', 405);
-        const file = { '': 'index.html', 'app.js': 'app.js', 'app.css': 'app.css' }[centerPath];
+        const file = linkWebAsset(centerPath);
         if (centerPath === 'device-config.js') {
           await sendResponse(new Response('globalThis.__DSH_DEVICE_CENTER__=true;globalThis.__DSH_PAIRED_DEVICE_CENTER__=true;globalThis.__DSH_DEVICE_PARENT_ORIGIN__=location.origin;', { headers: { 'content-type': mime['.js'] } })); return;
         }
@@ -245,6 +246,12 @@ export function createWorkbench(ctx, store, { webRoot, workbenchRoot, deviceCent
         res.writeHead(200, { ...headers, 'content-type': 'application/json; charset=utf-8' }); res.end('{"apps":[]}'); return;
       }
       if (path.startsWith('api/')) {
+        if (path === 'api/commander/usage' && usage && req.method === 'POST') {
+          if (req.headers['sec-fetch-site'] === 'cross-site') throw fail('来源未授权', 403);
+          const input = await json(req);
+          const value = await usage(input, device, signal);
+          await sendResponse(Response.json(value)); return;
+        }
         if (path === 'api/group-resources' || path === 'api/commander-devices' && req.method === 'POST' && resourceNavigation) {
           if (req.method !== 'POST') throw fail('不支持的方法', 405);
           if (!resourceNavigation) throw fail('当前工作台未开放资源导航', 403);

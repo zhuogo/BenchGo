@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import { transformSync } from 'esbuild';
+import { ThemePresenter } from '../../../deepseek-harness/packages/client/ui-layout/src/client/theme-presenter.ts';
+import { inheritWorkbenchTheme } from '../../link/client/device-theme.mjs';
 
 const require = createRequire(new URL('../../../deepseek-harness/packages/client/ui-sidebar/package.json', import.meta.url));
 const React = require('react');
@@ -63,52 +65,101 @@ for (const [preference, scheme] of [['light', 'light'], ['dark', 'dark'], ['syst
   });
 }
 
-test('wide and rail footer keep shortcuts ordered and open GitHub in the external browser', () => {
+test('embedded workbench shortcut follows the visible palette and restores its saved choice', async () => {
+  const dom = new JSDOM('<iframe></iframe>', { url: 'https://workbench.test/' });
+  const parent = dom.window;
+  const frame = parent.document.querySelector('iframe');
+  let saved = 'system';
+  const writes = [];
+  async function open(host, lastTheme) {
+    host.location.hash = '#themeParentOrigin=https%3A%2F%2Fworkbench.test&theme=' + lastTheme;
+    host.document.body.innerHTML = '<div id="root"></div>';
+    const { document } = host;
+    const previous = new Map();
+    for (const [key, value] of Object.entries({ window: host, document, getComputedStyle: host.getComputedStyle.bind(host), IS_REACT_ACT_ENVIRONMENT: true })) {
+      previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+      Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+    }
+    inheritWorkbenchTheme(host);
+    const presenter = new ThemePresenter();
+    const listeners = new Set();
+    const snapshot = () => ({ preference: saved, active: { colorScheme: saved === 'system' ? 'light' : saved, tokens: {} }, fontSizes: {}, fontFamilies: {} });
+    const source = createThemeSource({
+      theme: { getTheme: snapshot, setTheme: value => {
+        saved = value;
+        writes.push(value);
+        presenter.apply(snapshot());
+        for (const listener of listeners) listener();
+      } },
+      on: (_event, listener) => { listeners.add(listener); return () => listeners.delete(listener); },
+    }, host);
+    const app = createRoot(document.getElementById('root'));
+    await React.act(async () => {
+      presenter.apply(snapshot());
+      app.render(React.createElement(ThemeLauncher, { theme: source }));
+    });
+    const button = document.querySelector('button');
+    return {
+      label: () => button.getAttribute('aria-label'),
+      palette: () => [document.documentElement.style.colorScheme, document.body.hasAttribute('data-ds-dark-theme')],
+      toggle: () => React.act(async () => button.click()),
+      inherit: theme => React.act(async () => host.dispatchEvent(new host.MessageEvent('message', {
+        source: parent, origin: parent.location.origin, data: { type: 'dsh-devices:theme', theme },
+      }))),
+      close() {
+        React.act(() => app.unmount());
+        for (const [key, descriptor] of previous) {
+          if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+          else delete globalThis[key];
+        }
+      },
+    };
+  }
+  try {
+    const remote = await open(frame.contentWindow, 'light');
+    try {
+      assert.deepEqual(remote.palette(), ['light', false]);
+      await remote.inherit('dark');
+      assert.deepEqual(remote.palette(), ['dark', true]);
+      assert.equal(remote.label(), '切换到浅色模式');
+      await remote.toggle();
+      assert.deepEqual(remote.palette(), ['light', false]);
+      await remote.toggle();
+      assert.deepEqual(remote.palette(), ['dark', true]);
+      await remote.inherit('light');
+      assert.deepEqual(remote.palette(), ['dark', true]);
+      assert.deepEqual(writes, ['light', 'dark']);
+    } finally { remote.close(); }
+    const reloaded = parent.document.body.appendChild(parent.document.createElement('iframe'));
+    const restored = await open(reloaded.contentWindow, 'light');
+    try { assert.deepEqual(restored.palette(), ['dark', true]); }
+    finally { restored.close(); }
+  } finally { dom.window.close(); }
+});
+
+test('the settings slot sends only the settings trigger to the rail and retains the usage dialog', () => {
   const source = readFileSync(new URL('../client/index.jsx', import.meta.url), 'utf8');
   const code = transformSync(source + '\nexport { SettingsLauncher };', { loader: 'jsx', format: 'cjs' }).code;
-  const UsageLauncher = () => null;
-  const UpdateLauncher = () => null;
-  const LinkIconMedium = () => null;
+  const RailSettings = () => null;
+  const UsageDialog = () => null;
   const Stub = () => null;
-  const opened = [];
   const module = { exports: {} };
-  runInNewContext(code, { module, exports: module.exports, window: { open: (...args) => opened.push(args) }, require: id => {
-    if (id === 'react') return { ...React, useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() };
-    if (id === './theme-launcher.jsx') return { ThemeLauncher };
-    if (id === './usage.jsx') return { UsageLauncher, UsageDialog: Stub };
-    if (id === './updates.jsx') return { UpdateLauncher };
+  runInNewContext(code, { module, exports: module.exports, require: id => {
+    if (id === 'react') return { ...React, useSyncExternalStore: (_subscribe, snapshot) => snapshot() };
+    if (id === './workbench-destination.mjs') return { currentWorkbenchPage: () => null };
+    if (id === './workbench-sidebar.jsx') return { RailSettings };
+    if (id === './usage.jsx') return { UsageDialog };
     if (id === './iconsax.jsx') return { UIIcon: Stub };
-    if (id === '@deepseek-ai/dsh-client-ui-primitives') return { Tooltip: Stub, LinkIconMedium };
+    if (id === '@deepseek-ai/dsh-client-ui-primitives') return { Tooltip: Stub };
     return {};
   } });
-  for (const wide of [true, false]) {
-    const theme = {};
-    const tree = module.exports.SettingsLauncher({ wide, theme, openSettings() {} });
-    const children = React.Children.toArray(tree.props.children);
-    const position = children.findIndex(child => child.type === ThemeLauncher);
-    assert(position >= 0);
-    assert.equal(children[position + 1].type, UpdateLauncher);
-    assert.equal(children[position + 2].type, UsageLauncher);
-    assert.equal(children[position].props.theme, theme);
-    assert.equal(tree.props.className.includes('cmd-settings-row-rail'), !wide);
-    const github = children.at(-1);
-    assert.equal(github.props.label, 'GitHub');
-    for (const child of [children[0], children.at(-2), github]) {
-      assert.equal(child.props.side, 'top');
-      assert.equal(child.props.gap, 10);
-    }
-    const button = github.props.children;
-    assert.equal(button.type, 'button');
-    assert.equal(button.props.type, 'button');
-    assert.equal(button.props.className, 'cmd-archive-launcher');
-    assert.equal(button.props['aria-label'], '在浏览器中打开 GitHub 项目');
-    assert.equal(button.props.children.type, LinkIconMedium);
-    assert.equal(button.props.children.props.kind, 'url');
-    assert.equal(button.props.children.props.href, 'https://github.com/zhuogo/BenchGo');
-    button.props.onClick();
-    assert.deepEqual(opened.at(-1), ['https://github.com/zhuogo/BenchGo', '_blank', 'noopener,noreferrer']);
-  }
-  assert.equal(opened.length, 2);
-  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  assert(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-theme'));
+  let opened = false;
+  const tree = module.exports.SettingsLauncher({ openSettings: () => { opened = true; } });
+  const [portal, usage] = React.Children.toArray(tree.props.children);
+  assert.equal(tree.type, React.Fragment);
+  assert.equal(portal.type, RailSettings);
+  assert.equal(usage.type, UsageDialog);
+  assert.equal(portal.props.children.props.children.type, 'button');
+  portal.props.children.props.children.props.onClick();
+  assert(opened);
 });

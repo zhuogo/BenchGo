@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile, copyFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,11 +12,64 @@ import { runInNewContext } from 'node:vm';
 import { prepareTrayInput, prepareApplicationMenuInput, trayLabelsPlugin, prepareDesktopTray, verifyTrayBundle } from './prepare-tray.mjs';
 import { verifyUpdateBridgeBundle } from './prepare-update-bridge.mjs';
 import { verifyBrowserStorageBundle } from './prepare-browser-storage.mjs';
+import { attachWorkbenchRail } from './prepare-workbench-rail.mjs';
+import { railSpans } from '../../plugins/base/client/workbench-rail-geometry.mjs';
 import config, { verifyPackagedEnrollment } from './electron-builder.config.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const trayPath = join(root, 'deepseek-harness/apps/desktop/lib/types/tray.js');
 const mainInputPath = join(root, 'deepseek-harness/apps/desktop/lib/types/main.js');
+
+test('Windows rail shape follows the toolbar and native window state', () => {
+  const window = new EventEmitter();
+  const shapes = [], states = [];
+  let fullscreen = false, maximized = false;
+  window.webContents = Object.assign(new EventEmitter(), {
+    send: (_channel, state) => states.push(state),
+  });
+  Object.assign(window, {
+    isDestroyed: () => false,
+    isFullScreen: () => fullscreen,
+    isMaximized: () => maximized,
+  });
+  const position = attachWorkbenchRail(window, (rail, pinned) => shapes.push(pinned ? null : rail));
+  position({ top: 75, height: 200 });
+  const hits = (x, y) => railSpans(y, 900, 700, shapes.at(-1)).some(([left, right]) => x >= left && x < right);
+  assert(hits(0, 180));
+  assert(!hits(46, 0));
+  assert(hits(46, 8));
+  for (const [near, far] of [[74, 64], [276, 286]]) {
+    assert(hits(40, near), 'Root is attached to the frame at each end');
+    assert(!hits(40, far), 'Root tapers at each end');
+    assert(!hits(23, near), 'Outside the shoulder, the hidden grip leaves desktop exposed');
+    assert(hits(46, far), 'The main frame retains its edge');
+  }
+  position({ top: 75, height: 200, grip: true });
+  assert(hits(23, 68));
+  assert(!hits(10, 68));
+  position({ top: -100, height: 200 });
+  assert.equal(shapes.length, 3);
+  window.webContents.emit('did-start-navigation', { isMainFrame: false, isInPlace: false });
+  assert.equal(shapes.length, 3, 'An iframe navigation keeps the current rail region');
+  window.webContents.emit('did-start-navigation', { isMainFrame: true, isInPlace: true });
+  assert.equal(shapes.length, 3, 'Same-document navigation keeps the current rail region');
+  fullscreen = true;
+  window.emit('enter-full-screen');
+  assert.equal(shapes.at(-1), null);
+  fullscreen = false;
+  window.emit('leave-full-screen');
+  assert(hits(23, 68));
+  maximized = true;
+  window.emit('maximize');
+  assert.equal(shapes.at(-1), null);
+  assert.equal(states.at(-1), true);
+  maximized = false;
+  window.emit('unmaximize');
+  window.webContents.emit('did-start-navigation', { isMainFrame: true, isInPlace: false });
+  assert.equal(shapes.at(-1), undefined);
+  position(null);
+  assert.equal(shapes.at(-1), undefined);
+});
 
 test('packaged enrollment resources must exactly match the reviewed source', async t => {
   const resources = await mkdtemp(join(tmpdir(), 'benchgo-enrollment-resources-'));

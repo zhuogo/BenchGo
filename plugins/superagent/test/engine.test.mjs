@@ -1,3 +1,5 @@
+import { enterSession, SessionDataProvider } from '../../shared/test/session-fixture.mjs';
+import { buildSessionHeader } from '../../../deepseek-harness/packages/core/session/lib/index.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -13,6 +15,7 @@ import { channelSessionKey } from '../src/channel-policy.mjs';
 import { createIntegrationConversationTitles } from '../src/integration-conversation-titles.mjs';
 import { channelMessageRecordOf } from '../src/channel-session-record.mjs';
 import { createAssistantStore } from '../src/store.mjs';
+import { profileDocuments } from '../src/profile-documents.mjs';
 import { createAssignmentExecutor } from '../src/assignment-executor.mjs';
 import { createAssistantOrchestrationStore } from '../src/orchestration-store.mjs';
 import { createDesktopDelegationService, currentHumanInstruction } from '../src/desktop-delegation-service.mjs';
@@ -40,12 +43,17 @@ const requireHarness = createRequire(new URL('../../../deepseek-harness/packages
 const load = name => import(pathToFileURL(requireHarness.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
 const { default: LlmRuntime, LlmAdapter, createUserMessage, HarnessError } = await load('@deepseek-ai/dsh-llm');
-const modules = await Promise.all(['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(load));
+const modules = await Promise.all(['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(load));
 const loadPackage = (directory, name) => import(pathToFileURL(createRequire(new URL(`../../../deepseek-harness/packages/${directory}/package.json`, import.meta.url)).resolve(name)).href);
 const { default: Compaction } = await loadPackage('compaction/compaction-basic', '@deepseek-ai/dsh-compaction-basic');
 const { default: TokenMeter } = await loadPackage('llm/token-meter', '@deepseek-ai/dsh-token-meter');
 const NativeToolRegistry = await loadPackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native');
 const text = value => [{ type: 'block-start', index: 0, blockType: 'text' }, { type: 'text-delta', index: 0, text: value }, { type: 'block-end', index: 0, block: { type: 'text', text: value } }, { type: 'finish', reason: { kind: 'stop' } }];
+const modelTool = (name, id, args) => [
+  { type: 'block-start', index: 0, blockType: 'tool-call' },
+  { type: 'block-end', index: 0, block: { type: 'tool-call', id, name, arguments: JSON.stringify(args) } },
+  { type: 'finish', reason: { kind: 'tool-calls' } },
+];
 // Official tools.execute settles a raw model-call batch; tests issue one call and read its result.
 async function executeTool(ctx, { agent, name, arguments: args, callId, signal }) {
   const batch = await ctx.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: callId, name, arguments: JSON.stringify(args ?? {}) }] });
@@ -82,8 +90,9 @@ function continuationDelegationTools(ctx, database) {
 
 async function fixture(t, script, options = {}) {
   const ctx = new Context();
+  await ctx.plugin(SessionDataProvider);
   await ctx.plugin(LlmRuntime);
-  for (let i = 0; i < modules.length; i++) await ctx.plugin(modules[i].default, i === modules.length - 1 ? { agents: [] } : i === 2 ? { personaPrefix: 'Coding agent using {{model}}' } : undefined);
+  for (let i = 0; i < modules.length; i++) await ctx.plugin(modules[i].default, i === 2 ? { personaPrefix: 'Coding agent using {{model}}' } : undefined);
   await ctx.plugin(TokenMeter);
   await ctx.plugin(NativeToolRegistry);
   if (options.install) await options.install(ctx);
@@ -94,6 +103,10 @@ async function fixture(t, script, options = {}) {
   let profile = { identity: 'Be concise.', user: 'User profile' };
   const requests = [];
   class Adapter extends LlmAdapter {
+    async listModels(provider) {
+      if (!options.catalogModels) return super.listModels(provider);
+      return Promise.all(options.catalogModels.map(model => this.resolveModel(provider, model)));
+    }
     // Official model switches check context capacity, so fixture models declare a window.
     async resolveModel(provider, model) { return { provider, id: model, name: model, context: { contextWindow: options.contextWindow ?? 131072 }, ...(options.reasoning ? { reasoning: options.reasoning } : {}) }; }
     async *stream(request) {
@@ -136,6 +149,227 @@ async function fixture(t, script, options = {}) {
     async reloadEngine() { await engine.dispose(); engine = await createEngine(ctx); this.engine = engine; return engine; },
     setConfig: value => { config = value; }, setProfile: value => { profile = value; } };
 }
+
+test('BOTs keep distinct Router sessions, profile documents and resume free-form onboarding', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'benchgo-bot-onboarding-'));
+  const store = await createAssistantStore({ dataDirectory: directory });
+  await store.updateConfig({ models: [{ providerId: 'test', modelId: 'first' }] });
+  const f = await fixture(t, request => {
+    const last = request.messages.findLast(message => ['user', 'tool'].includes(message.role) && message.source?.kind !== 'runtime-context');
+    if (last?.role === 'tool') return text('好的，记下了。');
+    const input = last?.content?.find(block => block.type === 'text')?.text;
+    if (input === '叫小明，帮我整理读书笔记，语气安静，形象下次再说') {
+      return modelTool('assistant_bot_profile', 'first-profile', { name: '小明', duties: '整理读书笔记', tone: '安静', onboarding: 'deferred' });
+    }
+    if (input === '接着设置，想要蓝色的形象，就这样') {
+      return modelTool('assistant_bot_profile', 'continue-profile', { appearance: '蓝色', onboarding: 'complete' });
+    }
+    return text('你好');
+  }, { store, persistenceRoot: join(directory, 'sessions'), setupTools(scope, input) {
+    return createRouterTools({ ctx: f.ctx, store, database: store.orchestration, shutdown: new AbortController(), get engine() { return f.engine; } })(scope, input);
+  } });
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dispatch = createAssistantDispatch({ engine: f.engine, store, shutdown: new AbortController() });
+  assert.deepEqual(await dispatch({ action: 'listBots' }), [{ id: 'default', threadId: 'main', name: '野生BOT', pinned: false }]);
+  const [first, second] = await Promise.all([dispatch({ action: 'createBot' }), dispatch({ action: 'createBot', name: '小红' })]);
+  assert.notEqual(first.threadId, second.threadId);
+  const owner = { principal: { kind: 'owner' } };
+  for (const name of ['AGENTS.md', 'TOOLS.md']) {
+    const read = botId => dispatch({ action: 'botDocument', botId, document: { op: 'read', name } }, owner);
+    const initial = (await read(first.id)).document;
+    const input = { action: 'botDocument', botId: first.id, document: { op: 'update', name, content: '只给第一个 BOT', expectedHash: initial.hash } };
+    assert.equal((await dispatch(input, owner)).document.content, input.document.content);
+    assert.equal((await read(second.id)).document.content, initial.content);
+    await assert.rejects(dispatch(input, owner), { code: 'HASH_CONFLICT' });
+  }
+  const firstSession = await dispatch({ action: 'ensure', threadId: first.threadId });
+  const secondSession = await dispatch({ action: 'ensure', threadId: second.threadId });
+  assert.notEqual(firstSession.sessionId, secondSession.sessionId);
+  assert.match((await f.engine.history(first.threadId)).messages[0].text, /叫什么.*做什么.*怎么跟你说话.*长什么样/s);
+  await dispatch({ action: 'pinBot', botId: second.id, pinned: true });
+  assert.equal((await dispatch({ action: 'listBots' }))[0].id, second.id);
+  await f.engine.send({ threadId: first.threadId, text: '叫小明，帮我整理读书笔记，语气安静，形象下次再说' });
+  await (await f.engine.ensureSession({ threadId: first.threadId })).whenIdle();
+  const firstIdentity = (await profileDocuments(store, { op: 'read', name: 'IDENTITY.md' }, { threadId: first.threadId })).document;
+  assert.match(firstIdentity.content, /name: "小明"[\s\S]*整理读书笔记/);
+  assert.equal((await store.bots.forThread(first.threadId)).onboarding, 'deferred');
+  const secondContext = await store.getContext(second.threadId);
+  assert.equal(secondContext.bot.name, '小红');
+  assert.ok(secondContext.documents.every(document => !document.content.includes('整理读书笔记')));
+  assert.match((await store.getContext(first.threadId)).documents.find(document => document.name === 'AGENTS.md').content, /只给第一个 BOT/);
+  assert.equal((await profileDocuments(store, { op: 'read', name: 'TOOLS.md' }, { kind: 'conversation', threadId: first.threadId })).document.content, '只给第一个 BOT');
+  assert.equal((await store.getContext(first.threadId)).documents.find(document => document.name === 'USER.md').hash,
+    secondContext.documents.find(document => document.name === 'USER.md').hash);
+  await f.reloadEngine();
+  assert.equal((await f.engine.ensureSession({ threadId: first.threadId })).id, firstSession.sessionId);
+  await f.engine.send({ threadId: first.threadId, text: '接着设置，想要蓝色的形象，就这样' });
+  await (await f.engine.ensureSession({ threadId: first.threadId })).whenIdle();
+  const botContext = await store.getContext(first.threadId);
+  assert.equal(botContext.bot.onboarding, 'complete');
+  assert.match(botContext.documents.find(document => document.name === 'SOUL.md').content, /安静[\s\S]*蓝色/);
+  assert.equal((await f.engine.history(first.threadId)).messages.filter(row => row.id.startsWith('reply:bot-welcome:')).length, 1);
+});
+
+test('BOT peer consultation returns exactly once to its originating chat while other conversations continue', { timeout: 60000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'benchgo-bot-consultation-'));
+  const store = await createAssistantStore({ dataDirectory: directory });
+  await store.updateConfig({ models: [{ providerId: 'test', modelId: 'first' }] });
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  const question = '你选哪套方案？';
+  let targetBotId, consultationRuns = 0, consultationTools;
+  const f = await fixture(t, async request => {
+    if (request.messages.some(message => message.source?.kind === 'benchgo-bot-consultation')) {
+      consultationRuns++;
+      consultationTools = request.tools ?? [];
+      entered.resolve();
+      await release.promise;
+      return text('原文答复：乙方建议采用方案二。');
+    }
+    const input = request.messages.findLast(message => ['user', 'tool'].includes(message.role) && message.source?.kind !== 'runtime-context');
+    if (input?.role === 'user' && input.content?.some(block => block.type === 'text' && block.text === '让乙方看看')) {
+      return modelTool('assistant_consult_bot', 'ask-second-bot', { botId: targetBotId, question });
+    }
+    return text('独立聊天答复');
+  }, { store, persistenceRoot: join(directory, 'sessions'), setupTools(scope, input) {
+    return createRouterTools({ ctx: f.ctx, store, database: store.orchestration, shutdown: new AbortController(), get engine() { return f.engine; } })(scope, input);
+  } });
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const [a, b] = await Promise.all([f.engine.createBot({ name: '甲方' }), f.engine.createBot({ name: '乙方' })]);
+  targetBotId = b.id;
+  const side = await f.engine.createThread({ parentThreadId: b.threadId, title: '乙方旁聊' });
+  assert.equal((await store.bots.forThread(side.id)).id, b.id);
+  const origin = await f.engine.send({ threadId: a.threadId, text: '让乙方看看' });
+  await (await f.engine.ensureSession({ threadId: a.threadId })).whenIdle();
+  const consultation = { threadId: a.threadId, sessionId: origin.sessionId, messageId: origin.messageId, targetBotId: b.id, question };
+  const receipt = (await store.getState()).requests.find(row => row.botConsultation);
+  try {
+    assert.ok(receipt, 'the Router tool saved a consultation from the original user message');
+    for (let attempt = 0; attempt < 100 && !consultationRuns; attempt++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(consultationRuns, 'the consultation entered the target BOT’s model request');
+    await entered.promise;
+    assert.ok(!consultationTools.some(tool => tool.name === 'assistant_reply'));
+    assert.equal((await f.engine.consultBot(consultation)).requestId, receipt.requestId);
+    await Promise.all([f.engine.send({ threadId: a.threadId, text: '甲方新对话内容' }), f.engine.send({ threadId: side.id, text: '乙方旁聊继续' })]);
+    await Promise.all([a.threadId, side.id].map(async threadId => (await f.engine.ensureSession({ threadId })).whenIdle()));
+    assert.ok((await f.engine.history(a.threadId)).messages.some(row => row.text === '甲方新对话内容'));
+    assert.ok((await f.engine.history(side.id)).messages.some(row => row.text === '独立聊天答复'));
+  } finally { release.resolve(); }
+  await (await f.engine.ensureSession({ threadId: b.threadId })).whenIdle();
+  let replies;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    replies = (await f.engine.history(a.threadId)).messages.filter(row => row.requestId === receipt.requestId);
+    if (replies.length) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(consultationRuns, 1);
+  assert.equal(replies.length, 1);
+  assert.deepEqual(replies[0].author, { id: b.id, name: '乙方' });
+  assert.equal(replies[0].replyTo, origin.messageId);
+  assert.equal(replies[0].text, '来自 乙方\n\n原文答复：乙方建议采用方案二。');
+  await f.reloadEngine();
+  assert.deepEqual((await f.engine.history(a.threadId)).messages.filter(row => row.requestId === receipt.requestId), replies);
+  assert.equal((await f.engine.history(b.threadId)).messages.length, 1);
+});
+
+test('group BOT consultation retries the durable host receipt and publishes the original answer once', { timeout: 60000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'benchgo-group-bot-consultation-'));
+  const peers = new Map(), groupId = 'test-group';
+  let reachable = true, loseAdmissionReceipt = true, consultations = 0, admissionCalls = 0;
+  const offline = () => Object.assign(new Error('设备暂不可达'), { code: 'GROUP_ASSISTANT_OFFLINE' });
+  const member = id => ({ id, name: id, generation: `${id}-generation` });
+  const setup = async id => {
+    const root = join(directory, id);
+    const store = await createAssistantStore({ dataDirectory: root });
+    await store.updateConfig({ models: [{ providerId: 'test', modelId: 'first' }] });
+    const peerId = id === 'Mac' ? 'Windows' : 'Mac';
+    const route = async (query, signal) => {
+      signal?.throwIfAborted();
+      if (!reachable) throw offline();
+      const result = await peers.get(peerId).engine.groupBotOperation(query, { groupId, hostId: id, generation: member(id).generation });
+      if (query.op === 'consult') {
+        admissionCalls++;
+        if (loseAdmissionReceipt) { loseAdmissionReceipt = false; throw offline(); }
+      }
+      return result;
+    };
+    const host = await fixture(t, request => {
+      if (request.messages.some(message => message.source?.kind === 'benchgo-bot-consultation')) {
+        consultations++;
+        return text('乙方原文。');
+      }
+      return text('本机答复。');
+    }, { store, persistenceRoot: join(root, 'sessions'), install(ctx) {
+      ctx.provide('benchgoLink', { botScope: () => ({ groupId, localId: id, authorityId: 'Mac', assertCurrent() {},
+        devices: [member(id), { ...member(peerId), read: route, call: route }] }) });
+    } });
+    peers.set(id, host);
+    return host;
+  };
+  const mac = await setup('Mac'), windows = await setup('Windows');
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const a = await mac.engine.createBot({ name: '甲方' }), b = await windows.engine.createBot({ name: '乙方' });
+  const catalog = await mac.engine.groupBots.list();
+  assert.equal(catalog.bots.find(row => row.id === b.id).hostId, 'Windows');
+  const dispatch = createAssistantDispatch({ engine: mac.engine, store: mac.store, shutdown: new AbortController() });
+  const owner = { principal: { kind: 'owner' } };
+  const target = { botId: b.id, hostId: 'Windows', hostGeneration: member('Windows').generation };
+  const sideAction = (operation, args) => dispatch({ action: 'groupBotThreads', ...target, operation, ...args }, owner);
+  await assert.rejects(dispatch({ action: 'groupBotThreads', ...target, operation: 'list' }), { code: 'OWNER_REQUIRED' });
+  assert.deepEqual((await sideAction('list')).threads, []);
+  const side = await sideAction('create');
+  assert.equal((await windows.store.bots.forThread(side.threadId)).id, b.id);
+  assert.deepEqual((await sideAction('list')).threads.map(thread => thread.id), [side.threadId]);
+  await assert.rejects(sideAction('open', { threadId: b.threadId }), { code: 'BOT_SESSION_CHANGED' });
+  await assert.rejects(sideAction('open', { threadId: side.threadId, botId: 'default' }), { code: 'BOT_SESSION_CHANGED' });
+  const sideRef = { ...target, threadId: side.threadId, sessionId: side.sessionId };
+  await dispatch({ action: 'groupBotSend', ...sideRef, text: '沿原旁聊续聊', requestId: 'side-resume' }, owner);
+  let receipt;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    receipt = (await windows.engine.requestState(side.threadId)).find(row => row.requestId === 'side-resume');
+    if (receipt?.status === 'processed') break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(receipt?.status, 'processed');
+  await (await windows.engine.ensureSession({ threadId: side.threadId })).whenIdle();
+  const history = await dispatch({ action: 'groupBotHistory', ...sideRef }, owner);
+  assert(history.messages.some(row => row.text === '沿原旁聊续聊'));
+  await sideAction('archive', { threadId: side.threadId, archived: true });
+  assert.equal((await sideAction('list')).threads[0].archived, true);
+  await assert.rejects(dispatch({ action: 'groupBotHistory', ...sideRef }, owner), { code: 'BOT_SESSION_CHANGED' });
+  await sideAction('archive', { threadId: side.threadId, archived: false });
+  assert.equal((await sideAction('open', { threadId: side.threadId })).sessionId, side.sessionId);
+  const origin = await mac.engine.send({ threadId: a.threadId, text: '请问乙方。' });
+  const sameRequest = { threadId: a.threadId, sessionId: origin.sessionId, messageId: origin.messageId, targetBotId: b.id,
+    targetHostId: 'Windows', question: '请建议一个方案' };
+  reachable = false;
+  const pending = await mac.engine.consultBot(sameRequest);
+  assert.equal(pending.status, 'waiting-for-device');
+  await mac.engine.retryBotConsultations();
+  assert.equal(consultations, 0);
+  await mac.reloadEngine();
+  reachable = true;
+  await mac.engine.retryBotConsultations();
+  assert.equal(admissionCalls, 1, 'the target accepted before the first receipt was lost');
+  await (await windows.engine.ensureSession({ threadId: b.threadId })).whenIdle();
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if ((await windows.store.getState()).requests.find(row => row.requestId === pending.requestId)?.consultationResult) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  await mac.engine.retryBotConsultations();
+  assert.equal(admissionCalls, 2);
+  assert.equal(consultations, 1);
+  await assert.rejects(windows.engine.groupBotOperation({ op: 'consultationResult', id: pending.requestId },
+    { groupId, hostId: 'Mac', generation: 'expired-generation' }), { code: 'BOT_CONSULTATION_NOT_FOUND' });
+  const replies = (await mac.engine.history(a.threadId)).messages.filter(row => row.requestId === pending.requestId);
+  assert.equal(replies.length, 1);
+  assert.deepEqual(replies[0].author, { id: b.id, name: '乙方' });
+  assert.equal(replies[0].replyTo, origin.messageId);
+  assert.equal(replies[0].text, '来自 乙方\n\n乙方原文。');
+  assert.equal((await mac.engine.consultBot(sameRequest)).requestId, pending.requestId);
+  await mac.engine.retryBotConsultations();
+  assert.equal((await mac.engine.history(a.threadId)).messages.filter(row => row.requestId === pending.requestId).length, 1);
+});
 
 test('assistant catalog resolves exact reasoning options and preserves available models through isolated failures', async t => {
   const f = await fixture(t, () => text('unused'));
@@ -617,7 +851,7 @@ test('official skill invocation and Worker loading persist usage while Router to
     { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'load-skill', name: 'skill', arguments: '{"name":"verify-work"}' } },
     { type: 'finish', reason: { kind: 'tool-calls' } },
   ] : text('Checked'), { async install(ctx) {
-    ctx.provide('workingDirectory', { get: () => directory, ensure: async () => directory });
+    ctx.provide('workingDirectory', { host: () => undefined, get: () => directory, ensure: async () => directory });
     await ctx.plugin((await loadPackage('skill/skill', '@deepseek-ai/dsh-skill')).default);
     await ctx.plugin(await loadPackage('skill/tool-skill', '@deepseek-ai/dsh-tool-skill'));
     provider = registerOwnedSkillProvider({ ctx, skills: ctx.skills, database: skills.providerDatabase });
@@ -1789,7 +2023,7 @@ test('first-match replaces the official all-candidate projection in real model r
   await writeFile(join(directory, 'CLAUDE.md'), 'discarded-claude-rule-marker');
   const f = await fixture(t, () => text('Checked selected project rule'), { async install(ctx) {
     await ctx.plugin((await loadPackage('experimental/worktree', '@deepseek-ai/dsh-fs-local')).default, { cwd: directory });
-    ctx.provide('workingDirectory', { ensure: async () => directory, get: () => directory });
+    ctx.provide('workingDirectory', { host: () => undefined, ensure: async () => directory, get: () => directory });
     await ctx.plugin(await loadPackage('context/agent-instructions', '@deepseek-ai/dsh-agent-instructions'), { maxBytes: 32000 });
   } });
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -1855,6 +2089,56 @@ test('Router recovery resumes disposed work from the durable transcript with one
   assert.equal(second.requests.at(-1).model, 'next-primary/opaque');
 });
 
+test('BOT model preference uses exact catalog IDs for owned sends, native input and direct followups', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'benchgo-bot-model-'));
+  const store = await createAssistantStore({ dataDirectory: directory });
+  const preferred = { providerId: 'test', modelId: 'Exact: BOT/01' };
+  const models = [{ providerId: 'test', modelId: 'Router:Default/02' }];
+  await store.updateConfig({ models });
+  let failPreferred = false;
+  const f = await fixture(t, request => failPreferred && request.model === preferred.modelId
+    ? [{ type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', status: 503, message: 'Unavailable' } } }]
+    : text('ok'), { store, persistenceRoot: join(directory, 'sessions'), catalogModels: [preferred.modelId, models[0].modelId] });
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const dispatch = input => createAssistantDispatch({ engine: f.engine, store, shutdown: new AbortController() })(input, { principal: { kind: 'owner' } });
+  const bot = await dispatch({ action: 'createBot', name: '自选模型' });
+  const agent = await f.engine.ensureSession({ threadId: bot.threadId });
+  const catalog = await dispatch({ action: 'botModelCatalog', botId: bot.id });
+  assert.ok(catalog.models.some(row => row.provider === preferred.providerId && row.id === preferred.modelId));
+  const set = (model, revision) => dispatch({ action: 'setBotModel', botId: bot.id, model, revision });
+  await assert.rejects(set({ ...preferred, modelId: 'exact: bot/01' }, 0), { code: 'BOT_MODEL_UNAVAILABLE' });
+  assert.deepEqual(await set(preferred, 0), { botId: bot.id, model: preferred, revision: 1 });
+  await assert.rejects(set(null, 0), { code: 'REVISION_CONFLICT', revision: 1 });
+  agent.followup(createUserMessage({ content: [{ type: 'text', text: '直接请求' }], source: { kind: 'user', rpcId: 'direct' } }));
+  await agent.whenIdle();
+  assert.deepEqual(f.requests.slice(-1).map(({ provider, model }) => [provider, model]), [[preferred.providerId, preferred.modelId]]);
+  const native = async (id, target) => {
+    const content = [{ type: 'text', text: id }];
+    await f.engine.nativePrompt({ request: { sessionId: target.id, requestId: id, mode: 'queue', content }, dispatch: () =>
+      target.followup(createUserMessage({ content, source: { kind: 'user', rpcId: id } })) });
+    await target.whenIdle();
+  };
+  await native('原生输入', agent);
+  assert.equal(f.requests.at(-1).model, preferred.modelId);
+  await f.reloadEngine();
+  assert.deepEqual((await dispatch({ action: 'listBots' })).find(row => row.id === bot.id).modelPreference, { model: preferred, revision: 1 });
+  const side = await f.engine.createThread({ parentThreadId: bot.threadId, title: '同 BOT 旁聊' });
+  failPreferred = true;
+  const start = f.requests.length;
+  await f.engine.send({ threadId: side.id, text: '优先模型故障时用 Router 备用队列' });
+  await (await f.engine.ensureSession({ threadId: side.id })).whenIdle();
+  assert.deepEqual(f.requests.slice(start).map(request => request.model), [preferred.modelId, models[0].modelId]);
+  assert.deepEqual(await set(null, 1), { botId: bot.id, model: null, revision: 2 });
+  await native('清除后继承', await f.engine.ensureSession({ threadId: bot.threadId }));
+  assert.equal(f.requests.at(-1).model, models[0].modelId);
+  assert.deepEqual((await store.getConfig()).models, models);
+  failPreferred = false;
+  await store.updateConfig({ models: [] });
+  await set(preferred, 2);
+  await native('只有 BOT 偏好', await f.engine.ensureSession({ threadId: bot.threadId }));
+  assert.equal(f.requests.at(-1).model, preferred.modelId);
+});
+
 test('side chats reject model overrides and follow shared SuperAgent configuration', async t => {
   const f = await fixture(t, () => text('Hi'));
   const thread = await f.engine.createThread();
@@ -1901,7 +2185,7 @@ test('isolated official compaction automatically summarizes older context before
   }
   let summaries = 0;
   const f = await fixture(t, request => {
-    if (JSON.stringify(request.messages.at(-1)).includes('acting as a compaction engine')) { summaries++; return text('Earlier information recorded.'); }
+    if (JSON.stringify(request.messages.at(-1)).includes('CONTEXT CHECKPOINT COMPACTION')) { summaries++; return text('Earlier information recorded.'); }
     return text('Continue');
   }, { compactionPlugin: SmallCompaction, contextWindow: 2048 });
   await f.engine.send({ text: 'Old context evidence. '.repeat(700) });
@@ -1919,7 +2203,7 @@ test('official compaction routes auxiliary fallback with frozen config and accur
   }
   const audit = [], compactionModels = [], chatModels = [];
   const f = await fixture(t, request => {
-    if (JSON.stringify(request.messages.at(-1)).includes('acting as a compaction engine')) {
+    if (JSON.stringify(request.messages.at(-1)).includes('CONTEXT CHECKPOINT COMPACTION')) {
       compactionModels.push(request.model);
       if (request.model === 'aux/opaque-primary') {
         f.setConfig({ revision: 8, models: [{ providerId: 'test', modelId: 'first' }], auxiliary: { capabilities: ['compression'], models: [{ providerId: 'test', modelId: 'changed-during-request' }] } });
@@ -2951,11 +3235,21 @@ test('channel mirror survives official JSONL resume with summary source and zero
   const store = await createAssistantStore({ dataDirectory: directory });
   await store.updateConfig({ models: [{ providerId: 'test', modelId: 'exact' }], workerModels: [{ providerId: 'test', modelId: 'exact' }] });
   const options = { store, persistenceRoot: join(directory, 'sessions'), install: registerChannelSessionProjection };
-  const source = { channel: 'telegram', sourceType: 'topic', connectionId: 'bot', conversationId: 'group', chatId: 'group', topicId: 'topic' };
-  const event = { source, threadId: 'remote-thread', text: 'original channel message' }, result = { trigger: null, intakeEvent: { id: 'durable-intake', intakeStage: 'pending' } };
   const first = await fixture(t, () => text('must not run'), options);
+  const [a, b] = await Promise.all([first.engine.createBot({ name: '甲' }), first.engine.createBot({ name: '乙' })]);
+  const source = { channel: 'telegram', sourceType: 'topic', connectionId: `${a.id}:telegram`, botId: a.id, conversationId: 'group', chatId: 'group', topicId: 'topic' };
+  const event = { source, threadId: 'remote-thread', text: 'original channel message' }, result = { trigger: null, intakeEvent: { id: 'durable-intake', intakeStage: 'pending' } };
   const host = createChannelSessionHost({ ctx: first.ctx, store, engine: first.engine, appendRecord: modules[0].appendPluginRecord });
   const mirrored = await host.onInbound(event, result, { sessionKey: channelSessionKey(source) });
+  const bSource = { ...source, connectionId: `${b.id}:telegram`, botId: b.id };
+  const bMirror = await host.onInbound({ ...event, source: bSource, text: 'only for BOT B' }, result);
+  assert.notEqual(bMirror.sessionId, mirrored.sessionId);
+  assert.equal((await store.bots.forThread(mirrored.threadId)).id, a.id);
+  assert.equal((await store.bots.forThread(bMirror.threadId)).id, b.id);
+  const channel = { botId: a.id, threadId: mirrored.threadId, sessionId: mirrored.sessionId };
+  assert.deepEqual((await first.engine.groupBotOperation({ op: 'channelHistory', ...channel })).messages
+    .map(row => [row.direction, row.text]), [['inbound', 'original channel message']]);
+  await assert.rejects(first.engine.groupBotOperation({ op: 'channelHistory', ...channel, botId: b.id }), { code: 'BOT_SESSION_CHANGED' });
   const agent = await first.engine.ensureSession({ threadId: mirrored.threadId });
   const projection = first.ctx.sessionProjections.snapshot(agent.session, first.ctx.sessionProjections.summaryKeys());
   assert.equal(projection.values.benchgoChannelSource.channel, 'telegram');
@@ -2975,6 +3269,8 @@ test('channel mirror survives official JSONL resume with summary source and zero
   assert.equal(saved.events.filter(row => channelMessageRecordOf(row)).length, 2);
   assert.equal(saved.events.filter(row => row.type === 'user/message' && row.data.source.kind === 'benchgo-channel').length, 0);
   assert.ok(saved.events.some(row => channelMessageRecordOf(row)?.text === 'confirmed reply'));
+  const bHistory = await second.ctx.sessionQuery.readSession(bMirror.sessionId);
+  assert.deepEqual(bHistory.events.map(channelMessageRecordOf).filter(Boolean).map(row => row.text), ['only for BOT B']);
   assert.deepEqual(resumed.session.surface.nodes, [], 'display-only channel mirrors cannot occupy the future protected system head');
   assert.ok((await second.ctx.sessionPersistence.list()).some(row => row.header.id === restored.sessionId));
   assert.equal(first.requests.length + second.requests.length, 0);
@@ -3070,7 +3366,7 @@ test('queued task completions get one Router reply, preserve both receipts, and 
 
 async function approvalReminderFixture(t, script, options) {
   const f = await stateReportFixture(t, script, options);
-  const worker = f.ctx.sessions.create();
+  const worker = enterSession(f.ctx);
   const assignment = { id: 'approval-assignment', taskId: f.task.id, state: 'claimed', owner: 'owner', fence: 1, leaseUntil: Date.now() + 60000 };
   const run = { id: 'approval-run', owner: 'owner', fence: 1, sessionId: String(worker.id), state: 'running' };
   f.store.orchestration.getAssignment = () => assignment;
@@ -3453,7 +3749,7 @@ test('cold restart delivers the exact Worker result claimed before the first mod
   const signal = taskReplySignal(f.store.orchestration, f.delivery);
   const message = createUserMessage({ source: { kind: 'benchgo-task-reply', replyKind: 'result', replyMode: 'conversation', eventKey: signal.eventKey,
     taskId: signal.taskId }, content: [{ type: 'text', text: 'Saved Worker result' }] });
-  const session = f.ctx.sessions.prepare(sessionId);
+  const header = buildSessionHeader(sessionId);
   const seed = [
     { type: 'model/selection', data: { provider: 'test', model: 'first' } },
     { type: 'plugin:benchgo-plugin/model-route', ignorable: true, data: { messageId: message.id, models: [{ providerId: 'test', modelId: 'first' }] } },
@@ -3461,7 +3757,7 @@ test('cold restart delivers the exact Worker result claimed before the first mod
     { type: 'turn/start', data: { turn: 1 } },
     { type: 'agent/inbox/spliced', data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] } },
   ].map((event, seq) => ({ ...event, seq, time: seq + 1 }));
-  const writer = await f.ctx.sessionPersistence.create(session.header);
+  const writer = await f.ctx.sessionPersistence.create(header);
   try { await writer.append(seed); } finally { await writer.close(); }
   const before = (await f.ctx.sessionQuery.readSession(sessionId)).events;
   assert.equal(before.some(event => event.type === 'step/start'), false);
@@ -3491,7 +3787,7 @@ for (const evidence of ['bound', 'result publication', 'live preparation', 'hist
     if (evidence === 'result publication') f.store.orchestration.results(f.task.id)[0].reply = { requestId: 'other' };
     if (evidence === 'live preparation') modules[0].appendPluginRecord(f.agent.session, 'plugin:benchgo-plugin/model-route', { messageId: f.row.messageId });
     if (evidence === 'historical turn') {
-      const prior = f.ctx.sessions.create();
+      const prior = enterSession(f.ctx);
       prior.append('turn/start', { turn: 1 });
       prior.append('user/message', f.row.message, { surfaceOp: 'append' });
       prior.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
@@ -3794,23 +4090,52 @@ test('Router hides execution guidance only when its real callable tools are abse
   assert.ok(f.requests[0].tools.some(tool => tool.name === 'assistant_reply'));
 });
 
- test('two real official Workers share one host concurrently and both commit their original results', async t => {
+test('two real official Workers run while their BOT handles main and side chats', { timeout: 45000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'worker-concurrent-host-'));
-  const database = createAssistantOrchestrationStore({ directory });
-  t.after(async () => { database.close(); await rm(directory, { recursive: true, force: true }); });
-  const f = await fixture(t, request => text(request.messages.filter(message => message.role === 'user').some(message => message.content?.some(block => block.type === 'text' && block.text === 'second-task-marker')) ? '667' : '323'), { persistenceRoot: join(directory, 'sessions') });
-  database.createThread({ id: 'thread', source: { type: 'desktop', id: 'main' } });
-  const tasks = ['first-task-marker', 'second-task-marker'].map(target => database.createTask({ threadId: 'thread', target, mandate: { instruction: 'Create two independent Tasks: first-task-marker and second-task-marker. Do not access the network or write files.' } }));
+  const store = await createAssistantStore({ dataDirectory: directory });
+  const database = store.orchestration;
+  await store.updateConfig({ models: [{ providerId: 'test', modelId: 'first' }] });
+  const markers = ['first-task-marker', 'second-task-marker'];
+  const workersStarted = Promise.withResolvers(), releaseWorkers = Promise.withResolvers();
+  const active = new Set();
+  t.after(() => releaseWorkers.resolve());
+  const f = await fixture(t, async request => {
+    const target = request.messages.find(message => message.source?.kind === 'benchgo-worker-instruction')?.content[0].text;
+    if (!target) return text('对话继续');
+    active.add(target);
+    if (active.size === markers.length) workersStarted.resolve();
+    await releaseWorkers.promise;
+    return text(target === markers[1] ? '667' : '323');
+  }, { store, persistenceRoot: join(directory, 'sessions') });
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const bot = await f.engine.createBot({ name: '并行 BOT' });
+  const side = await f.engine.createThread({ parentThreadId: bot.threadId, title: '并行旁聊' });
+  const threads = [bot.threadId, side.id];
+  const tasks = markers.map((target, index) => {
+    const id = threads[index];
+    database.createThread({ id, source: { type: 'desktop', id } });
+    return database.createTask({ threadId: id, target, mandate: { instruction: 'Create two independent Tasks: first-task-marker and second-task-marker.' } });
+  });
   tasks.forEach(task => database.createAssignment(task.id, {}));
   const assignments = database.claimAssignments('worker', { limit: 2, validateMandate: () => true });
   const executor = createAssignmentExecutor({ ctx: f.ctx, database, workspaceRoot: join(directory, 'workers'),
     readPolicy: async () => ({ workerModels: [{ providerId: 'test', modelId: 'first' }] }) });
-  const results = await Promise.all(assignments.map(async assignment => {
+  const executions = Promise.all(assignments.map(async assignment => {
     const task = database.getTask(assignment.taskId);
     const result = await executor(assignment, { task, signal: AbortSignal.timeout(15000), renew: async () => {} });
     database.commitResult(task.id, { assignment, result, uniqueKey: `parallel:${assignment.id}` });
     return result;
   }));
+  try {
+    await Promise.race([workersStarted.promise, executions]);
+    assert.deepEqual([...active].sort(), [...markers].sort());
+    await Promise.all(threads.map(async threadId => {
+      await f.engine.send({ threadId, text: '工单运行期间聊点别的' });
+      await (await f.engine.ensureSession({ threadId })).whenIdle();
+      assert.ok((await f.engine.history(threadId)).messages.some(row => row.text === '对话继续'));
+    }));
+  } finally { releaseWorkers.resolve(); }
+  const results = await executions;
   assert.deepEqual(results.map(result => result.summary).sort(), ['323', '667']);
   assert.equal(new Set(results.map(result => result.sessionId)).size, 2);
   for (const result of results) {

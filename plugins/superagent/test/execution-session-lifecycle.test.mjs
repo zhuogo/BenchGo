@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -17,13 +18,14 @@ test('official AgentLoop disposal preserves a cold Worker in the catalog before 
   const { Context } = await load('@deepseek-ai/cordis');
   const { default: LlmRuntime, LlmAdapter, createUserMessage } = await load('@deepseek-ai/dsh-llm');
   const ctx = new Context();
+  await ctx.plugin(SessionDataProvider);
   let manager;
   t.after(async () => { await manager?.dispose(); await ctx.fiber.dispose(); await rm(directory, { recursive: true, force: true }); });
   await ctx.plugin(LlmRuntime);
-  for (const name of ['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent']) await ctx.plugin((await load(name)).default);
+  for (const name of ['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent']) await ctx.plugin((await load(name)).default);
   await ctx.plugin(await load('@deepseek-ai/dsh-session-persistence-jsonl'), { root: join(directory, 'sessions'), compression: 'none' });
   await ctx.plugin((await import('../../../deepseek-harness/packages/session-query/session-query/lib/index.js')).default);
-  await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default, { agents: [] });
+  await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default);
   await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'));
   class Adapter extends LlmAdapter {
     async resolveModel(provider, model) { return { provider, id: model, name: model, context: { contextWindow: 131072 } }; }

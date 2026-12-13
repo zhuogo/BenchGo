@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -21,11 +22,12 @@ test('real Router tool restrictions stop refreshing while their scopes are shutt
     const { Context } = await load('@deepseek-ai/cordis');
     const { createScope } = await load('@deepseek-ai/dsh-scope');
     const host = new Context(), failures = [];
+    await host.plugin((await loadRolePackage('session/session-data-persisted', '@deepseek-ai/dsh-session-data-persisted')).default);
     process.on('unhandledRejection', error => failures.push(error.code || error.message));
     host.logger.exporter({ export(message) {
       if (message.type === 'error') failures.push(...message.args.map(error => error.code || error.message || String(error)));
     } });
-    for (const name of ['session', 'session-projection', 'system-prompt', 'tools']) await host.plugin((await loadRolePackage('core/agent-loop', '@deepseek-ai/dsh-' + name)).default);
+    for (const name of ['session-store', 'session-projection', 'system-prompt', 'tools']) await host.plugin((await loadRolePackage('core/agent-loop', '@deepseek-ai/dsh-' + name)).default);
     await host.plugin(await load('@deepseek-ai/dsh-tool-registry-native'));
     const tool = name => ({ name, description: name, parameters: {}, output: { schema: { type: 'string' }, render: () => [] }, async execute() { return ''; } });
     host.tools.register(tool('read'));
@@ -177,9 +179,10 @@ for (const scenario of ['structural', 'archive-duplicate', 'archive-varied', 'ar
   const { Context } = await load('@deepseek-ai/cordis');
   const { default: LlmRuntime, LlmAdapter, createUserMessage, HarnessError } = await load('@deepseek-ai/dsh-llm');
   const ctx = new Context(); t.after(() => ctx.fiber.dispose());
+  await ctx.plugin(SessionDataProvider);
   await ctx.plugin(LlmRuntime);
-  for (const name of ['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop']) {
-    await ctx.plugin((await load(name)).default, name === '@deepseek-ai/dsh-agent-loop' ? { agents: [] } : undefined);
+  for (const name of ['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop']) {
+    await ctx.plugin((await load(name)).default);
   }
   const requireNative = createRequire(new URL('../../../deepseek-harness/packages/core/tool-registry-native/package.json', import.meta.url));
   await ctx.plugin(await import(pathToFileURL(requireNative.resolve('@deepseek-ai/dsh-tool-registry-native')).href));

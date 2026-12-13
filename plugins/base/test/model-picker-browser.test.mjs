@@ -96,9 +96,10 @@ test('model picker fits the composer, renders four states and refreshes changed 
         },openSettingsSection(id){window.openedSettings=id}
       };
       return <><style>{tokens}{hostCss}{voiceCss}{mobileCss}</style><SessionMascotFrame hero><main data-composer-seat>
-        <div data-fixture-composer-stack style={{display:'flex',flexDirection:'column',gap:6}}>
+        <div data-fixture-composer-stack style={{display:'flex',flexDirection:'column',gap:6,'--dsh-composer-card-max-width':'952px'}}>
         <Banner {...props}/>
         <Activity sessionId={props.sessionId}/>
+        <div className={input.root + ' ' + input.hero} style={directory.groups.length ? {'--dsh-composer-side-clearance':'0px'} : undefined}>
         <div className={input.card} data-composer-card>
           <textarea className={input.input} aria-label="消息草稿" placeholder="输入消息" />
           <div className={input.row} data-fixture-row>
@@ -118,7 +119,7 @@ test('model picker fits the composer, renders four states and refreshes changed 
               <button className={input.primary} aria-label="发送"><IconSendOutlineMedium size={16} /></button>
             </div>
           </div>
-        </div></div>
+        </div></div></div>
       </main></SessionMascotFrame></>;
     }
     createRoot(document.getElementById('root')).render(<App/>);
@@ -130,7 +131,7 @@ test('model picker fits the composer, renders four states and refreshes changed 
       build.onLoad({ filter: /.*/, namespace: 'official-source' }, () => ({ loader: 'ts', resolveDir: root, contents: `export {Tooltip} from './deepseek-harness/packages/client/ui-primitives/src/client/Tooltip.tsx';export * from './deepseek-harness/packages/client/ui-primitives/src/client/icons/index.tsx';` }));
     } }, sharedUiStyles()], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent' });
   const composerCss = bundle.outputFiles.find(file => file.path.endsWith('.css')).text;
-  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${composerCss}body{font-family:var(--dsw-font-family,Arial,sans-serif);color:#202124;background:#fff;margin:0}main{padding-block:40px;margin-inline:auto;width:min(100%,680px)}main textarea{background:transparent;border:0;resize:none}button,input,textarea{font:inherit}</style></head><body><div id="root"></div><script>${bundle.outputFiles.find(file => file.path.endsWith('.js')).text.replaceAll('</script', '<\\/script')}</script></body></html>`;
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${composerCss}body{font-family:var(--dsw-font-family,Arial,sans-serif);color:#202124;background:#fff;margin:0}main{padding-block:40px;margin-inline:auto;width:min(100%,680px);--dsh-composer-side-clearance:16px}main:has(.cmd-model-empty){width:100%}main textarea{background:transparent;border:0;resize:none}button,input,textarea{font:inherit}@media(max-width:600px){main{--dsh-composer-side-clearance:8px}}</style></head><body><div id="root"></div><script>${bundle.outputFiles.find(file => file.path.endsWith('.js')).text.replaceAll('</script', '<\\/script')}</script></body></html>`;
   const browser = await chromium.launch({ headless: true, executablePath });
   const screenshots = process.env.BENCHGO_MODEL_PICKER_SCREENSHOTS;
   if (screenshots) await mkdir(screenshots, { recursive: true });
@@ -402,7 +403,8 @@ test('model picker fits the composer, renders four states and refreshes changed 
       await page.setViewportSize({ width, height: 800 });
       await mascot.waitFor();
       const layout = await mascot.evaluate(node => {
-        const dock = node.parentElement, card = dock.nextElementSibling;
+        const dock = node.parentElement;
+        const card = dock.parentElement.querySelector('[data-composer-card]');
         const art = node.querySelector('svg');
         const animations = node.getAnimations({ subtree: true });
         const dockTop = dock.getBoundingClientRect().top;
@@ -413,9 +415,16 @@ test('model picker fits the composer, renders four states and refreshes changed 
           }
           return dockTop - art.getBoundingClientRect().bottom;
         }));
-        return { closest, edge: card.getBoundingClientRect().top - dock.getBoundingClientRect().bottom };
+        const cardBounds = card.getBoundingClientRect();
+        const dockBounds = dock.getBoundingClientRect();
+        return { closest, edge: cardBounds.top - dockBounds.bottom,
+          left: cardBounds.left - dockBounds.left, right: cardBounds.right - dockBounds.right };
       });
       assert(layout.closest > 0 && Math.abs(layout.edge) < 1, JSON.stringify({ width, ...layout }));
+      const card = await page.locator('[data-composer-card]').boundingBox();
+      assert(Math.abs(layout.left + card.width * .06) < 1 && Math.abs(layout.right - card.width * .06) < 1,
+        `Notice is centered at 88% of the native composer: ${JSON.stringify({ width, ...layout })}`);
+      await shot(`model-setup-${width}`);
       await configure.click();
       assert.equal(await page.evaluate(() => window.openedSettings), 'models');
     }

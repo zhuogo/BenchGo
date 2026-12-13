@@ -1,0 +1,82 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-08T10:05:11.986Z",
+  "by": "codex",
+  "reason": "同步官方 alpha.4 并记录 Windows 隔离预览、顶层导航和侧栏边距验收",
+  "base": "59a04950eb81",
+  "result": "4bb8c740e7f1",
+  "changes": [
+    {
+      "op": "update",
+      "id": "benchgo",
+      "fields": [
+        "body.scopeIn"
+      ],
+      "before": {
+        "id": "benchgo",
+        "type": "system",
+        "title": "BenchGo 系统地图",
+        "summary": "面向个人的 AI 工作台。桌面、Web 和手机接入同一工作台，使用总助手、原生 Agent 和实时语音处理项目。",
+        "parent": null,
+        "status": "accepted",
+        "origin": "doc",
+        "body": {
+          "audience": [
+            "在电脑或服务器上维护项目的个人用户",
+            "从手机或另一台设备继续使用同一工作台的用户"
+          ],
+          "goals": [
+            "在原会话商量、委派、跟进并收取成果",
+            "复用官方 Harness 和系统上可用的外部 Agent",
+            "让项目、会话与执行各归所属主机"
+          ],
+          "scopeIn": [
+            "六个板块及其共用的运行时、配置和交付机制",
+            "官方 DeepSeek Harness 0.2.2-rc.5，子模块 pin 2e39e70496aa"
+          ],
+          "scopeOut": [
+            "官方 Harness 内部实现与参考仓库",
+            "三平台安装实物、物理双机、真实供应商和渠道端到端验收"
+          ],
+          "success": [
+            "从任一入口追到权威状态、执行设备和结果来源",
+            "按板块回查设计与对应代码位置"
+          ]
+        },
+        "notes": [
+          {
+            "text": "本图展示六个板块之间的关系和主流程。模块详情中的文档路径指向权威规则、服务细节和验收边界。实现状态以本次读取的工作区为准。",
+            "tone": "info",
+            "type": "callout"
+          }
+        ],
+        "sources": [
+          {
+            "kind": "file",
+            "ref": "README.md"
+          },
+          {
+            "kind": "file",
+            "ref": "AGENTS.md"
+          },
+          {
+            "kind": "file",
+            "ref": "upstream.json"
+          }
+        ]
+      }
+    },
+    {
+      "op": "add",
+      "id": "release.upstream-alpha4"
+    },
+    {
+      "op": "add",
+      "id": "release.upstream-alpha4.check"
+    },
+    {
+      "op": "add",
+      "id": "workbench.base.sidebar.navigation-check"
+    }
+  ]
+}

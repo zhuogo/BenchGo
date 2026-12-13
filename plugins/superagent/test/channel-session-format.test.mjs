@@ -1,3 +1,4 @@
+import { SessionDataProvider, enterSession, memorySessionData } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -27,13 +28,15 @@ const { restoreReleasedV4Artifact } = await import('../../../deepseek-harness/pa
 hook.deregister();
 const load = name => import(pathToFileURL(requireBenchgo.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
-const { default: SessionStore, Session, KNOWN_SESSION_EVENT_TYPES } = await load('@deepseek-ai/dsh-session');
+const { KNOWN_SESSION_EVENT_TYPES } = await load('@deepseek-ai/dsh-session');
+const { default: SessionStore, Session } = await import('../../../deepseek-harness/packages/core/session-store/lib/index.js');
 
 test('real official Session channel records survive JSON/V4 restore without occupying a model surface head', async t => {
   const ctx = new Context();
+  await ctx.plugin(SessionDataProvider);
   t.after(() => ctx.fiber.dispose());
   await ctx.plugin(SessionStore);
-  const session = ctx.sessions.create(undefined, { meta: { delegationDepth: 0 } }), threads = [], source = { channel: 'feishu', sourceType: 'direct', conversationId: 'private', chatId: 'private', connectionId: 'bot' };
+  const session = enterSession(ctx, undefined, { meta: { delegationDepth: 0 } }), threads = [], source = { channel: 'feishu', sourceType: 'direct', conversationId: 'private', chatId: 'private', connectionId: 'bot' };
   let flushes = 0;
   const host = createChannelSessionHost({
     ctx: { sessions: { async flush(subject) { assert.equal(subject, session); flushes++; } },
@@ -52,7 +55,7 @@ test('real official Session channel records survive JSON/V4 restore without occu
   assert.equal(flushes, 3);
   const physical = JSON.stringify({ header: { ...session.header, version: 4 }, events: session.snapshotEvents(), inheritedEventCount: 0 });
   const artifact = restoreReleasedV4Artifact(JSON.parse(physical), KNOWN_SESSION_EVENT_TYPES);
-  const restored = Session.fromRestore(session.id, artifact.events, session.header, 0, 'detached');
+  const restored = Session.fromData(memorySessionData(session.id, { service: ctx.sessionData, seed: artifact.events, header: session.header }), { mode: 'restore' });
   assert.equal(restored.snapshotEvents().filter(channelMessageRecordOf).length, 2);
   assert.deepEqual(restored.surface.nodes, [], 'channel display cannot take the head reserved for the first genuine official model step');
   assert.deepEqual(restored.deriveMessages(), []);

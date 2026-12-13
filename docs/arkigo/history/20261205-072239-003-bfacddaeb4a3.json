@@ -1,0 +1,97 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-05T07:22:39.003Z",
+  "by": "codex",
+  "reason": "回写侧栏双栏布局实现和浏览器验证",
+  "base": "50181bbf041f",
+  "result": "bfacddaeb4a3",
+  "changes": [
+    {
+      "op": "update",
+      "id": "workbench.collaboration-sidebar",
+      "fields": [
+        "implementation.evidence",
+        "implementation.note"
+      ],
+      "before": {
+        "id": "workbench.collaboration-sidebar",
+        "type": "screen",
+        "title": "工作台与协作侧栏",
+        "summary": "在同一工作台切换项目和 BOT 侧栏，打开资源时定位设备。",
+        "parent": "workbench",
+        "status": "accepted",
+        "origin": "user",
+        "body": {
+          "elements": [
+            "展开态采用左侧活动栏、右侧内容栏。活动栏提供 Work / Super、工具、定时任务及可用的设备入口。搜索和新建固定在内容栏顶部，项目与最近标题保持可见，列表独立滚动。",
+            "Work 新建聊天并搜索对话，Super 新建 BOT 并搜索 BOT。浏览器收起态保留快捷入口，触屏沿用同一分区与移动标题栏的设备入口。",
+            "BOT 行的更多菜单提供置顶、通讯和该 BOT 的协作资源。界面分区与触屏规范见前端视觉规范。",
+            "Work 与 Super 的模型配置提示共用暖色提示条和灯泡图标，居中贴合输入框上沿，宽度为输入框的 88%，侧栏切换适配减少动态"
+          ],
+          "purpose": "在同一工作台选择项目或 BOT。设备中心添加和管理设备，跨设备资源在原工作台打开。"
+        },
+        "sources": [
+          {
+            "kind": "conversation",
+            "ref": "2026-12-04 用户确认协作、设备组和开发范围。"
+          },
+          {
+            "kind": "conversation",
+            "ref": "2026-12-04 用户确认快捷栏、BOT 菜单及模型提示卡调整。"
+          },
+          {
+            "kind": "file",
+            "ref": "docs/02-工作台与Agent/前端视觉规范.md"
+          }
+        ],
+        "implementation": {
+          "evidence": [
+            {
+              "checkedAt": "2026-12-04T13:53:31.216Z",
+              "hash": "a8cd01af4eda35248b48dd54fff3e1a8d56f2be4db7279ff3b176738218fd356",
+              "path": "plugins/base/client/index.jsx",
+              "symbol": "Projects"
+            },
+            {
+              "checkedAt": "2026-12-04T13:53:31.216Z",
+              "hash": "82a15fcfadb058edacf25610e0bff7c37ba86d4438e2901ccb58aaf311a6b8bc",
+              "path": "plugins/superagent/client/index.jsx",
+              "symbol": "AssistantSidebarEntry"
+            },
+            {
+              "checkedAt": "2026-12-04T13:53:31.216Z",
+              "hash": "db25197f4049d7b6db948c19509523effaefccec96b6bda45dd9cbef9340b868",
+              "path": "plugins/superagent/client/group-bot-chat.jsx",
+              "symbol": "GroupBotChat"
+            },
+            {
+              "checkedAt": "2026-12-04T13:53:31.216Z",
+              "hash": "79551bd1c9c8db36edf3530f156ebe7e38600aecf71eb481bb09a4f31500fd50",
+              "path": "plugins/link/client/resource-navigation.jsx",
+              "symbol": "ResourceStage"
+            },
+            {
+              "checkedAt": "2026-12-04T13:53:31.216Z",
+              "hash": "95a0bc6facb5941058881d571a2d12fff2104ec8dfdaefc8c77adeb99394c3a6",
+              "path": "plugins/link/client/group-resource-stage.jsx",
+              "symbol": "GroupResourceStage"
+            },
+            {
+              "checkedAt": "2026-12-04T13:53:31.216Z",
+              "hash": "e40a83a1e962dbc6f04d08bdeaa421dc59c67fa3b925e80677aea94e8341bdb0",
+              "path": "plugins/shared/client/model-setup-notice.css"
+            },
+            {
+              "checkedAt": "2026-12-04T13:53:31.216Z",
+              "hash": "384305818723733233ab807e4907676d874497e8704324a2cbebba5fdad477ab",
+              "path": "plugins/shared/client/model-setup-notice.jsx",
+              "symbol": "ModelSetupNotice"
+            }
+          ],
+          "note": "设备组中的普通官方会话能在当前工作台浏览目录、编辑 UTF-8 文本、查看 Git 状态及差异，并打开目标 Harness 项目终端。Link 集成与 Chromium 验证了定址、版本冲突、终端输入回执和关闭。真实双机待验。 快捷栏与默认 BOT 菜单已在 Windows 隔离开发版打开验证。model-picker-browser 与 sidebar-selection-ui 合计 36 项通过，跨设备侧栏浏览器夹具通过。 Work 和 Super 共用暖色模型提示条，居中贴合输入框上沿，宽度为输入框的 88%。三个 Chromium 用例通过，覆盖 320 至 1440 像素、Super 明暗主题、配置入口和连接错误，已同步 Windows 隔离开发版。",
+          "status": "implemented"
+        }
+      }
+    }
+  ]
+}

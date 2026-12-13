@@ -339,14 +339,15 @@ test('owner Web may archive, restore and delete Harness-owned native records wit
   assert.equal(state.projects[0].path, dir);
 });
 
-test('owner Web can read Worker records but cannot archive or delete them', async t => {
+test('owner Web can reversibly archive a closed Worker record but cannot delete it', async t => {
   const { c, api, dir } = await setup(t);
   const session = await c.prepareExecution({ executionId: 'remote-run', sessionId: '27e8d79a-8f96-4b4a-8237-721370531650',
     provider: 'codex', cwd: dir, route: fixtureRoute(), projectId: 'shared' });
   await c.disconnect(session.id);
-  for (const action of ['archive', 'delete']) {
-    await assert.rejects(api({ action, id: session.id }), { code: 'EXECUTION_INPUT_REQUIRES_OWNER', status: 403 });
-  }
+  assert.equal((await api({ action: 'archive', id: session.id })).archived, true);
+  await assert.rejects(api({ action: 'delete', id: session.id }), { code: 'EXECUTION_INPUT_REQUIRES_OWNER', status: 403 });
+  assert.equal((await api({ action: 'archive', id: session.id, archived: false })).archived, false);
+  await assert.rejects(api({ action: 'delete', id: session.id }), { code: 'EXECUTION_INPUT_REQUIRES_OWNER', status: 403 });
   const { session: record } = await api({ action: 'events', id: session.id });
   assert.equal(record.executionId, 'remote-run');
   assert.equal(record.status, 'closed');

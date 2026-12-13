@@ -1,3 +1,4 @@
+import { SessionDataProvider } from '../../shared/test/session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -14,7 +15,7 @@ const requireHarness = createRequire(new URL('../../../deepseek-harness/packages
 const load = name => import(pathToFileURL(requireHarness.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
 const { default: LlmRuntime, LlmAdapter } = await load('@deepseek-ai/dsh-llm');
-const modules = await Promise.all(['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(load));
+const modules = await Promise.all(['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'].map(load));
 const loadPackage = (directory, name) => import(pathToFileURL(createRequire(new URL(`../../../deepseek-harness/packages/${directory}/package.json`, import.meta.url)).resolve(name)).href);
 const NativeToolRegistry = await loadPackage('core/tool-registry-native', '@deepseek-ai/dsh-tool-registry-native');
 const text = value => [{ type: 'block-start', index: 0, blockType: 'text' }, { type: 'text-delta', index: 0, text: value }, { type: 'block-end', index: 0, block: { type: 'text', text: value } }, { type: 'finish', reason: { kind: 'stop' } }];
@@ -27,9 +28,10 @@ async function fixture(t, script, { install, models = [primary, backup], persist
   const directory = await mkdtemp(join(tmpdir(), 'benchgo-worker-fallback-'));
   const database = createAssistantOrchestrationStore({ directory });
   const ctx = new Context();
+  await ctx.plugin(SessionDataProvider);
   t.after(async () => { await ctx.fiber.dispose(); database.close(); await rm(directory, { recursive: true, force: true }); });
   await ctx.plugin(LlmRuntime);
-  for (let i = 0; i < modules.length; i++) await ctx.plugin(modules[i].default, i === modules.length - 1 ? { agents: [] } : undefined);
+  for (let i = 0; i < modules.length; i++) await ctx.plugin(modules[i].default);
   await ctx.plugin(NativeToolRegistry);
   await installRoleHost(ctx);
   if (persistent) await ctx.plugin(await loadPackage('session/session-persistence-jsonl', '@deepseek-ai/dsh-session-persistence-jsonl'), { root: join(directory, 'sessions'), compression: 'none' });
@@ -103,7 +105,17 @@ test('Worker fallback keeps the same conversation and lets Harness handle repeat
   const f = await fixture(t, (_request, count) => count === 1 ? tool('original', 'effect_once') : count === 2 ? failure() : count === 3 ? tool('repeat', 'effect_once') : text('Complete from saved evidence'), {
     install(ctx) {
       ctx.tools.register({ name: 'effect_once', description: 'One effect', parameters: { type: 'object', properties: {} }, output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async () => { effects++; return 'saved effect'; } });
-      ctx.tools.register({ name: 'backup_only', description: 'Backup capability', parameters: { type: 'object', properties: {} }, output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async () => 'backup' }, { when: ({ modelSelection }) => modelSelection.model === backup.modelId });
+      // ToolStep captures the live registry before agent/pre-step dispatch.
+      const capability = {
+        name: 'backup_only', description: 'Backup capability', parameters: { type: 'object', properties: {} },
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute: async () => 'backup',
+      };
+      const available = scope => !scope || scope.model?.current?.()?.model === backup.modelId;
+      ctx.tools.include({
+        get: (name, scope) => name === capability.name && available(scope) ? capability : undefined,
+        getAll: scope => available(scope) ? [capability] : [],
+      });
       ctx.systemPrompt.section({ name: 'route-fixture', order: 100, text: ({ modelSelection }) => `Current capability route: ${modelSelection.model}` });
     },
   });

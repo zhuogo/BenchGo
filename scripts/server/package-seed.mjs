@@ -52,7 +52,11 @@ export async function prepareLinuxDependencies({ plugin, clean, platform = proce
   if (run) await run(args, clean);
   else await new Promise((resolveInstall, reject) => {
     const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const child = spawn(npm, args, { cwd: clean, shell: process.platform === 'win32', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DSH_TELEMETRY_DISABLED: '1' } });
+    // npm 11 exports the parent project's script policy to npm run children.
+    // This isolated install has its own package and always disables scripts.
+    const env = { ...process.env, DSH_TELEMETRY_DISABLED: '1' };
+    for (const key of Object.keys(env)) if (key.toLowerCase() === 'npm_config_allow_scripts') delete env[key];
+    const child = spawn(npm, args, { cwd: clean, shell: process.platform === 'win32', stdio: ['ignore', 'pipe', 'pipe'], env });
     let detail = '';
     for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { detail = (detail + chunk.toString()).slice(-12000); });
     child.once('error', reject);

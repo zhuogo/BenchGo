@@ -1,0 +1,18 @@
+{
+  "format": "arkigo-change/1",
+  "at": "2026-12-03T14:42:26.621Z",
+  "by": "codex",
+  "reason": "记录用户要求的问答卡输入流畅性与草稿恢复约束",
+  "base": "69ea9ff27037",
+  "result": "3ea3c32ca6e5",
+  "changes": [
+    {
+      "op": "add",
+      "id": "workbench.native-approval.question-draft"
+    },
+    {
+      "op": "add",
+      "id": "workbench.native-approval.question-draft-check"
+    }
+  ]
+}
