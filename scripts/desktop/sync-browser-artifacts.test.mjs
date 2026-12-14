@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lstat, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { releaseBundleName } from '../../plugins/base/shared/plugin-install.mjs';
 import { syncDesktopArtifacts, syncDesktopBrowserArtifacts } from './sync-browser-artifacts.mjs';
 
 async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'benchgo-browser-sync-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'benchgo-browser-sync-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const profile = join(root, 'profile'), source = join(root, 'plugins/base');
   const releaseRoot = join(profile, '.benchgo/releases'), directory = join(releaseRoot, '0.1.1');
@@ -35,6 +35,22 @@ async function fixture(t) {
   await put(join(wrapper, 'cordis.patch.yml'), '# previous bundle defaults\n');
   return { root, profile, source, target, directory, wrapper, state, manifest, save, put };
 }
+
+test('profile aliases accept consistent release paths and reject mixed roots before writing', async t => {
+  const f = await fixture(t);
+  const profile = join(f.root, 'profile-alias');
+  await symlink(f.profile, profile, process.platform === 'win32' ? 'junction' : 'dir');
+  f.state.root = join(profile, '.benchgo/releases');
+  await f.save();
+  let writes = 0;
+  await assert.rejects(syncDesktopBrowserArtifacts({ root: f.root, profile, write: async () => { writes++; } }), /受管安装路径/);
+  assert.equal(writes, 0);
+  f.state.directory = join(f.state.root, f.state.version);
+  await f.save();
+  const result = await syncDesktopBrowserArtifacts({ root: f.root, profile });
+  assert.equal(result.target, f.target);
+  assert.equal(await readFile(join(f.target, 'lib/client.js'), 'utf8'), 'new:lib/client.js');
+});
 
 test('browser sync validates the selected release, preserves services and publishes client last', async t => {
   const f = await fixture(t), writes = [];

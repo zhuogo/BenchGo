@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { readRecentWorkspace, recentWorkspaceActions } from '../src/recent-workspace.mjs';
 
 async function fixture(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'commander-recent-'));
+  const directory = await mkdtemp(join(await realpath(tmpdir()), 'commander-recent-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const items = new Map();
   let created = 0;

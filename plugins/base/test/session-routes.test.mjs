@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -8,7 +8,7 @@ import { createSessionRoutes } from '../src/session-routes.mjs';
 import { createRuntimeSettings } from '../src/runtime-settings.mjs';
 
 async function fixture(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'benchgo-session-routes-'));
+  const directory = await mkdtemp(join(await realpath(tmpdir()), 'benchgo-session-routes-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const entries = {
     responses: { baseURL: 'https://responses.example/v1', apiKey: 'secret-responses', protocol: 'openai-responses', credentialRef: 'RESPONSES_KEY' },

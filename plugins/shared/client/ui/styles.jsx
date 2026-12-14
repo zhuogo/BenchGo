@@ -1,4 +1,4 @@
-import React, { useInsertionEffect } from 'react';
+import { useInsertionEffect } from 'react';
 import css from './ui.css';
 
 /** Share one sheet across mounts and replace its contents during plugin reloads. */

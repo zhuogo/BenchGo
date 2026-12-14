@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectAuxiliaryText, auxiliaryFailureDiagnostic, auxiliaryFailureRouting } from '../src/auxiliary-request.mjs';
+import { collectAuxiliaryText, auxiliaryFailureDiagnostic } from '../src/auxiliary-request.mjs';
 
 const main = { providerId: 'main', modelId: 'main/opaque', options: { maxTokens: 123 } };
 const config = () => ({ revision: 7, auxiliary: { capabilities: ['review'], models: [

@@ -9,7 +9,7 @@ import { readAssessmentPolicy } from '../src/assessment-policy.mjs';
 import { createOrchestrationRuntime } from '../src/orchestration-runtime.mjs';
 import { createDesktopTaskAccess } from '../src/desktop-task-access.mjs';
 import { createRouterTools } from '../src/router-tools.mjs';
-import { createTaskManagement } from '../src/task-management.mjs';
+import '../src/task-management.mjs';
 import { createAssistantRuntimeStore } from '../src/runtime-store.mjs';
 import { taskReplyInstruction, taskReplySignal } from '../src/task-reply.mjs';
 import { createRemoteAssignmentExecutor } from '../src/remote-assignment-executor.mjs';

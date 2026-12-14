@@ -281,7 +281,7 @@ ul.cmd-routergo-provider-list { border-top: 1px solid var(--dsw-alias-border-l2,
   .cmd-routergo-actions button.bg-ui-button.cmd-routergo-login { min-width: 68px; gap: 4px; }
 }
 @media (max-width: 520px) {
-  .cmd-routergo-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 2.3fr); }
+  .cmd-routergo-fields { grid-template-columns: minmax(0, 1fr) minmax(min(76%, 14rem), 2.3fr); }
   .cmd-routergo-route { display: none; }
   .cmd-routergo-brand { font-size: 16px; }
   .cmd-routergo-brand > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
-import { installDirectReplyStore } from '../src/direct-reply-store.mjs';
+import '../src/direct-reply-store.mjs';
 import { createAssistantOrchestrationStore } from '../src/orchestration-store.mjs';
 import { createUnifiedChannelIngress } from '../src/channel-ingress.mjs';
 import { createWorkbenchChannelIngress } from '../src/workbench-channel-ingress.mjs';

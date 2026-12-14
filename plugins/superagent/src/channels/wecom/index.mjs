@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { configFor, createBoundary, createSocketLifecycle, eventFor, fail, deliveryId, protocolTimestamp, validId } from '../china-common.mjs';
+import { configFor, createBoundary, createSocketLifecycle, eventFor, deliveryId, protocolTimestamp, validId } from '../china-common.mjs';
 import { deliveryFailure, replyWindowExpired } from '../delivery-outcome.mjs';
 
 const GROUP_REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;

@@ -164,6 +164,8 @@ html[data-benchgo-desktop-embedded] .cmd-mobile-navigation > button { display: n
 .cmd-section-title button { display: flex; align-items: center; justify-content: center; min-width: 30px; min-height: 30px; padding: 4px; color: var(--cmd-muted); }
 .cmd-search-close { transform: rotate(45deg); }
 .cmd-section-title .cmd-section-toggle { flex: 1; min-width: 0; min-height: 34px; justify-content: flex-start; gap: 6px; padding: 4px 5px; color: var(--cmd-text); }
+.cmd-section-body { transition: opacity 150ms ease; }
+.cmd-section-body[data-open="false"] { height: 0; overflow: hidden; opacity: 0; }
 .cmd-sidebar-content > .cmd-section-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .cmd-sidebar-content[data-recent-open="true"] > #cmd-project-section { max-height: 52%; }
 .cmd-sidebar-content > #cmd-recent-section { flex: 1 1 0; }
@@ -609,8 +611,6 @@ html[data-windows-titlebar]:has(.cmd-shell-frame[data-workbench-sidebar-hidden] 
 @media (prefers-reduced-motion: reduce) {
   .cmd-section-body, .cmd-section-toggle > .cmd-ui-icon,
   .cmd-recents, .cmd-session-actions button { animation: none !important; transition: none !important; }
-}
-@media (min-width: 768px) {
 }
 .cmd-archive-launcher { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }
 .cmd-archive-launcher:hover, .cmd-archive-launcher[aria-pressed=true] { background: var(--dsw-alias-interactive-bg-hover, #88888812); }

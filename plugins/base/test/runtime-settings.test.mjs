@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import { createRuntimeSettings } from '../src/runtime-settings.mjs';
 import { mountTooling } from '../src/tooling.mjs';
 
 async function fixture(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'benchgo-harness-options-'));
+  const directory = await mkdtemp(join(await realpath(tmpdir()), 'benchgo-harness-options-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const store = join(directory, 'harness-settings.json');
   const codex = { config: { features: { multi_agent: false }, agents: { max_threads: 3, max_depth: 2 }, model_context_window: 32000, model_auto_compact_token_limit: 20000 } };

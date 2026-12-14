@@ -57,8 +57,12 @@ async function discover(options = patchEntries) {
   }
 }
 
-test('the shipped five-entry patch discovers one BenchGo client and serves its actual build', async () => {
-  assert.equal(patchEntries.length, 5);
+test('the five BenchGo entries alongside official browser services discover one client and serve its actual build', async () => {
+  assert.deepEqual(patchEntries.map(entry => entry.name), [
+    'benchgo-plugin', 'benchgo-plugin/harness-plugin', 'benchgo-plugin/superagent-plugin',
+    'benchgo-plugin/voice-plugin', 'benchgo-plugin/link-plugin',
+    '@deepseek-ai/dsh-browser-use', '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp',
+  ]);
   assert.equal(patchEntries.filter(entry => entry.name === pkg.name).length, 1);
   const fixture = await discover();
   try {

@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { directoryRoots, githubRepository, projectActions, workspaceProjectAction } from '../src/projects.mjs';
 
 async function fixture(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'commander-projects-'));
+  const directory = await mkdtemp(join(await realpath(tmpdir()), 'commander-projects-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const registered = [];
   const ctx = { baseUrl: pathToFileURL(`${directory}/`).href, workspaceRegistry: { async create(path) { registered.push(path); return { id: 'shared-project', path, title: 'Cloned' }; } } };

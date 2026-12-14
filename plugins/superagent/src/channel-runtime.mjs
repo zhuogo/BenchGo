@@ -1,5 +1,5 @@
 import { channelModule, channelDefinition } from './channel-catalog.mjs';
-import { connectionChannels, connectionId, parseConnectionId } from './connections.mjs';
+import { connectionChannels, connectionId } from './connections.mjs';
 import { createUnifiedChannelIngress } from './channel-ingress.mjs';
 import { createFeishuAdapter } from './channels/feishu/index.mjs';
 import { createFeishuStream } from './channels/feishu/stream.mjs';

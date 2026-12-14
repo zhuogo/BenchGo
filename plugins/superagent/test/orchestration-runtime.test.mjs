@@ -8,8 +8,8 @@ import { createAssistantStore } from '../src/store.mjs';
 import { readAssessmentPolicy } from '../src/assessment-policy.mjs';
 import { createOrchestrationRuntime } from '../src/orchestration-runtime.mjs';
 import { executionEvidence } from '../src/execution-evidence.mjs';
-import { createAssistantRuntimeStore } from '../src/runtime-store.mjs';
-import { createTaskManagement } from '../src/task-management.mjs';
+import '../src/runtime-store.mjs';
+import '../src/task-management.mjs';
 
 async function fixture(t, { send, execute, onDelivered, notifyTaskResult, maintainTasks, channel = 'desktop', ctx = {}, now, result: patch = {} } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'benchgo-direct-delivery-'));

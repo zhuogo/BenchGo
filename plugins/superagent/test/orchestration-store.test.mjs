@@ -14,6 +14,17 @@ async function fixture(t) {
 }
 const input = key => ({ dedupeKey: key, thread: { id: 'thread', source: { type: 'feishu', id: 'chat' } }, source: { eventId: key }, actor: { id: 'owner' }, content: '原始指令', gate: { allowed: true, strength: 'explicit' }, policyVersion: 'p1' });
 
+test('failed owner validation rolls back schema installation and releases the database', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'benchgo-orchestration-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  assert.throws(() => createAssistantOrchestrationStore({ directory, ownerHostId: '' }), /Invalid owner host identity/);
+  const db = new DatabaseSync(join(directory, 'assistant.db'));
+  try {
+    assert.deepEqual(db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'sa_%'").all(), []);
+  } finally { db.close(); }
+  createAssistantOrchestrationStore({ directory }).close();
+});
+
 test('new and queued Tasks are in progress without pretending to need a user decision', async t => {
   const db = await fixture(t);
   db.createThread({ id: 'queue-thread', source: { type: 'desktop', id: 'owner' } });

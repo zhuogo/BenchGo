@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -14,7 +14,7 @@ const hash = value => createHash('sha1').update(`blob ${Buffer.byteLength(value)
 const file = (path, text) => ({ path, size: Buffer.byteLength(text), sha: hash(text), mode: '100644' });
 const content = '---\nname: example\ndescription: Example\ndisable-model-invocation: true\n---\nRead [guide](guide.md).\n';
 async function fixture(t, { catalog, fetchImpl, support = 'Support content' } = {}) {
-  const base = await mkdtemp(join(tmpdir(), 'benchgo-skill-deck-')), root = join(base, 'skills');
+  const base = await mkdtemp(join(await realpath(tmpdir()), 'benchgo-skill-deck-')), root = join(base, 'skills');
   t.after(() => rm(base, { recursive: true, force: true }));
   const definition = { ...manifest, license: file('LICENSE', 'MIT fixture'), skills: [
     { name: 'reference', description: 'Reference', category: 'engineering', directory: 'skills/engineering/reference', dependencies: [], modelInvocable: true, files: [file('SKILL.md', 'Reference instructions')] },

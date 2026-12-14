@@ -20,7 +20,7 @@ async function mountWeb(ctx, commander, config = {}, dependencies = {}) {
 }
 
 async function setup(t, dependencies) {
-  const dir = await mkdtemp(join(tmpdir(), 'commander-web-'));
+  const dir = await mkdtemp(join(await realpath(tmpdir()), 'commander-web-'));
   const c = await new Commander({ dataDir: dir, routeService: fixtureRouteService }).open();
   c.toolInstaller = fixtureInstaller;
   const effects = [], routes = new Map(), warnings = [];

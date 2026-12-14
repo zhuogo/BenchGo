@@ -42,11 +42,18 @@ export async function syncDesktopArtifacts({ root, profile = desktopProfile(), w
   profile = resolve(profile);
   const state = await getInstallState(profile);
   if (!state.managed || !state.enabled) return { synced: false, reason: state.managed ? 'disabled' : 'unmanaged', profile };
+  const requestedProfile = profile;
   profile = await realpath(profile);
   assertReleaseVersion(state.version);
   const releaseRoot = join(profile, '.benchgo', 'releases');
   const directory = join(releaseRoot, state.version);
-  if (typeof state.root !== 'string' || typeof state.directory !== 'string' || resolve(state.root) !== releaseRoot || resolve(state.directory) !== directory || state.bundleName !== releaseBundleName(state.version))
+  // Windows may map the user home to a different drive. Both stored paths
+  // must use the same profile spelling. Only write through the canonical tree.
+  const matchesProfile = base => {
+    const releases = join(base, '.benchgo', 'releases');
+    return resolve(state.root) === releases && resolve(state.directory) === join(releases, state.version);
+  };
+  if (typeof state.root !== 'string' || typeof state.directory !== 'string' || ![profile, requestedProfile].some(matchesProfile) || state.bundleName !== releaseBundleName(state.version))
     throw new Error('桌面插件受管安装路径不一致，未同步');
   await checked(profile, directory, true);
   const target = join(directory, 'node_modules', 'benchgo-plugin');

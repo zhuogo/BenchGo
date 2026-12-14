@@ -107,7 +107,7 @@ test('device center renders server preparation and relay pool states across them
       await page.screenshot({ path: join(screenshots, `server-status-${state}-${width}-${theme}.png`) });
       if (state === 'offline') {
         await row.click();
-        await page.getByRole('alert').getByText('暂时无法连接「远端工作台」，请重试', { exact: true }).waitFor();
+        await page.getByRole('alert').filter({ hasText: /^暂时无法连接「远端工作台」，请重试$/u }).waitFor();
       }
     }
     await page.getByRole('button', { name: '打开 远端工作台 的 SSH 终端' }).click();

@@ -75,16 +75,21 @@ test('real sidebar buttons create fresh views, preserve voice history and recove
   assert.equal(result.old.projectionValues.benchgoVoice.used,true);
   await page.evaluate(()=>window.groupVoiceSession());
   const project = page.getByRole('button',{name:'Project',exact:true});
-  const search = page.getByRole('button',{name:'搜索对话',exact:true});
+  const input = page.getByRole('textbox',{name:'搜索 BOT、项目和对话',exact:true});
   await project.waitFor();
   assert.equal(await project.getAttribute('aria-expanded'),'false');
-  await search.click();
-  const input = page.getByRole('textbox',{name:'搜索对话内容'});
+  await page.evaluate(()=>window.setWide(false));
+  await page.getByRole('button',{name:'搜索对话',exact:true}).click();
+  await page.evaluate(()=>window.setWide(true));
+  await input.waitFor();
+  assert(await input.evaluate(node=>node===document.activeElement));
   await input.fill(' 历史语音 ');
-  await page.locator('#cmd-project-section').getByText('历史语音',{exact:true}).waitFor();
+  await page.locator('.cmd-project').filter({has:project}).getByText('历史语音',{exact:true}).waitFor();
+  assert.equal(await project.getAttribute('aria-expanded'),'true');
   await input.press('Escape');
   assert.equal(await project.getAttribute('aria-expanded'),'false');
-  assert(await search.evaluate(node=>node===document.activeElement));
+  assert.equal(await input.inputValue(),'');
+  assert(await input.evaluate(node=>node===document.activeElement));
   assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 });

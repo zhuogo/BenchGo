@@ -16,6 +16,7 @@ const out = fileURLToPath(new URL('../dist/web/', import.meta.url));
 const official = await officialUiEntries();
 await mkdir(out, { recursive: true });
 const result = await build({
+  absWorkingDir: fileURLToPath(new URL('../../../', import.meta.url)),
   entryPoints: { app: fileURLToPath(new URL('../client/main.jsx', import.meta.url)) }, outdir: out,
   chunkNames: LINK_WEB_CHUNKS + '[name]-[hash]', bundle: true, splitting: true, minify: true, format: 'esm', platform: 'browser', target: 'es2022', jsx: 'automatic', write: false, metafile: true,
   nodePaths: [fileURLToPath(new URL('../node_modules/', import.meta.url)), fileURLToPath(new URL('../../base/node_modules/', import.meta.url))],

@@ -75,8 +75,21 @@ export function createAssistantOrchestrationStore({ directory, filename, ownerHo
   // requirement bodies or execution evidence in their SQL read result.
   db.function('benchgo_cleanup_snapshot_hash', { deterministic: true }, value =>
     createHash('sha256').update(json(value)).digest('hex'));
-  try { migrateTaskStorage(db); } catch (error) { db.close(); throw error; }
-  db.exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
+  try {
+    migrateTaskStorage(db);
+    // Keep schema and trigger installation atomic, with one durable commit.
+    db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; BEGIN IMMEDIATE');
+    const api = initializeStore(db, path, ownerHostId);
+    db.exec('COMMIT');
+    return api;
+  } catch (error) {
+    db.close(); // SQLite rolls back any outstanding transaction on close.
+    throw error;
+  }
+}
+
+function initializeStore(db, path, ownerHostId) {
+  db.exec(`
     CREATE TABLE IF NOT EXISTS sa_threads(
       id TEXT PRIMARY KEY, source_type TEXT NOT NULL, source_id TEXT NOT NULL, metadata TEXT NOT NULL, created_at TEXT NOT NULL,
       UNIQUE(source_type,source_id));
@@ -165,7 +178,7 @@ export function createAssistantOrchestrationStore({ directory, filename, ownerHo
   let closed = false, executionFacts;
   const sentDeliveryListeners = new Set(), resultNotificationListeners = new Set();
   // A store call made inside another store transaction joins it; the outermost scope commits or rolls back everything.
-  let txDepth = 0;
+  let txDepth = 1; // Join the initialization transaction until the API is ready.
   const tx = fn => {
     if (closed) throw new Error('Orchestration store is closed');
     if (txDepth) return fn();
@@ -188,8 +201,7 @@ export function createAssistantOrchestrationStore({ directory, filename, ownerHo
   const taskCleanup = installTaskCleanupStore({ db, transaction: tx,
     archive: async (sessionId, target) => { await requireArchive().archive(sessionId, target); api.syncTaskArchive(archiveSetReader()); },
     unarchive: async (sessionId, target) => { await requireArchive().unarchive(sessionId, target); api.syncTaskArchive(archiveSetReader()); } });
-  let hostIdentity;
-  try { hostIdentity = initializeOwnerHostId(db, ownerHostId); } catch (error) { db.close(); throw error; }
+  const hostIdentity = initializeOwnerHostId(db, ownerHostId);
   const executionExited = db.prepare(`SELECT ${taskExecutionExitedSql()} AS exited FROM sa_tasks WHERE id=?`);
   const archivedTaskOf = db.prepare('SELECT 1 FROM sa_task_archive WHERE task_id=?');
   const threadRow = threadId => db.prepare('SELECT * FROM sa_threads WHERE id=?').get(threadId);
@@ -1672,8 +1684,7 @@ export function createAssistantOrchestrationStore({ directory, filename, ownerHo
   initializeRemoteExecutionFacts(db);
   Object.assign(api, executionFacts);
   Object.assign(api, installExecutionSummaryStore({ db, tx }));
-  try { Object.assign(api, installRouterActionStore({ db, tx, api })); }
-  catch (error) { db.close(); throw error; }
+  Object.assign(api, installRouterActionStore({ db, tx, api }));
   // These public writes return only after their transaction commits. Observer
   // failures can never roll back a receipt or cause the transport to resend.
   for (const name of ['finishOutbox', 'reconcileOutbox', 'finishDirectReply', 'reconcileDirectReply']) {
@@ -1704,5 +1715,6 @@ export function createAssistantOrchestrationStore({ directory, filename, ownerHo
           AND json_extract(r.payload,'$.resultSaved.version')=t.result_version
           AND json_extract(r.payload,'$.resultSaved.completionPending')=0)
       AND NOT EXISTS (SELECT 1 FROM sa_assignments a WHERE a.task_id=t.id AND a.state IN ('queued','claimed'))`).run();
+  txDepth = 0;
   return api;
 }

@@ -2,7 +2,7 @@ import { feishuConfig } from '../src/channels/feishu/definition.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCipheriv, createHash } from 'node:crypto';
-import { createFeishuAdapter, normalizeFeishuEvent, extractFeishuSource } from '../src/channels/feishu/index.mjs';
+import { createFeishuAdapter, normalizeFeishuEvent } from '../src/channels/feishu/index.mjs';
 import { channelSourceAllowed as feishuSourceAllowed } from '../src/channel-policy.mjs';
 import { channelSessionKey } from '../src/channel-policy.mjs';
 
